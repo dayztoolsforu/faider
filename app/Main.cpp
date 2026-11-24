@@ -14,6 +14,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/hosts/Catalog.h"
+#include "faider/hosts/Extensions.h"
 #include "faider/windows/Binder.h"
 #include "faider/windows/AudioHost.h"
 #include "faider/windows/WindowsDevices.h"
@@ -87,7 +88,14 @@ int main(int argc, char** argv) {
     windows::WindowsDevices backend;
     devices::DeviceControl devices(backend);
     hosts::Catalog catalog;
-    control::Controller controller(host.engine(), &devices, &catalog);
+    hosts::Extensions extensions;
+    {
+        char exe[MAX_PATH];
+        GetModuleFileNameA(nullptr, exe, MAX_PATH);
+        const std::string tool = std::filesystem::path(exe).replace_filename("faider-scan.exe").string();
+        extensions.loadFolder(hosts::Extensions::folder(), tool, [](const std::string& s) { std::printf("extension %s\n", s.c_str()); });
+    }
+    control::Controller controller(host.engine(), &devices, &catalog, &extensions);
     windows::Binder binder(host);
     binder.log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
     controller.onGraphChanged = [&] { binder.sync(); };

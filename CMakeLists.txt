@@ -141,6 +141,7 @@ target_include_directories(lv2_headers INTERFACE "${lv2_SOURCE_DIR}/include")
 add_library(faider_hosts STATIC
     hosts/src/Catalog.cpp
     hosts/src/Scanning.cpp
+    hosts/src/Extensions.cpp
     hosts/src/ClapHost.cpp
     hosts/src/vst3/Vst3Host.cpp
     hosts/src/lv2/Lv2Host.cpp
@@ -242,12 +243,19 @@ target_link_libraries(AudioHostTest PRIVATE faider_windows)
 add_library(crash_plugin MODULE tests/crash_plugin.cpp)
 set_target_properties(crash_plugin PROPERTIES SUFFIX ".clap")
 target_link_libraries(crash_plugin PRIVATE clap_headers)
+# The SDK's example extension, and one made for a later API (to be refused).
+add_library(example_tremolo SHARED examples/tremolo/tremolo.c)
+set_target_properties(example_tremolo PROPERTIES OUTPUT_NAME "tremolo")
+target_link_libraries(example_tremolo PRIVATE faider_sdk)
+faider_warnings(example_tremolo)
+add_library(bad_extension SHARED tests/bad_extension.c)
+target_link_libraries(bad_extension PRIVATE faider_sdk)
 add_executable(PluginHostTest tests/PluginHostTest.cpp)
 target_link_libraries(PluginHostTest PRIVATE faider_hosts)
 target_compile_definitions(PluginHostTest PRIVATE
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3"
     FAIDER_LV2_BUNDLE="${CMAKE_BINARY_DIR}/lv2/$<CONFIG>/Faider.lv2")
-add_dependencies(PluginHostTest faider_clap faider_vst3 faider_lv2 faider-scan crash_plugin)
+add_dependencies(PluginHostTest faider_clap faider_vst3 faider_lv2 faider-scan crash_plugin example_tremolo bad_extension)
 faider_warnings(PluginHostTest)
 add_test(NAME PluginHostTest COMMAND PluginHostTest)
 

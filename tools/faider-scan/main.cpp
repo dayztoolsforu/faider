@@ -5,16 +5,26 @@
 // Faider runs it so a plugin that crashes while scanned takes only this process down.
 
 #include "faider/hosts/Catalog.h"
+#include "faider/hosts/Extensions.h"
 
 #include <cstdio>
 #include <string>
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        std::printf("error\tusage: faider-scan <clap|vst3|lv2> <path>\n");
+        std::printf("error\tusage: faider-scan <clap|vst3|lv2|faider> <path>\n");
         return 2;
     }
     const std::string kind = argv[1];
+    if (kind == "faider") {  // a Faider extension: its modifiers, checked as Faider will check them
+        faider::hosts::Extensions extensions;
+        std::string error;
+        const auto found = extensions.load(argv[2], error);
+        for (const auto* d : found) std::printf("plugin\t%s\t%s\t%s\t%s\t0\t0\n", d->id, d->name, d->vendor, d->version);
+        if (!error.empty()) std::printf("error\t%s\n", error.c_str());
+        std::fflush(stdout);
+        return found.empty() ? 2 : 0;
+    }
     faider::hosts::Format format = faider::hosts::Format::Clap;
     if (kind == "vst3") format = faider::hosts::Format::Vst3;
     else if (kind == "lv2") format = faider::hosts::Format::Lv2;

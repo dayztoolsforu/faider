@@ -1,6 +1,7 @@
 #include "faider/control/Controller.h"
 
 #include "faider/hosts/Catalog.h"
+#include "faider/hosts/Extensions.h"
 #include "faider/modifiers/Builtins.h"
 
 namespace faider::control {
@@ -84,11 +85,14 @@ Json paramsOf(const modifiers::Modifier& m) {
 
 }  // namespace
 
-Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, hosts::Catalog* catalog)
-    : engine_(engine), devices_(devices), catalog_(catalog) {}
+Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, hosts::Catalog* catalog,
+                       hosts::Extensions* extensions)
+    : engine_(engine), devices_(devices), catalog_(catalog), extensions_(extensions) {}
 
 const faider_modifier_descriptor* Controller::findModifier(const std::string& id) const {
     if (auto* d = builtin::find(id.c_str())) return d;
+    if (extensions_)
+        if (auto* d = extensions_->find(id)) return d;
     return catalog_ ? catalog_->find(id) : nullptr;
 }
 
@@ -208,6 +212,9 @@ Json Controller::handle(const Json& request) {
         } else if (cmd == "modifiers") {
             Json list = Json::array();
             for (const auto* d : builtin::all()) list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", true}});
+            if (extensions_)
+                for (const auto* d : extensions_->all())
+                    list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", false}, {"format", "extension"}});
             if (catalog_)
                 for (const auto* d : catalog_->all())
                     list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", false},

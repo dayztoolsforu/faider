@@ -8,6 +8,7 @@
 #include "faider/control/WebSocket.h"
 #include "faider/windows/Binder.h"
 #include "faider/windows/WindowsDevices.h"
+#include "faider/hosts/Extensions.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -42,7 +43,10 @@ public:
             return;
         }
         devices_ = std::make_unique<devices::DeviceControl>(backend_);
-        controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_);
+        const String scanTool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
+        const size_t extensions = extensions_.loadFolder(hosts::Extensions::folder(), scanTool.toStdString());
+        if (extensions) info += "  |  " + std::to_string(extensions) + " extensions";
+        controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_, &extensions_);
         binder_ = std::make_unique<windows::Binder>(host_);
         controller_->onGraphChanged = [this] { binder_->sync(); };
 
@@ -102,6 +106,7 @@ private:
     windows::AudioHost host_;
     windows::WindowsDevices backend_;
     hosts::Catalog catalog_;
+    hosts::Extensions extensions_;
     std::unique_ptr<devices::DeviceControl> devices_;
     std::unique_ptr<control::Controller> controller_;
     std::unique_ptr<windows::Binder> binder_;

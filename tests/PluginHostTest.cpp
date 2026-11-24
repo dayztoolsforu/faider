@@ -4,6 +4,7 @@
 
 #include "Check.h"
 #include "faider/hosts/Catalog.h"
+#include "faider/hosts/Extensions.h"
 #include "faider/modifiers/Stack.h"
 
 #include "../hosts/src/lv2/Turtle.h"
@@ -192,6 +193,66 @@ void realPlugins() {
     std::printf("real VST3 plugins run: %d\n", loaded);
 }
 
+void extensions() {
+    hosts::Extensions ext;
+    std::string error;
+    const auto found = ext.load(here("tremolo.dll"), error);
+    CHECK(found.size() == 1 && error.empty());
+    if (found.empty()) return;
+    CHECK(std::string(found[0]->id) == "com.example.tremolo");
+    CHECK(ext.find("com.example.tremolo") == found[0]);
+    CHECK(ext.load(here("tremolo.dll"), error).size() == 1);  // again: the same, not twice
+    CHECK(ext.all().size() == 1);
+
+    // Depth 0: untouched. Depth 100 at 2 Hz: over a second the level swings from full to nothing.
+    Stack stack(kRate, kBlock, 2);
+    CHECK(stack.insert(0, found[0]) == LoadError::None);
+    CHECK(stack.at(0).setParam(1, 0.0f));
+    CHECK(std::fabs(runConstant(stack, 0.5f) - 0.5f) < 1e-6f);
+    stack.at(0).setParam(0, 2.0f);
+    stack.at(0).setParam(1, 100.0f);
+    std::vector<float> l(kBlock), r(kBlock);
+    float* ch[2] = {l.data(), r.data()};
+    float low = 1.0f, high = 0.0f;
+    for (int b = 0; b < static_cast<int>(kRate) / static_cast<int>(kBlock); ++b) {
+        std::fill(l.begin(), l.end(), 1.0f);
+        std::fill(r.begin(), r.end(), 1.0f);
+        stack.process(ch, kBlock);
+        for (float v : l) {
+            low = std::min(low, v);
+            high = std::max(high, v);
+        }
+    }
+    CHECK(low < 0.01f && high > 0.99f);
+    CHECK(!stack.at(0).setParam(1, std::nanf("")));
+    CHECK(stack.at(0).setParam(1, 500.0f) && stack.at(0).param(1) == 100.0f);  // clamped by the host
+
+    // Refused, with the reason: made for another API version; not an extension at all.
+    error.clear();
+    CHECK(ext.load(here("bad_extension.dll"), error).empty());
+    std::printf("future extension: %s\n", error.c_str());
+    CHECK(error.find("another version") != std::string::npos);
+    error.clear();
+    CHECK(ext.load(here("Faider.clap"), error).empty() && error.find("isn't a Faider extension") != std::string::npos);
+    CHECK(ext.all().size() == 1);
+
+    // Checked out of process first; a folder of them loads the good ones and reports the rest.
+    error.clear();
+    CHECK(hosts::Extensions::checkOutOfProcess(here("tremolo.dll"), here("faider-scan.exe"), error));
+    CHECK(!hosts::Extensions::checkOutOfProcess(here("bad_extension.dll"), here("faider-scan.exe"), error));
+    CHECK(error.find("another version") != std::string::npos);
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    const std::string folder = std::string(temp) + "faider-extensions-test";
+    CreateDirectoryA(folder.c_str(), nullptr);
+    CopyFileA(here("tremolo.dll").c_str(), (folder + "\\tremolo.dll").c_str(), FALSE);
+    CopyFileA(here("bad_extension.dll").c_str(), (folder + "\\bad_extension.dll").c_str(), FALSE);
+    hosts::Extensions fromFolder;
+    std::vector<std::string> log;
+    CHECK(fromFolder.loadFolder(folder, here("faider-scan.exe"), [&](const std::string& s) { log.push_back(s); }) == 1);
+    CHECK(log.size() == 2 && fromFolder.find("com.example.tremolo"));
+}
+
 }  // namespace
 
 int main() {
@@ -201,6 +262,7 @@ int main() {
     ownPlugins(Format::Vst3, FAIDER_VST3_BUNDLE, (6.0206f + 60.0f) / 84.0f, 0);
     ownPlugins(Format::Lv2, FAIDER_LV2_BUNDLE, 6.0206f, 4);  // (LV2: by port index; the first control is 4)
     outOfProcess();
+    extensions();
     realPlugins();
     return finish("PluginHostTest");
 }

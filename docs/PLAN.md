@@ -122,4 +122,5 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    (out-of-process scan). Checked headlessly: ConsoleTest drives the views offscreen)*
    Follow-ups: 7a. choice parameters as drop-downs (now integer sliders); 7b. plugin editor windows (4b);
    7c. the old console's look in full (large-format strips, scenes, pads, tape, recorder)
-8. **Extension SDK** docs and examples.
+8. **Extension SDK** docs and examples. *(done: docs/SDK.md; examples/tremolo (plain C); extensions load from
+   %APPDATA%\Faider-next\Extensions, each checked out of process first, whole or not at all)*

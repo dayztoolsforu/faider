@@ -4,7 +4,8 @@ The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing 
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of
 the devices it plays to, and integration with other software and plugin formats.
 
-Status: milestones 1 to 7 of [docs/PLAN.md](docs/PLAN.md).
+Status: milestones 1 to 8 of [docs/PLAN.md](docs/PLAN.md); the follow-ups still open are listed there.
+Writing an extension: [docs/SDK.md](docs/SDK.md).
 
 ## Run it
 

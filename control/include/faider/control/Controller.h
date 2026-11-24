@@ -34,6 +34,7 @@
 
 namespace faider::hosts {
 class Catalog;
+class Extensions;
 }
 
 namespace faider::control {
@@ -42,7 +43,8 @@ using Json = nlohmann::json;
 
 class Controller {
 public:
-    explicit Controller(engine::Engine& engine, devices::DeviceControl* devices = nullptr, hosts::Catalog* catalog = nullptr);
+    explicit Controller(engine::Engine& engine, devices::DeviceControl* devices = nullptr, hosts::Catalog* catalog = nullptr,
+                        hosts::Extensions* extensions = nullptr);
 
     Json handle(const Json& request);
     std::string handle(const std::string& request);  // (malformed JSON gets an error reply)
@@ -71,6 +73,7 @@ private:
     engine::Engine& engine_;
     devices::DeviceControl* devices_;
     hosts::Catalog* catalog_;
+    hosts::Extensions* extensions_;
 };
 
 }  // namespace faider::control

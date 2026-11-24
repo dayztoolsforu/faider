@@ -1,6 +1,7 @@
 // Where plugins live, and scanning them in a separate process.
 
 #include "faider/hosts/Catalog.h"
+#include "faider/hosts/Extensions.h"
 
 #include "Library.h"
 
@@ -66,8 +67,9 @@ std::vector<std::string> findPlugins(Format format, const std::string& folder) {
     return out;
 }
 
-std::vector<PluginInfo> scanOutOfProcess(Format format, const std::string& path, const std::string& tool, std::string& error,
-                                         uint32_t timeoutMs) {
+namespace {
+std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, const std::string& path, const std::string& tool,
+                                    std::string& error, uint32_t timeoutMs) {
     std::vector<PluginInfo> out;
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
@@ -76,7 +78,7 @@ std::vector<PluginInfo> scanOutOfProcess(Format format, const std::string& path,
         return out;
     }
     SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
-    std::wstring command = L"\"" + widen(tool) + L"\" " + widen(toString(format)) + L" \"" + widen(path) + L"\"";
+    std::wstring command = L"\"" + widen(tool) + L"\" " + widen(kind) + L" \"" + widen(path) + L"\"";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
@@ -144,6 +146,33 @@ std::vector<PluginInfo> scanOutOfProcess(Format format, const std::string& path,
     else if (code != 0 && error.empty()) error = path + " crashed while being scanned (exit " + std::to_string(code) + ")";
     if (timedOut || (code != 0 && code != 2)) out.clear();  // (2: scanned, nothing found or a plain error)
     return out;
+}
+}  // namespace
+
+std::vector<PluginInfo> scanOutOfProcess(Format format, const std::string& path, const std::string& tool, std::string& error,
+                                         uint32_t timeoutMs) {
+    return runScanTool(toString(format), format, path, tool, error, timeoutMs);
+}
+
+bool Extensions::checkOutOfProcess(const std::string& path, const std::string& tool, std::string& error, uint32_t timeoutMs) {
+    return !runScanTool("faider", Format::Clap, path, tool, error, timeoutMs).empty();
+}
+
+size_t Extensions::loadFolder(const std::string& folder, const std::string& tool, const std::function<void(const std::string&)>& log) {
+    size_t loaded = 0;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(pathOf(folder), ec)) {
+        if (entry.path().extension() != ".dll") continue;
+        const std::string path = utf8Of(entry.path());
+        std::string error;
+        if (!checkOutOfProcess(path, tool, error) || load(path, error).empty()) {
+            if (log) log(path + ": not loaded (" + error + ")");
+            continue;
+        }
+        ++loaded;
+        if (log) log(path + ": loaded");
+    }
+    return loaded;
 }
 
 }  // namespace faider::hosts

@@ -55,16 +55,25 @@ add_library(faider_core STATIC
     core/src/modifiers/Eq.cpp
     core/src/modifiers/VoiceFx.cpp
     core/src/modifiers/Denoise.cpp
-    core/src/modifiers/Strip.cpp)
+    core/src/modifiers/Strip.cpp
+    core/src/engine/Engine.cpp)
 target_include_directories(faider_core PUBLIC core/include)
 target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)
 
+# Windows: the platform's side (device control through Core Audio). Kept out of core.
+add_library(faider_windows STATIC platform/windows/src/WindowsDevices.cpp)
+target_include_directories(faider_windows PUBLIC platform/windows/include)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32)
+faider_warnings(faider_windows)
+
 enable_testing()
-foreach(test GraphTest DeviceControlTest ModifierTest StripTest)
+foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest WindowsDevicesTest)
     add_executable(${test} tests/${test}.cpp)
     target_link_libraries(${test} PRIVATE faider_core)
     faider_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
 target_sources(ModifierTest PRIVATE tests/c_modifier.c)
+# Reads this machine's devices; its only writes set a device to what it already is.
+target_link_libraries(WindowsDevicesTest PRIVATE faider_windows)

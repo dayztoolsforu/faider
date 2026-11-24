@@ -3,8 +3,10 @@
 // A channel's modifier stack: modifiers (sdk/include/faider/modifier.h) run in order, each one
 // removable, reorderable and bypassable. The console strip is just a default stack.
 //
-// A Stack is edited on the control thread while no block is running on it; the engine swaps whole
-// stacks in through the plan (PlanExchange) rather than editing one the audio thread is using.
+// A Stack's shape (insert, remove, move) is edited only while no block is running on it; the engine
+// swaps whole stacks in (Engine::setStack) rather than reshaping one the audio thread is using, and
+// queues parameter and bypass changes for the audio thread. latencyFrames() may be read from the
+// control thread while the audio thread runs (the engine's refreshLatency does).
 
 #include "faider/modifier.h"
 
@@ -58,7 +60,8 @@ public:
         vtable_->process(self_, channels, numChannels, numFrames);
     }
 
-    bool bypassed = false;
+    // Written by whoever runs the stack (the engine's audio thread); readable from any thread.
+    std::atomic<bool> bypassed{false};
 
     // The peak (as gain) just after this modifier, falling about 26 dB a second. Written by the
     // audio thread (Stack::process), read from any thread.
@@ -87,6 +90,9 @@ public:
     bool setBypassed(size_t position, bool bypassed);
 
     size_t size() const { return modifiers_.size(); }
+    uint32_t channels() const { return channels_; }
+    double sampleRate() const { return sampleRate_; }
+    uint32_t maxFrames() const { return maxFrames_; }
     Modifier& at(size_t position) { return *modifiers_.at(position); }
     const Modifier& at(size_t position) const { return *modifiers_.at(position); }
 

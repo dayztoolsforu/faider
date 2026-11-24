@@ -9,8 +9,10 @@
  *
  * Threading contract (the host keeps it, a modifier may rely on it):
  *   - create / destroy / param_count / param_info run on the control thread.
- *   - process / reset / set_param / get_param / latency_frames run on the audio thread, never at the
- *     same time as each other. The host queues parameter changes and applies them between blocks.
+ *   - process / reset / set_param / get_param run on the audio thread, never at the same time as
+ *     each other. The host queues parameter changes and applies them between blocks.
+ *   - latency_frames may be called from either thread, also while process runs: it must not block
+ *     and should read only what set_param last wrote.
  *   - process must be real-time safe: no allocation, locks, I/O or waiting.
  *   - process is never given more than max_frames frames or a different channel count than create.
  *

@@ -1,0 +1,135 @@
+#pragma once
+
+// The engine: runs the routing graph block by block. Sources are read, each channel, bus and
+// output runs its modifier stack, inputs are mixed in (with latency compensation and channel
+// up/down-mixing), and outputs are written.
+//
+// Threads: one control thread calls everything except process(); one audio thread calls process().
+// Every change (graph edits, stacks, ports) is built on the control thread into a new Program and
+// swapped in whole (graph::Exchange): the audio thread never sees a half-made change, and
+// nothing it may still be using is freed until it has moved on (collect()). Stacks and delay lines
+// carry over from one Program to the next, so edits don't reset effects or drop delayed audio.
+// Parameter and bypass changes are queued and applied by the audio thread between blocks.
+
+#include "faider/graph/Graph.h"
+#include "faider/graph/PlanExchange.h"
+#include "faider/modifiers/Stack.h"
+
+#include <array>
+#include <atomic>
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace faider::engine {
+
+using graph::NodeId;
+
+// Where a Source node's sound comes from (a device input, a captured app, pads...). Audio thread.
+class SourcePort {
+public:
+    virtual ~SourcePort() = default;
+    // Fill channels[c][0..frames) for c < numChannels (the node's count). It arrives zeroed.
+    virtual void read(float* const* channels, uint32_t numChannels, uint32_t frames) noexcept = 0;
+};
+
+// Where an Output node's sound goes (a device, a recorder...). Audio thread.
+class OutputPort {
+public:
+    virtual ~OutputPort() = default;
+    virtual void write(const float* const* channels, uint32_t numChannels, uint32_t frames) noexcept = 0;
+};
+
+class DelayLine;
+
+// One compiled, immutable-in-shape version of the engine (buffers' contents change; nothing else).
+struct Program {
+    uint64_t epoch = 0;
+    graph::Plan plan;
+    struct Step {
+        std::vector<float> buffer;
+        std::array<float*, graph::kMaxChannels> channels{};
+        std::shared_ptr<modifiers::Stack> stack;  // null for a Source
+        std::shared_ptr<SourcePort> source;
+        std::shared_ptr<OutputPort> output;
+        std::vector<std::shared_ptr<DelayLine>> delays;  // one per plan input; null where no delay
+    };
+    std::vector<Step> steps;
+};
+
+enum class EngineError : uint8_t {
+    None,
+    UnknownNode,
+    WrongKind,       // a port on the wrong kind of node, a stack on a Source
+    StackMismatch,   // a stack made for another channel count or sample rate
+    QueueFull,       // the audio thread hasn't caught up; try again
+};
+
+class Engine {
+public:
+    Engine(double sampleRate, uint32_t maxFrames);
+    ~Engine();
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    double sampleRate() const { return sampleRate_; }
+    uint32_t maxFrames() const { return maxFrames_; }
+    const graph::Graph& graph() const { return graph_; }
+
+    // ---- control thread ----
+    // Applies the edits to the graph (all or none, as Graph::apply) and makes them live. A new
+    // Channel, Bus or Output starts with an empty stack.
+    std::optional<graph::Rejection> apply(const std::vector<graph::Edit>& edits);
+    EngineError attachSource(NodeId node, std::shared_ptr<SourcePort> port);
+    EngineError attachOutput(NodeId node, std::shared_ptr<OutputPort> port);
+    // Replaces a node's whole stack (built on the control thread). Its latency goes into the graph.
+    EngineError setStack(NodeId node, std::shared_ptr<modifiers::Stack> stack);
+    // The node's current stack, for reading (levels, parameters). Change it only through the queue.
+    std::shared_ptr<const modifiers::Stack> stack(NodeId node) const;
+
+    // Queued for the audio thread's next block.
+    EngineError setParam(NodeId node, uint32_t slot, uint32_t param, float value);
+    EngineError setBypassed(NodeId node, uint32_t slot, bool bypassed);
+
+    // Reads every stack's latency now (a bypass or a parameter may have changed it) and, where it
+    // differs from the graph, recompiles so compensation follows. True if anything changed. Call it
+    // regularly (after queued changes have been applied).
+    bool refreshLatency();
+
+    // Frees Programs the audio thread has finished with. Call it regularly.
+    size_t collect() { return programs_.collect(); }
+    size_t collectStopped() { return programs_.collectStopped(); }
+
+    // ---- audio thread ----
+    // Runs one block (split into maxFrames pieces if longer). Real-time safe.
+    void process(uint32_t frames) noexcept;
+
+private:
+    struct Command {
+        uint32_t node = 0, slot = 0, param = 0;
+        float value = 0.0f;
+        bool bypass = false;
+    };
+    static constexpr uint32_t kQueueSize = 1024;
+
+    EngineError push(const Command& command);
+    void drain(Program& program) noexcept;
+    void runBlock(Program& program, uint32_t frames) noexcept;
+    void publish();
+
+    double sampleRate_;
+    uint32_t maxFrames_;
+    graph::Graph graph_;
+    std::map<uint32_t, std::shared_ptr<modifiers::Stack>> stacks_;
+    std::map<uint32_t, std::shared_ptr<SourcePort>> sources_;
+    std::map<uint32_t, std::shared_ptr<OutputPort>> outputs_;
+    std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<DelayLine>> delays_;  // by (from, to)
+    graph::Exchange<Program> programs_;
+
+    std::array<Command, kQueueSize> queue_{};
+    std::atomic<uint32_t> queueWrite_{0}, queueRead_{0};
+};
+
+}  // namespace faider::engine

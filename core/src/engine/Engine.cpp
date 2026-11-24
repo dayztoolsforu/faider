@@ -1,0 +1,237 @@
+#include "faider/engine/Engine.h"
+
+#include <algorithm>
+
+namespace faider::engine {
+
+// A fixed delay for one input (latency compensation). Its own output buffer, so the source's
+// buffer, which other nodes may also read, stays as it was.
+class DelayLine {
+public:
+    DelayLine(uint32_t channels, uint32_t delay, uint32_t maxFrames)
+        : channels_(channels), delay_(delay), length_(delay + 1),
+          line_(static_cast<size_t>(channels) * length_, 0.0f), out_(static_cast<size_t>(channels) * maxFrames, 0.0f),
+          maxFrames_(maxFrames) {}
+
+    uint32_t channels() const { return channels_; }
+    uint32_t delay() const { return delay_; }
+
+    // Returns out[c] pointers (frames long): the input as it was `delay` frames ago.
+    const float* run(uint32_t c, const float* in, uint32_t frames, uint32_t startPos) {
+        float* line = line_.data() + static_cast<size_t>(c) * length_;
+        float* out = out_.data() + static_cast<size_t>(c) * maxFrames_;
+        uint32_t w = startPos;
+        for (uint32_t i = 0; i < frames; ++i) {
+            line[w] = in[i];
+            out[i] = line[(w + 1) % length_];  // written `delay` frames ago (length is delay + 1)
+            w = (w + 1) % length_;
+        }
+        return out;
+    }
+    uint32_t pos = 0;  // where the next block starts writing (all channels share it)
+    uint32_t length() const { return length_; }
+
+private:
+    uint32_t channels_, delay_, length_;
+    std::vector<float> line_, out_;
+    uint32_t maxFrames_;
+};
+
+Engine::Engine(double sampleRate, uint32_t maxFrames) : sampleRate_(sampleRate), maxFrames_(std::max(1u, maxFrames)) {
+    publish();
+}
+
+Engine::~Engine() = default;
+
+std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& edits) {
+    auto result = graph_.apply(edits);
+    if (!result.succeeded()) return result.rejection();
+    graph_ = std::move(result.value());
+
+    // Nodes that went: their stacks, ports and delay lines go with them (freed once the audio
+    // thread is past every Program that used them).
+    std::erase_if(stacks_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(sources_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(outputs_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(delays_, [&](const auto& e) { return !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second}); });
+    // New nodes that process: an empty stack.
+    for (const graph::Node& n : graph_.nodes())
+        if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value))
+            stacks_[n.id.value] = std::make_shared<modifiers::Stack>(sampleRate_, maxFrames_, n.channels);
+    publish();
+    return std::nullopt;
+}
+
+EngineError Engine::attachSource(NodeId node, std::shared_ptr<SourcePort> port) {
+    const graph::Node* n = graph_.find(node);
+    if (!n) return EngineError::UnknownNode;
+    if (n->kind != graph::NodeKind::Source) return EngineError::WrongKind;
+    sources_[node.value] = std::move(port);
+    publish();
+    return EngineError::None;
+}
+
+EngineError Engine::attachOutput(NodeId node, std::shared_ptr<OutputPort> port) {
+    const graph::Node* n = graph_.find(node);
+    if (!n) return EngineError::UnknownNode;
+    if (n->kind != graph::NodeKind::Output) return EngineError::WrongKind;
+    outputs_[node.value] = std::move(port);
+    publish();
+    return EngineError::None;
+}
+
+EngineError Engine::setStack(NodeId node, std::shared_ptr<modifiers::Stack> stack) {
+    const graph::Node* n = graph_.find(node);
+    if (!n) return EngineError::UnknownNode;
+    if (n->kind == graph::NodeKind::Source || !stack) return EngineError::WrongKind;
+    if (stack->channels() != n->channels || stack->sampleRate() != sampleRate_) return EngineError::StackMismatch;
+    stacks_[node.value] = std::move(stack);
+    if (!refreshLatency()) publish();
+    return EngineError::None;
+}
+
+std::shared_ptr<const modifiers::Stack> Engine::stack(NodeId node) const {
+    auto it = stacks_.find(node.value);
+    return it == stacks_.end() ? nullptr : it->second;
+}
+
+EngineError Engine::push(const Command& command) {
+    const uint32_t w = queueWrite_.load(std::memory_order_relaxed);
+    if (w - queueRead_.load(std::memory_order_acquire) >= kQueueSize) return EngineError::QueueFull;
+    queue_[w % kQueueSize] = command;
+    queueWrite_.store(w + 1, std::memory_order_release);
+    return EngineError::None;
+}
+
+EngineError Engine::setParam(NodeId node, uint32_t slot, uint32_t param, float value) {
+    auto it = stacks_.find(node.value);
+    if (it == stacks_.end()) return EngineError::UnknownNode;
+    if (slot >= it->second->size()) return EngineError::UnknownNode;
+    return push({node.value, slot, param, value, false});
+}
+
+EngineError Engine::setBypassed(NodeId node, uint32_t slot, bool bypassed) {
+    auto it = stacks_.find(node.value);
+    if (it == stacks_.end()) return EngineError::UnknownNode;
+    if (slot >= it->second->size()) return EngineError::UnknownNode;
+    return push({node.value, slot, 0, bypassed ? 1.0f : 0.0f, true});
+}
+
+bool Engine::refreshLatency() {
+    std::vector<graph::Edit> edits;
+    for (const graph::Node& n : graph_.nodes()) {
+        auto it = stacks_.find(n.id.value);
+        const uint32_t latency = it == stacks_.end() ? 0 : it->second->latencyFrames();
+        if (latency != n.latencyFrames) edits.push_back(graph::SetLatency{n.id, latency});
+    }
+    if (edits.empty()) return false;
+    auto result = graph_.apply(edits);
+    if (!result.succeeded()) return false;  // (a latency over kMaxLatencyFrames: left as it was)
+    graph_ = std::move(result.value());
+    publish();
+    return true;
+}
+
+void Engine::publish() {
+    auto program = std::make_unique<Program>();
+    program->plan = graph::compile(graph_);
+    program->steps.resize(program->plan.steps.size());
+    for (size_t s = 0; s < program->plan.steps.size(); ++s) {
+        const graph::PlanStep& ps = program->plan.steps[s];
+        Program::Step& step = program->steps[s];
+        step.buffer.assign(static_cast<size_t>(ps.channels) * maxFrames_, 0.0f);
+        for (uint32_t c = 0; c < ps.channels; ++c) step.channels[c] = step.buffer.data() + static_cast<size_t>(c) * maxFrames_;
+        if (auto it = stacks_.find(ps.id.value); it != stacks_.end()) step.stack = it->second;
+        if (auto it = sources_.find(ps.id.value); it != sources_.end()) step.source = it->second;
+        if (auto it = outputs_.find(ps.id.value); it != outputs_.end()) step.output = it->second;
+        for (const graph::PlanInput& in : ps.inputs) {
+            const graph::PlanStep& from = program->plan.steps[in.step];
+            const auto key = std::make_pair(from.id.value, ps.id.value);
+            std::shared_ptr<DelayLine> line;
+            if (in.delayFrames > 0) {
+                auto it = delays_.find(key);
+                if (it != delays_.end() && it->second->delay() == in.delayFrames && it->second->channels() == from.channels)
+                    line = it->second;  // kept: what's in it still comes out
+                else
+                    line = std::make_shared<DelayLine>(from.channels, in.delayFrames, maxFrames_);
+                delays_[key] = line;
+            } else {
+                delays_.erase(key);
+            }
+            step.delays.push_back(std::move(line));
+        }
+    }
+    programs_.publish(std::move(program));
+}
+
+void Engine::drain(Program& program) noexcept {
+    uint32_t r = queueRead_.load(std::memory_order_relaxed);
+    const uint32_t w = queueWrite_.load(std::memory_order_acquire);
+    for (; r != w; ++r) {
+        const Command& c = queue_[r % kQueueSize];
+        for (size_t s = 0; s < program.steps.size(); ++s) {
+            Program::Step& step = program.steps[s];
+            if (!step.stack || program.plan.steps[s].id.value != c.node) continue;
+            if (c.slot < step.stack->size()) {
+                if (c.bypass) step.stack->setBypassed(c.slot, c.value >= 0.5f);
+                else step.stack->at(c.slot).setParam(c.param, c.value);
+            }
+            break;
+        }
+    }
+    queueRead_.store(r, std::memory_order_release);
+}
+
+void Engine::process(uint32_t frames) noexcept {
+    Program* program = programs_.acquire();
+    if (!program) return;
+    drain(*program);
+    for (uint32_t done = 0; done < frames; done += maxFrames_) runBlock(*program, std::min(maxFrames_, frames - done));
+}
+
+void Engine::runBlock(Program& program, uint32_t frames) noexcept {
+    using graph::MixRule;
+    for (size_t s = 0; s < program.steps.size(); ++s) {
+        const graph::PlanStep& ps = program.plan.steps[s];
+        Program::Step& step = program.steps[s];
+        const uint32_t channels = ps.channels;
+        for (uint32_t c = 0; c < channels; ++c) std::fill_n(step.channels[c], frames, 0.0f);
+
+        if (ps.kind == graph::NodeKind::Source) {
+            if (step.source) step.source->read(step.channels.data(), channels, frames);
+            continue;
+        }
+
+        for (size_t k = 0; k < ps.inputs.size(); ++k) {
+            const graph::PlanInput& in = ps.inputs[k];
+            const Program::Step& from = program.steps[in.step];
+            const uint32_t fromChannels = program.plan.steps[in.step].channels;
+            const float* src[graph::kMaxChannels]{};
+            DelayLine* line = step.delays[k].get();
+            for (uint32_t c = 0; c < fromChannels; ++c)
+                src[c] = line ? line->run(c, from.channels[c], frames, line->pos) : from.channels[c];
+            if (line) line->pos = (line->pos + frames) % line->length();
+
+            switch (in.rule) {
+                case MixRule::Direct:
+                    for (uint32_t c = 0; c < channels; ++c)
+                        for (uint32_t i = 0; i < frames; ++i) step.channels[c][i] += src[c][i];
+                    break;
+                case MixRule::MonoToMulti:
+                    for (uint32_t c = 0; c < channels; ++c)
+                        for (uint32_t i = 0; i < frames; ++i) step.channels[c][i] += src[0][i];
+                    break;
+                case MixRule::MultiToMono: {
+                    const float scale = 1.0f / static_cast<float>(fromChannels);
+                    for (uint32_t c = 0; c < fromChannels; ++c)
+                        for (uint32_t i = 0; i < frames; ++i) step.channels[0][i] += src[c][i] * scale;
+                    break;
+                }
+            }
+        }
+        if (step.stack) step.stack->process(step.channels.data(), frames);
+        if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);
+    }
+}
+
+}  // namespace faider::engine

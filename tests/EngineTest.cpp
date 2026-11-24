@@ -1,0 +1,303 @@
+// The engine: routing, mixing, latency compensation, queued changes and live edits while an audio
+// thread runs.
+
+#include "Check.h"
+#include "faider/engine/Engine.h"
+#include "faider/modifiers/Builtins.h"
+
+#include <atomic>
+#include <cmath>
+#include <thread>
+#include <vector>
+
+using namespace faider;
+using namespace faider::engine;
+using graph::AddNode;
+using graph::Connect;
+using graph::Disconnect;
+using graph::Node;
+using graph::NodeKind;
+using graph::RemoveNode;
+
+namespace {
+
+constexpr double kRate = 48000.0;
+constexpr uint32_t kBlock = 256;
+
+Node node(uint32_t id, NodeKind kind, uint32_t channels = 2) {
+    return Node{NodeId{id}, kind, "n" + std::to_string(id), channels, 0, {}};
+}
+
+// A source that plays a script: `next` per frame (an impulse, a constant...).
+struct ScriptSource : SourcePort {
+    std::vector<float> samples;  // played once, then silence
+    size_t pos = 0;
+    float constant = 0.0f;
+    void read(float* const* ch, uint32_t channels, uint32_t frames) noexcept override {
+        for (uint32_t i = 0; i < frames; ++i, ++pos) {
+            const float v = pos < samples.size() ? samples[pos] : constant;
+            for (uint32_t c = 0; c < channels; ++c) ch[c][i] = v * static_cast<float>(c + 1);  // channel c: (c+1) x
+        }
+    }
+};
+
+struct Capture : OutputPort {
+    std::vector<std::vector<float>> channels;
+    void write(const float* const* ch, uint32_t numChannels, uint32_t frames) noexcept override {
+        channels.resize(numChannels);
+        for (uint32_t c = 0; c < numChannels; ++c) channels[c].insert(channels[c].end(), ch[c], ch[c] + frames);
+    }
+};
+
+// A pure delay of 100 frames that reports it: the stand-in for a plugin with latency.
+struct PureDelay {
+    std::vector<float> line = std::vector<float>(8 * 101, 0.0f);
+    uint32_t pos = 0;
+};
+const faider_modifier_descriptor* pureDelay() {
+    static const faider_modifier_vtable vtable = {
+        sizeof(faider_modifier_vtable),
+        [](double, uint32_t, uint32_t) -> void* { return new PureDelay; },
+        [](void* self) { delete static_cast<PureDelay*>(self); },
+        [](void*) {},
+        [](void* self, float* const* ch, uint32_t channels, uint32_t frames) {
+            auto* d = static_cast<PureDelay*>(self);
+            for (uint32_t i = 0; i < frames; ++i) {
+                for (uint32_t c = 0; c < channels; ++c) {
+                    float* line = d->line.data() + c * 101;
+                    line[d->pos] = ch[c][i];
+                    ch[c][i] = line[(d->pos + 1) % 101];
+                }
+                d->pos = (d->pos + 1) % 101;
+            }
+        },
+        [](const void*) -> uint32_t { return 100; },
+        [](const void*) -> uint32_t { return 0; },
+        [](const void*, uint32_t, faider_param_info*) -> int { return 0; },
+        [](const void*, uint32_t) -> float { return 0.0f; },
+        [](void*, uint32_t, float) {},
+        nullptr,
+    };
+    static const faider_modifier_descriptor d = {FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor),
+                                                 "test.delay100", "Delay 100", "Test", "1", &vtable};
+    return &d;
+}
+
+std::shared_ptr<modifiers::Stack> stackOf(std::initializer_list<const faider_modifier_descriptor*> mods, uint32_t channels = 2) {
+    auto s = std::make_shared<modifiers::Stack>(kRate, kBlock, channels);
+    for (auto* m : mods) CHECK(s->insert(s->size(), m) == modifiers::LoadError::None);
+    return s;
+}
+
+bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
+
+void routesAndMixes() {
+    Engine e(kRate, kBlock);
+    CHECK(!e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(20, NodeKind::Bus)},
+                    AddNode{node(30, NodeKind::Output)}, Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{20}},
+                    Connect{NodeId{20}, NodeId{30}}}));
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.25f;
+    auto out = std::make_shared<Capture>();
+    CHECK(e.attachSource(NodeId{1}, src) == EngineError::None);
+    CHECK(e.attachOutput(NodeId{30}, out) == EngineError::None);
+    CHECK(e.attachOutput(NodeId{10}, out) == EngineError::WrongKind);
+    CHECK(e.attachSource(NodeId{99}, src) == EngineError::UnknownNode);
+
+    // The channel's stack: +6 dB.
+    auto gain = stackOf({faider_builtin_gain()});
+    gain->at(0).setParam(0, 6.0206f);
+    CHECK(e.setStack(NodeId{10}, gain) == EngineError::None);
+    CHECK(e.setStack(NodeId{1}, stackOf({})) == EngineError::WrongKind);
+    CHECK(e.setStack(NodeId{10}, stackOf({}, 1)) == EngineError::StackMismatch);
+
+    e.process(kBlock);
+    CHECK(out->channels.size() == 2);
+    CHECK(near(out->channels[0][10], 0.5f) && near(out->channels[1][10], 1.0f));
+
+    // A second channel into the same bus: summed. Mono source into a stereo channel: spread.
+    auto mono = std::make_shared<ScriptSource>();
+    mono->constant = 0.1f;
+    CHECK(!e.apply({AddNode{node(2, NodeKind::Source, 1)}, AddNode{node(11, NodeKind::Channel)}, Connect{NodeId{2}, NodeId{11}},
+                    Connect{NodeId{11}, NodeId{20}}}));
+    e.attachSource(NodeId{2}, mono);
+    out->channels.clear();
+    e.process(kBlock);
+    CHECK(near(out->channels[0][10], 0.6f) && near(out->channels[1][10], 1.1f));
+
+    // A stereo bus into a mono output: averaged.
+    auto monoOut = std::make_shared<Capture>();
+    CHECK(!e.apply({AddNode{node(31, NodeKind::Output, 1)}, Connect{NodeId{20}, NodeId{31}}}));
+    e.attachOutput(NodeId{31}, monoOut);
+    e.process(kBlock);
+    CHECK(monoOut->channels.size() == 1 && near(monoOut->channels[0][10], (0.6f + 1.1f) / 2.0f));
+
+    // Disconnected: silence. Blocks longer than maxFrames are split.
+    CHECK(!e.apply({Disconnect{NodeId{20}, NodeId{30}}}));
+    out->channels.clear();
+    e.process(kBlock * 3 + 17);
+    CHECK(out->channels[0].size() == kBlock * 3 + 17);
+    float most = 0.0f;
+    for (float v : out->channels[0]) most = std::max(most, std::fabs(v));
+    CHECK(most == 0.0f);
+    e.collect();
+}
+
+void latencyCompensation() {
+    // Two paths from one source idea: channel A has 100 frames of latency, channel B none. At the
+    // bus, B is delayed by 100 so both impulses land together.
+    Engine e(kRate, kBlock);
+    CHECK(!e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(2, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)},
+                    AddNode{node(11, NodeKind::Channel)}, AddNode{node(20, NodeKind::Bus)}, AddNode{node(30, NodeKind::Output)},
+                    Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{2}, NodeId{11}}, Connect{NodeId{10}, NodeId{20}},
+                    Connect{NodeId{11}, NodeId{20}}, Connect{NodeId{20}, NodeId{30}}}));
+    auto a = std::make_shared<ScriptSource>();
+    auto b = std::make_shared<ScriptSource>();
+    a->samples = {1.0f};
+    b->samples = {1.0f};
+    auto out = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, a);
+    e.attachSource(NodeId{2}, b);
+    e.attachOutput(NodeId{30}, out);
+    CHECK(e.setStack(NodeId{10}, stackOf({pureDelay()})) == EngineError::None);
+    CHECK(e.graph().find(NodeId{10})->latencyFrames == 100);
+    e.process(kBlock);
+    CHECK(near(out->channels[0][100], 2.0f));
+    float elsewhere = 0.0f;
+    for (size_t i = 0; i < out->channels[0].size(); ++i)
+        if (i != 100) elsewhere = std::max(elsewhere, std::fabs(out->channels[0][i]));
+    CHECK(elsewhere == 0.0f);
+
+    // Bypass the delay (queued, applied by the next block): refreshLatency then drops the
+    // compensation, and both arrive at once.
+    CHECK(e.setBypassed(NodeId{10}, 0, true) == EngineError::None);
+    CHECK(e.setBypassed(NodeId{10}, 5, true) == EngineError::UnknownNode);
+    e.process(kBlock);
+    CHECK(e.refreshLatency());
+    CHECK(!e.refreshLatency());
+    CHECK(e.graph().find(NodeId{10})->latencyFrames == 0);
+    a->samples.assign(a->pos + 1, 0.0f);
+    a->samples.back() = 1.0f;
+    b->samples.assign(b->pos + 1, 0.0f);
+    b->samples.back() = 1.0f;
+    out->channels.clear();
+    e.process(kBlock);
+    CHECK(near(out->channels[0][0], 2.0f));
+    e.collect();
+}
+
+void queuedParams() {
+    Engine e(kRate, kBlock);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+             Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}});
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.5f;
+    auto out = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, src);
+    e.attachOutput(NodeId{30}, out);
+    e.setStack(NodeId{10}, stackOf({faider_builtin_gain()}));
+    CHECK(e.setParam(NodeId{10}, 0, 0, -6.0206f) == EngineError::None);
+    CHECK(e.stack(NodeId{10})->at(0).param(0) == 0.0f);  // not yet: the audio thread applies it
+    e.process(kBlock);
+    CHECK(near(e.stack(NodeId{10})->at(0).param(0), -6.0206f));
+    CHECK(near(out->channels[0][5], 0.25f));
+    CHECK(e.setParam(NodeId{99}, 0, 0, 1.0f) == EngineError::UnknownNode);
+
+    // The queue holds kQueueSize; past that it refuses rather than block or drop.
+    EngineError last = EngineError::None;
+    int accepted = 0;
+    for (int i = 0; i < 2000 && last == EngineError::None; ++i)
+        if ((last = e.setParam(NodeId{10}, 0, 0, -1.0f)) == EngineError::None) ++accepted;
+    CHECK(accepted == 1024);
+    CHECK(last == EngineError::QueueFull);
+    e.process(kBlock);
+    CHECK(e.setParam(NodeId{10}, 0, 0, 0.0f) == EngineError::None);
+}
+
+void editsKeepState() {
+    // An impulse goes into channel 10's 100-frame delay; before it comes out, unrelated nodes are
+    // added and removed. It still comes out on time: the stack carried over.
+    Engine e(kRate, 64);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+             Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}});
+    auto src = std::make_shared<ScriptSource>();
+    src->samples = {1.0f};
+    auto out = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, src);
+    e.attachOutput(NodeId{30}, out);
+    e.setStack(NodeId{10}, stackOf({pureDelay()}));
+    e.process(64);
+    CHECK(!e.apply({AddNode{node(2, NodeKind::Source)}, AddNode{node(11, NodeKind::Channel)}, Connect{NodeId{2}, NodeId{11}}}));
+    e.process(64);
+    CHECK(!e.apply({RemoveNode{NodeId{11}}}));
+    CHECK(e.stack(NodeId{11}) == nullptr);
+    e.process(64);
+    CHECK(out->channels[0].size() == 192);
+    CHECK(near(out->channels[0][100], 1.0f));
+    CHECK(e.collect() > 0);
+}
+
+void liveEditsUnderLoad() {
+    // An audio thread runs blocks flat out while the control thread rewires, swaps stacks and
+    // queues parameters. Nothing may crash, every sample must be finite, and once things settle
+    // the output is what the final graph says.
+    Engine e(kRate, kBlock);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(20, NodeKind::Bus)},
+             AddNode{node(30, NodeKind::Output)}, Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{20}},
+             Connect{NodeId{20}, NodeId{30}}});
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.5f;
+    struct Watch : OutputPort {
+        std::atomic<bool> finite{true};
+        std::atomic<float> last{0.0f};
+        void write(const float* const* ch, uint32_t, uint32_t frames) noexcept override {
+            for (uint32_t i = 0; i < frames; ++i)
+                if (!std::isfinite(ch[0][i])) finite = false;
+            last = ch[0][frames - 1];
+        }
+    };
+    auto watch = std::make_shared<Watch>();
+    e.attachSource(NodeId{1}, src);
+    e.attachOutput(NodeId{30}, watch);
+    e.setStack(NodeId{10}, stackOf({faider_builtin_gain()}));
+
+    std::atomic<bool> stop{false};
+    std::atomic<int> blocks{0};
+    std::thread audio([&] {
+        while (!stop) {
+            e.process(kBlock);
+            ++blocks;
+        }
+    });
+    for (int round = 0; round < 300; ++round) {
+        const uint32_t ch = 100 + static_cast<uint32_t>(round % 5);
+        e.apply({AddNode{node(ch, NodeKind::Channel)}, Connect{NodeId{1}, NodeId{ch}}, Connect{NodeId{ch}, NodeId{20}}});
+        e.setStack(NodeId{ch}, stackOf({builtin::eq(), round % 2 ? pureDelay() : builtin::limiter()}));
+        e.setParam(NodeId{ch}, 0, 3, static_cast<float>(round % 12));
+        e.setBypassed(NodeId{10}, 0, round % 3 == 0);
+        e.refreshLatency();
+        e.apply({RemoveNode{NodeId{ch}}});
+        e.collect();
+    }
+    e.setStack(NodeId{10}, stackOf({faider_builtin_gain()}));
+    const int before = blocks.load();
+    while (blocks.load() < before + 5) std::this_thread::yield();
+    stop = true;
+    audio.join();
+    e.collect();
+    CHECK(watch->finite.load());
+    CHECK(near(watch->last.load(), 0.5f));
+    CHECK(e.graph().nodes().size() == 4);
+    e.collectStopped();
+}
+
+}  // namespace
+
+int main() {
+    routesAndMixes();
+    latencyCompensation();
+    queuedParams();
+    editsKeepState();
+    liveEditsUnderLoad();
+    return finish("EngineTest");
+}

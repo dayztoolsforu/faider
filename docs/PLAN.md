@@ -84,6 +84,13 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    - 2c. Presets (BROADCAST, CALLS, CLEAN) as strip templates; building one is all or nothing
    - 2d. Meters at the stack's input and after each slot, and the scope
 3. **Engine**: the Windows device backend (Core Audio), sources, one clock, running plans headless.
+   - 3a. Windows device backend: list, volume, mute, default devices (Core Audio + IPolicyConfig). *(done)*
+   - 3b. The engine: runs Programs (plan + buffers + stacks + ports + delay lines) swapped in whole;
+     stacks and delays carry over edits; parameters and bypass queued to the audio thread;
+     refreshLatency keeps compensation in step. *(done)*
+   - 3c. Real I/O: WASAPI capture and render as Source / Output ports, one master clock, drift
+     correction (the old DriftFifo), app capture.
+   - 3d. Sidechain keys in the graph (a key edge from any node to a channel's stack).
 4. **Hosts**: VST3, then CLAP, then LV2.
 5. **Control** protocol, then the OBS and Stream Deck integrations.
 6. **Plugin** build of the strip.

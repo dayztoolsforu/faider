@@ -7,6 +7,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/windows/Binder.h"
+#include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 #include "faider/hosts/Extensions.h"
 
@@ -59,6 +60,7 @@ public:
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
         if (osc_.start(7291, error)) info += "  |  OSC 7291";
 
+        controller_->setMidiDevices(midi_.openAll());
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
         const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
         auto* content = new ui::MainComponent(*model_, tool.toStdString(), info);
@@ -75,6 +77,7 @@ public:
         }
         window_.reset();
         model_.reset();
+        midi_.close();
         ws_.stop();
         osc_.stop();
         host_.stop();
@@ -98,6 +101,9 @@ private:
     };
 
     void timerCallback() override {
+        const auto messages = midi_.take();
+        for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
+        if (!messages.empty()) model_->sync();
         controller_->serve(&ws_, &osc_);
         if (++ticks_ % 100 == 0 && host_.maintain()) model_->sendChangeMessage();
     }
@@ -112,6 +118,7 @@ private:
     std::unique_ptr<windows::Binder> binder_;
     control::WebSocketServer ws_;
     control::OscServer osc_;
+    windows::MidiInputs midi_;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
     uint64_t ticks_ = 0;

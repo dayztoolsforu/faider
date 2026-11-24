@@ -62,6 +62,12 @@ public:
     void closeEditor(uint32_t node, uint32_t slot);
 
     const std::string& lastError() const { return lastError_; }
+    control::Controller& controller() { return controller_; }
+    // After changes made outside the model (MIDI, the WebSocket): read everything again.
+    void sync() {
+        refresh();
+        sendChangeMessage();
+    }
     void report(const std::string& error) {
         lastError_ = error;
         sendChangeMessage();

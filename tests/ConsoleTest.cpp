@@ -148,6 +148,20 @@ void console() {
         main.tabs().setCurrentTabIndex(0);
     }
 
+    // MIDI: learning a fader mapping from the page, then a control moving it.
+    main.midi().setSize(900, 400);
+    main.midi().refresh();
+    CHECK(main.midi().nodeBox().getNumItems() == 2);  // the voice and the speakers
+    main.midi().nodeBox().setSelectedItemIndex(0, sendNotificationSync);
+    main.midi().learnButton().onClick();
+    CHECK(controller.learning());
+    controller.midi(control::MidiMessage{"Pad", 0xB0, 1, 100});
+    CHECK(!controller.learning());
+    controller.midi(control::MidiMessage{"Pad", 0xB0, 1, 127});
+    CHECK(engine.fader(graph::NodeId{voice}) == 12.0f);
+    main.midi().refresh();
+    CHECK(main.midi().rows() == 1);
+
     // Keys: the voice keyed from the mic.
     CHECK(model.setKey(mic, voice).empty() && model.keyOf(voice) == mic);
     CHECK(model.clearKey(voice).empty() && !model.keyOf(voice));

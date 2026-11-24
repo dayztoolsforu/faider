@@ -5,6 +5,7 @@
 
 #include "Check.h"
 #include "faider/devices/DeviceControl.h"
+#include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 
 #include <algorithm>
@@ -51,6 +52,16 @@ int main() {
     }
     // At most one default per flow and role.
     for (size_t r = 0; r < kRoleCount; ++r) CHECK(renderDefaults[r] <= 1 && captureDefaults[r] <= 1);
+
+    // MIDI inputs: listed, opened (listening only) and closed again.
+    const auto midiNames = faider::windows::MidiInputs::devices();
+    {
+        faider::windows::MidiInputs midi;
+        const auto opened = midi.openAll();
+        std::printf("%zu MIDI inputs, %zu opened\n", midiNames.size(), opened.size());
+        CHECK(opened.size() <= midiNames.size());
+        midi.take();
+    }
 
     CHECK(!backend.state("{no such device}").has_value());
     CHECK(control.setVolume("{no such device}", 0.5f) == DeviceError::NotFound);

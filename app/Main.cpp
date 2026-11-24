@@ -16,6 +16,7 @@
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 #include "faider/windows/Binder.h"
+#include "faider/windows/MidiInputs.h"
 #include "faider/windows/AudioHost.h"
 #include "faider/windows/WindowsDevices.h"
 
@@ -108,6 +109,11 @@ int main(int argc, char** argv) {
         std::printf(why.empty() ? "session: %s\n" : "session: %s wasn't loaded (%s)\n", sessionFile.string().c_str(), why.c_str());
     }
 
+    windows::MidiInputs midi;
+    const auto midiNames = midi.openAll();
+    controller.setMidiDevices(midiNames);
+    std::printf("midi: %zu inputs\n", midiNames.size());
+
     control::WebSocketServer ws;
     control::OscServer osc;
     if (!ws.start(wsPort, error)) std::printf("control: %s\n", error.c_str());
@@ -117,6 +123,7 @@ int main(int argc, char** argv) {
     std::printf("Ctrl+C to quit.\n");
 
     while (!g_quit.load()) {
+        for (const auto& m : midi.take()) controller.midi({m.device, m.status, m.data1, m.data2});
         controller.serve(&ws, &osc);
         if (host.maintain()) std::printf("devices: reopened or switched what came back\n");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));

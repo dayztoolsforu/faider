@@ -286,6 +286,28 @@ Json Controller::handle(const Json& request) {
                 }
                 if (e != devices::DeviceError::None) return fail(devices::toString(e));
             }
+        } else if (cmd == "midiMappings") {
+            Json list = Json::array();
+            for (const auto& m : midi_) list.push_back(toJson(m));
+            reply["mappings"] = list;
+            reply["learning"] = learning_.has_value();
+        } else if (cmd == "midiMap") {
+            MidiMapping m = mappingFromJson(request.at("mapping"));
+            if (!engine_.graph().find(NodeId{m.target.node})) return fail("no such node");
+            midi_.push_back(m);
+            reply["index"] = midi_.size() - 1;
+        } else if (cmd == "midiUnmap") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= midi_.size()) return fail("no such mapping");
+            midi_.erase(midi_.begin() + static_cast<std::ptrdiff_t>(index));
+        } else if (cmd == "midiLearn") {
+            MidiTarget t = targetFromJson(request.at("target"));
+            if (!engine_.graph().find(NodeId{t.node})) return fail("no such node");
+            learning_ = t;
+        } else if (cmd == "midiCancelLearn") {
+            learning_.reset();
+        } else if (cmd == "midiDevices") {
+            reply["devices"] = midiDevices_;
         } else if (cmd == "session") {
             reply["session"] = session();
         } else if (cmd == "loadSession") {
@@ -349,6 +371,48 @@ void Controller::tick() {
     engine_.collect();
 }
 
+void Controller::midi(const MidiMessage& m) {
+    const bool isNote = (m.status & 0xF0) == 0x90, isCc = m.isCc();
+    if (!isNote && !isCc) return;
+    if (learning_) {
+        if (isNote && !m.isNoteOn()) return;  // (a note's release teaches nothing)
+        MidiMapping learnt;
+        learnt.source = {m.device, m.channel(), isNote, m.data1};
+        learnt.target = *learning_;
+        learning_.reset();
+        midi_.push_back(learnt);
+        return;
+    }
+    for (const auto& map : midi_) {
+        if (!map.source.matches(m)) continue;
+        const MidiTarget& t = map.target;
+        const int v = m.data2;
+        if (isNote && !m.isNoteOn()) continue;  // notes act on press
+        if (t.action == "fader") {
+            if (isCc) handle(Json{{"cmd", "setFader"}, {"node", t.node}, {"db", faderDbFor(v)}});
+        } else if (t.action == "mute") {
+            const bool muted = isNote ? !engine_.muted(NodeId{t.node}) : v >= 64;
+            handle(Json{{"cmd", "setMute"}, {"node", t.node}, {"muted", muted}});
+        } else if (t.action == "bypass") {
+            auto stack = engine_.stack(NodeId{t.node});
+            if (!stack || t.slot >= stack->size()) continue;
+            const bool bypassed = isNote ? !stack->at(t.slot).bypassed.load() : v >= 64;
+            handle(Json{{"cmd", "setBypassed"}, {"node", t.node}, {"slot", t.slot}, {"bypassed", bypassed}});
+        } else if (t.action == "param") {
+            auto stack = engine_.stack(NodeId{t.node});
+            if (!stack || t.slot >= stack->size()) continue;
+            const auto& mod = stack->at(t.slot);
+            faider_param_info p{};
+            bool found = false;
+            for (uint32_t i = 0; i < mod.paramCount() && !found; ++i) found = mod.paramInfo(i, p) && p.id == t.param;
+            if (!found) continue;
+            float value = p.min_value + (p.max_value - p.min_value) * static_cast<float>(v) / 127.0f;
+            if (isNote) value = mod.param(p.id) > (p.min_value + p.max_value) * 0.5f ? p.min_value : p.max_value;  // a note flips it
+            handle(Json{{"cmd", "setParam"}, {"node", t.node}, {"slot", t.slot}, {"param", t.param}, {"value", value}});
+        }
+    }
+}
+
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
     auto stack = engine_.stackForControl(NodeId{node});
     return stack && slot < stack->size() ? &stack->at(slot) : nullptr;
@@ -377,6 +441,9 @@ Json Controller::session() const {
         stacks[std::to_string(n.id.value)] = slots;
     }
     s["stacks"] = stacks;
+    Json midi = Json::array();
+    for (const auto& m : midi_) midi.push_back(toJson(m));
+    s["midi"] = midi;
     return s;
 }
 
@@ -411,7 +478,12 @@ std::string Controller::loadSession(const Json& s) {
                 if (auto why = buildStack(*node, slots, stack); !why.empty()) return "node " + key + ": " + why;
                 stacks.emplace_back(id, std::move(stack));
             }
+        std::vector<MidiMapping> midi;
+        if (s.contains("midi"))
+            for (const Json& m : s["midi"]) midi.push_back(mappingFromJson(m));
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
+        midi_ = std::move(midi);
+        learning_.reset();
         for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
         for (const Json& n : s.at("nodes")) {
             const NodeId id{nodeIdField(n, "id")};

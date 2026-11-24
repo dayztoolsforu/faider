@@ -114,7 +114,9 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    refused) and OSC; an obs-websocket 5 client with rules (OBS events -> Faider commands); a Stream
    Deck plugin (plugins/streamdeck, no dependencies); and the `faider` program that runs it all on
    the devices)*
-   Follow-ups: 5a. MIDI mapping (the old Faider had it); 5b. more integrations (Discord, DAWs)
+   Follow-ups: 5a. MIDI mapping: CC/note -> fader, parameter, mute, section; learn; in sessions; the
+   console's MIDI page *(done; this machine has no MIDI input, so winmm input is checked only to open
+   and close)*; 5b. more integrations (Discord, DAWs)
 6. **Plugin** build of the strip. *(done early, as test subjects for the hosts: every built-in as a
    CLAP (Faider.clap), a VST3 (Faider.vst3 bundle) and an LV2 plugin (Faider.lv2 bundle, .ttl
    generated from the modifiers' own tables))*

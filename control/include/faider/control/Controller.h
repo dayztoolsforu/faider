@@ -18,9 +18,13 @@
 //   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}
 //       / {"cmd":"setDefault","device":ID,"role":"console|multimedia|communications"}
 //   {"cmd":"session"} / {"cmd":"loadSession","session":{...}}
+//   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
+//       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
+//       / {"cmd":"midiCancelLearn"} / {"cmd":"midiDevices"}
 //
 // Control thread only (it calls the engine's control side).
 
+#include "faider/control/Midi.h"
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/devices/DeviceControl.h"
@@ -60,6 +64,11 @@ public:
     // Called after the graph changes (apply, loadSession): the program binds devices to new nodes.
     std::function<void()> onGraphChanged;
 
+    // A MIDI message from an input: learnt (if learning), else every mapping it matches is applied.
+    void midi(const MidiMessage& message);
+    void setMidiDevices(std::vector<std::string> names) { midiDevices_ = std::move(names); }
+    bool learning() const { return learning_.has_value(); }
+
     // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
     modifiers::Modifier* modifier(uint32_t node, uint32_t slot) const;
 
@@ -77,6 +86,9 @@ private:
     devices::DeviceControl* devices_;
     hosts::Catalog* catalog_;
     hosts::Extensions* extensions_;
+    std::vector<MidiMapping> midi_;
+    std::optional<MidiTarget> learning_;
+    std::vector<std::string> midiDevices_;
 };
 
 }  // namespace faider::control

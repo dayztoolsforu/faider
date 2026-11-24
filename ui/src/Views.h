@@ -163,6 +163,38 @@ private:
     std::atomic<bool> scanDone_{false};
 };
 
+// MIDI: the mappings, and learning a new one (choose what it drives, then move a control).
+class MidiView : public juce::Component, private juce::Timer, private juce::ChangeListener {
+public:
+    explicit MidiView(Model& model);
+    ~MidiView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh();
+    // For checks.
+    juce::ComboBox& nodeBox() { return node_; }
+    juce::ComboBox& actionBox() { return action_; }
+    juce::ComboBox& slotBox() { return slot_; }
+    juce::ComboBox& paramBox() { return param_; }
+    juce::Button& learnButton() { return learn_; }
+    size_t rows() const { return rows_.size(); }
+
+private:
+    void timerCallback() override { refresh(); }
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { fillTargets(); }
+    void fillTargets();
+    void fillSlots();
+    Model& model_;
+    juce::ComboBox node_, action_, slot_, param_;
+    juce::TextButton learn_{"Learn"};
+    juce::Label status_;
+    std::vector<uint32_t> nodeIds_;
+    std::vector<uint32_t> paramIds_;
+    struct Row;
+    std::vector<std::unique_ptr<Row>> rows_;
+    std::string shape_;
+};
+
 // A plain page whose layout is a function.
 struct Page : juce::Component {
     std::function<void()> layout;
@@ -182,6 +214,7 @@ public:
     RoutingView& routing() { return routing_; }
     DevicesView& devices() { return devices_; }
     PluginsView& plugins() { return plugins_; }
+    MidiView& midi() { return midi_; }
     juce::TabbedComponent& tabs() { return tabs_; }
 
 private:
@@ -195,6 +228,7 @@ private:
     RoutingView routing_;
     DevicesView devices_;
     PluginsView plugins_;
+    MidiView midi_;
     juce::Label status_;
 };
 

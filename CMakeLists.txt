@@ -69,9 +69,10 @@ add_library(faider_windows STATIC
     platform/windows/src/AppCapture.cpp
     platform/windows/src/AsioDevice.cpp
     platform/windows/src/AudioHost.cpp
-    platform/windows/src/Binder.cpp)
+    platform/windows/src/Binder.cpp
+    platform/windows/src/MidiInputs.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm)
 
 # Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
 # ignored). Optional: without it, ASIO drivers are listed but not opened.
@@ -201,7 +202,8 @@ add_library(faider_control STATIC
     control/src/WebSocket.cpp
     control/src/Osc.cpp
     control/src/Controller.cpp
-    control/src/Obs.cpp)
+    control/src/Obs.cpp
+    control/src/Midi.cpp)
 target_include_directories(faider_control PUBLIC control/include)
 target_link_libraries(faider_control PUBLIC faider_core faider_hosts json_headers PRIVATE ws2_32)
 faider_warnings(faider_control)

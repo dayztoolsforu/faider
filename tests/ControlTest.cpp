@@ -155,6 +155,71 @@ void commands() {
     CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
 }
 
+void midi() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.gain"}}}}});
+    auto cc = [](int channel, int number, int value) {
+        return control::MidiMessage{"Pad", static_cast<uint8_t>(0xB0 | (channel - 1)), static_cast<uint8_t>(number), static_cast<uint8_t>(value)};
+    };
+    auto note = [](int number) { return control::MidiMessage{"Pad", 0x90, static_cast<uint8_t>(number), 100}; };
+
+    // A mapping by command: CC 7 on channel 1 -> the voice's fader.
+    CHECK(ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"channel", 1}, {"kind", "cc"}, {"number", 7}}},
+                                                  {"target", {{"action", "fader"}, {"node", 10}}}}}})["index"] == 0);
+    c.midi(cc(1, 7, 127));
+    CHECK(e.fader(graph::NodeId{10}) == 12.0f);
+    c.midi(cc(1, 7, 0));
+    CHECK(e.fader(graph::NodeId{10}) == engine::kFaderMin);
+    c.midi(cc(2, 7, 127));  // another channel: not this mapping
+    CHECK(e.fader(graph::NodeId{10}) == engine::kFaderMin);
+    CHECK(std::fabs(control::faderDbFor(106)) < 0.2f);
+
+    // Learning: choose the target, move a control.
+    CHECK(ok(c, {{"cmd", "midiLearn"}, {"target", {{"action", "mute"}, {"node", 30}}}})["ok"] == true);
+    CHECK(c.learning());
+    c.midi(control::MidiMessage{"Pad", 0x80, 36, 0});  // a note's release teaches nothing
+    CHECK(c.learning());
+    c.midi(note(36));
+    CHECK(!c.learning());
+    CHECK(!e.muted(graph::NodeId{30}));  // (the learning press doesn't act)
+    c.midi(note(36));
+    CHECK(e.muted(graph::NodeId{30}));  // a note toggles
+    c.midi(note(36));
+    CHECK(!e.muted(graph::NodeId{30}));
+
+    // A parameter across its range, and a section in and out.
+    ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 20}}},
+                                             {"target", {{"action", "param"}, {"node", 10}, {"slot", 1}, {"param", 0}}}}}});
+    c.midi(cc(5, 20, 127));  // (channel 0 in the mapping: any channel)
+    e.process(256);
+    CHECK(e.stack(graph::NodeId{10})->at(1).param(0) == 24.0f);
+    ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 21}, {"device", "Other"}}},
+                                             {"target", {{"action", "bypass"}, {"node", 10}, {"slot", 0}}}}}});
+    c.midi(cc(1, 21, 127));  // from "Pad": the mapping is for "Other"
+    e.process(256);
+    CHECK(!e.stack(graph::NodeId{10})->at(0).bypassed.load());
+    c.midi(control::MidiMessage{"Other", 0xB0, 21, 127});
+    e.process(256);
+    CHECK(e.stack(graph::NodeId{10})->at(0).bypassed.load());
+
+    // Refused: a bad mapping; listed; removed; and kept in the session.
+    CHECK(c.handle(Json{{"cmd", "midiMap"}, {"mapping", {{"source", {{"number", 300}}}, {"target", {{"action", "fader"}, {"node", 10}}}}}})["ok"] ==
+          false);
+    CHECK(c.handle(Json{{"cmd", "midiMap"}, {"mapping", {{"source", {{"number", 1}}}, {"target", {{"action", "explode"}, {"node", 10}}}}}})["ok"] ==
+          false);
+    CHECK(c.handle(Json{{"cmd", "midiLearn"}, {"target", {{"action", "fader"}, {"node", 77}}}})["error"] == "no such node");
+    Json list = ok(c, {{"cmd", "midiMappings"}});
+    CHECK(list["mappings"].size() == 4);
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(c.session()).empty());
+    CHECK(ok(c2, {{"cmd", "midiMappings"}})["mappings"].size() == 4);
+    CHECK(ok(c, {{"cmd", "midiUnmap"}, {"index", 0}})["ok"] == true);
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 3);
+}
+
 void webSocket() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -357,6 +422,7 @@ void streamDeck() {
 int main() {
     crypto();
     commands();
+    midi();
     webSocket();
     osc();
     obs();

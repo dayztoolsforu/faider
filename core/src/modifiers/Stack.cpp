@@ -29,7 +29,7 @@ LoadError checkDescriptor(const faider_modifier_descriptor* d) {
     if (!d->id || !*d->id) return LoadError::EmptyId;
     const faider_modifier_vtable* v = d->vtable;
     if (!v) return LoadError::MissingFunction;
-    if (v->struct_size < sizeof(faider_modifier_vtable)) return LoadError::StructSize;
+    if (v->struct_size < FAIDER_VTABLE_MIN_SIZE) return LoadError::StructSize;
     if (!v->create || !v->destroy || !v->reset || !v->process || !v->latency_frames || !v->param_count ||
         !v->param_info || !v->get_param || !v->set_param)
         return LoadError::MissingFunction;
@@ -68,7 +68,48 @@ bool Modifier::paramsConsistent() const {
     return true;
 }
 
-Modifier::~Modifier() { vtable_->destroy(self_); }
+Modifier::~Modifier() {
+    closeEditor();
+    vtable_->destroy(self_);
+}
+
+bool Modifier::saveState(std::vector<uint8_t>& out) const {
+    out.clear();
+    if (!hasState()) return false;
+    auto write = [](void* ctx, const void* data, uint32_t size) {
+        auto* v = static_cast<std::vector<uint8_t>*>(ctx);
+        const auto* b = static_cast<const uint8_t*>(data);
+        if (b && size) v->insert(v->end(), b, b + size);
+    };
+    return vtable_->save_state(self_, write, &out) != 0;
+}
+
+bool Modifier::loadState(const uint8_t* data, size_t size) {
+    if (!hasState() || size > 0xFFFFFFFFu) return false;
+    return vtable_->load_state(self_, data, static_cast<uint32_t>(size)) != 0;
+}
+
+bool Modifier::paramText(uint32_t id, float value, std::string& out) const {
+    if (!FAIDER_VTABLE_HAS(vtable_, param_text)) return false;
+    char text[128] = {};
+    if (!vtable_->param_text(self_, id, value, text, sizeof text)) return false;
+    text[sizeof text - 1] = 0;
+    out = text;
+    return true;
+}
+
+bool Modifier::openEditor(void* parent, uint32_t& width, uint32_t& height) {
+    if (!hasEditor() || editorOpen_) return editorOpen_;
+    width = height = 0;
+    editorOpen_ = vtable_->editor_open(self_, parent, &width, &height) != 0;
+    return editorOpen_;
+}
+
+void Modifier::closeEditor() {
+    if (!editorOpen_) return;
+    vtable_->editor_close(self_);
+    editorOpen_ = false;
+}
 
 bool Modifier::paramInfo(uint32_t index, faider_param_info& out) const {
     return vtable_->param_info(self_, index, &out) != 0;

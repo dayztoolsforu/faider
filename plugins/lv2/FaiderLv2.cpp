@@ -5,6 +5,8 @@
 #include "Lv2Ports.h"
 
 #include "lv2/core/lv2.h"
+#include "lv2/state/state.h"
+#include "lv2/urid/urid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,9 +35,10 @@ struct Plugin {
     std::vector<const float*> controls;  // one per parameter
     std::vector<float> applied;
     float* latency = nullptr;
+    LV2_URID stateKey = 0, chunk = 0;  // (0: the host offered no URID map, so no state)
 };
 
-LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char*, const LV2_Feature* const*) {
+LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char*, const LV2_Feature* const* features) {
     for (auto& k : kinds())
         if (&k->lv2 == d) {
             auto p = std::make_unique<Plugin>();
@@ -44,6 +47,12 @@ LV2_Handle instantiate(const LV2_Descriptor* d, double rate, const char*, const 
             if (!p->modifier) return nullptr;
             p->controls.assign(k->params.size(), nullptr);
             p->applied.assign(k->params.size(), std::nanf(""));
+            for (int i = 0; features && features[i]; ++i)
+                if (!std::strcmp(features[i]->URI, LV2_URID__map)) {
+                    auto* map = static_cast<LV2_URID_Map*>(features[i]->data);
+                    p->stateKey = map->map(map->handle, "urn:faider:state:params");
+                    p->chunk = map->map(map->handle, "http://lv2plug.in/ns/ext/atom#Chunk");
+                }
             return p.release();
         }
     return nullptr;
@@ -80,7 +89,28 @@ void run(LV2_Handle h, uint32_t frames) {
 
 void deactivate(LV2_Handle) {}
 void cleanup(LV2_Handle h) { delete static_cast<Plugin*>(h); }
-const void* extensionData(const char*) { return nullptr; }
+// State: the parameters as they were last applied (as the host's control ports had them).
+LV2_State_Status save(LV2_Handle h, LV2_State_Store_Function store, LV2_State_Handle handle, uint32_t, const LV2_Feature* const*) {
+    auto* p = static_cast<Plugin*>(h);
+    if (!p->stateKey) return LV2_STATE_ERR_NO_FEATURE;
+    std::vector<float> values(p->kind->params.size());
+    for (size_t i = 0; i < values.size(); ++i) values[i] = p->modifier->param(p->kind->params[i].id);
+    return store(handle, p->stateKey, values.data(), values.size() * sizeof(float), p->chunk, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+}
+
+LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrieve, LV2_State_Handle handle, uint32_t, const LV2_Feature* const*) {
+    auto* p = static_cast<Plugin*>(h);
+    if (!p->stateKey) return LV2_STATE_ERR_NO_FEATURE;
+    size_t size = 0;
+    uint32_t type = 0, flags = 0;
+    const auto* values = static_cast<const float*>(retrieve(handle, p->stateKey, &size, &type, &flags));
+    if (!values || size != p->kind->params.size() * sizeof(float)) return LV2_STATE_ERR_BAD_TYPE;
+    for (size_t i = 0; i < p->kind->params.size(); ++i) p->modifier->setParam(p->kind->params[i].id, values[i]);
+    return LV2_STATE_SUCCESS;
+}
+
+const LV2_State_Interface kState = {save, restore};
+const void* extensionData(const char* uri) { return !std::strcmp(uri, LV2_STATE__interface) ? &kState : nullptr; }
 
 std::vector<std::unique_ptr<Kind>>& kinds() {
     static std::vector<std::unique_ptr<Kind>> list = [] {

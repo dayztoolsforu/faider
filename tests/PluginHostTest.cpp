@@ -5,6 +5,7 @@
 #include "Check.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
+#include "faider/control/Controller.h"
 #include "faider/modifiers/Stack.h"
 
 #include "../hosts/src/lv2/Turtle.h"
@@ -102,6 +103,103 @@ void ownPlugins(Format format, const std::string& path, float gainSetting, uint3
         runConstant(noise, 0.0f, 1);  // (LV2 reports latency through a port the first run fills)
         CHECK(noise.latencyFrames() == 1440);
     }
+}
+
+// 4a: a plugin's own state, out of one instance and into another; value text; the controller's session.
+void pluginState(Format format, const std::string& path, float gainSetting, uint32_t gainParam) {
+    std::printf("%s state\n", hosts::toString(format));
+    std::string error;
+    const auto found = hosts::scan(format, path, error);
+    const auto* gainInfo = pick(found, "Gain");
+    CHECK(gainInfo != nullptr);
+    if (!gainInfo) return;
+    hosts::Catalog catalog;
+    const auto* gain = catalog.add(*gainInfo);
+
+    Stack a(kRate, kBlock, 2);
+    CHECK(a.insert(0, gain) == LoadError::None);
+    CHECK(a.at(0).hasState());
+    a.at(0).setParam(gainParam, gainSetting);
+    runConstant(a, 0.25f);  // (the change reaches the plugin in a block)
+    std::vector<uint8_t> state;
+    CHECK(a.at(0).saveState(state) && !state.empty());
+
+    Stack b(kRate, kBlock, 2);
+    CHECK(b.insert(0, gain) == LoadError::None);
+    CHECK(b.at(0).loadState(state.data(), state.size()));
+    CHECK(!b.at(0).loadState(reinterpret_cast<const uint8_t*>("junk"), 4));
+    if (format == Format::Lv2) {
+        // LV2 hosts keep control-port values themselves (the session's parameters); the state is
+        // the plugin's own. It round-trips: saved again, it's the same.
+        std::vector<uint8_t> again;
+        CHECK(b.at(0).saveState(again) && again == state);
+    } else {
+        CHECK(std::fabs(b.at(0).param(gainParam) - gainSetting) < 1e-3f);
+        CHECK(std::fabs(runConstant(b, 0.25f) - 0.5f) < 2e-3f);  // and the sound follows it
+    }
+
+    std::string text;
+    if (format != Format::Lv2) {
+        CHECK(b.at(0).paramText(gainParam, gainSetting, text));
+        std::printf("  text: %s\n", text.c_str());
+        CHECK(text.find("6.02") != std::string::npos);
+    }
+}
+
+void sessionWithPluginState() {
+    std::string error;
+    hosts::Catalog catalog;
+    for (const auto& p : hosts::scanClap(here("Faider.clap"), error)) catalog.add(p);
+    engine::Engine e(kRate, kBlock);
+    control::Controller c(e, nullptr, &catalog);
+    const control::Json graph = {{"cmd", "apply"},
+                                 {"edits", {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "In"}},
+                                            {{"op", "addNode"}, {"id", 10}, {"kind", "channel"}, {"name", "Ch"}},
+                                            {{"op", "connect"}, {"from", 1}, {"to", 10}}}}};
+    CHECK(c.handle(graph)["ok"] == true);
+    CHECK(c.handle(control::Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "clap:dev.faider.gain"}, {"params", {{"0", -9.0}}}}}}})["ok"] ==
+          true);
+    e.process(kBlock);
+    const control::Json session = c.session();
+    CHECK(session["stacks"]["10"][0].contains("state"));
+
+    engine::Engine e2(kRate, kBlock);
+    control::Controller c2(e2, nullptr, &catalog);
+    CHECK(c2.loadSession(session).empty());
+    CHECK(std::fabs(e2.stack(graph::NodeId{10})->at(0).param(0) + 9.0f) < 1e-3f);
+    control::Json broken = session;
+    broken["stacks"]["10"][0]["state"] = "%%%";
+    CHECK(c2.loadSession(broken).find("base64") != std::string::npos);
+}
+
+// 4b: a real plugin's editor, opened into a window that's never shown (so nothing takes focus).
+void editors() {
+    hosts::Catalog catalog;
+    int opened = 0;
+    for (const auto& folder : hosts::standardFolders(Format::Vst3))
+        for (const auto& path : hosts::findPlugins(Format::Vst3, folder)) {
+            if (opened >= 2) break;
+            std::string error;
+            const auto found = hosts::scanOutOfProcess(Format::Vst3, path, here("faider-scan.exe"), error);
+            if (found.empty()) continue;
+            Stack stack(kRate, kBlock, 2);
+            if (stack.insert(0, catalog.add(found.front())) != LoadError::None || !stack.at(0).hasEditor()) continue;
+            HWND parent = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr);
+            uint32_t w = 0, h = 0;
+            const bool ok = stack.at(0).openEditor(parent, w, h);
+            std::printf("  editor of %s: %s %ux%u\n", found.front().name.c_str(), ok ? "opened" : "didn't open", w, h);
+            CHECK(ok && w > 0 && h > 0);
+            CHECK(!IsWindowVisible(parent));
+            // State from a real plugin round-trips too.
+            std::vector<uint8_t> state;
+            CHECK(stack.at(0).saveState(state) && !state.empty());
+            CHECK(stack.at(0).loadState(state.data(), state.size()));
+            stack.at(0).closeEditor();
+            CHECK(!stack.at(0).editorOpen());
+            DestroyWindow(parent);
+            ++opened;
+        }
+    std::printf("real plugin editors opened: %d\n", opened);
 }
 
 void turtleReader() {
@@ -258,11 +356,15 @@ void extensions() {
 int main() {
     turtleReader();
     ownPlugins(Format::Clap, here("Faider.clap"), 6.0206f, 0);
-    // VST3's 0..1: +6.02 dB on -60..24.
-    ownPlugins(Format::Vst3, FAIDER_VST3_BUNDLE, (6.0206f + 60.0f) / 84.0f, 0);
+    ownPlugins(Format::Vst3, FAIDER_VST3_BUNDLE, 6.0206f, 0);  // (in dB: VST3 parameters are in their own units)
     ownPlugins(Format::Lv2, FAIDER_LV2_BUNDLE, 6.0206f, 4);  // (LV2: by port index; the first control is 4)
+    pluginState(Format::Clap, here("Faider.clap"), 6.0206f, 0);
+    pluginState(Format::Vst3, FAIDER_VST3_BUNDLE, 6.0206f, 0);
+    pluginState(Format::Lv2, FAIDER_LV2_BUNDLE, 6.0206f, 4);
+    sessionWithPluginState();
     outOfProcess();
     extensions();
     realPlugins();
+    editors();
     return finish("PluginHostTest");
 }

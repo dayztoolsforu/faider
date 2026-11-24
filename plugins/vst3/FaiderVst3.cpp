@@ -163,6 +163,8 @@ public:
     }
     tresult PLUGIN_API setProcessing(TBool) override { return kResultOk; }
     tresult PLUGIN_API process(Vst::ProcessData& data) override {
+        if (reload_.exchange(false) && modifier_)
+            for (size_t i = 0; i < kind_.params.size(); ++i) modifier_->setParam(kind_.params[i].id, toPlain(kind_.params[i], values_[i].load()));
         if (Vst::IParameterChanges* changes = data.inputParameterChanges) {
             const int32 n = changes->getParameterCount();
             for (int32 i = 0; i < n; ++i) {
@@ -275,6 +277,7 @@ private:
             for (size_t k = 0; k < kind_.params.size(); ++k)
                 if (kind_.params[k].id == id) values_[k] = toNormal(kind_.params[k], std::clamp(v, kind_.params[k].min_value, kind_.params[k].max_value));
         }
+        reload_ = true;
         return kResultOk;
     }
 
@@ -284,6 +287,7 @@ private:
     double rate_ = 48000.0;
     uint32_t maxFrames_ = 1024, channels_ = 2;
     std::atomic<uint32> refs_{1};
+    std::atomic<bool> reload_{false};  // state loaded: the audio thread applies every value next block
 };
 
 class Factory : public IPluginFactory2 {

@@ -57,7 +57,15 @@ public:
 
     std::string addPlugin(const hosts::PluginInfo& info);  // to the catalog: then it's a section like any
 
+    // A section's own editor (a hosted plugin's window), as a child of parent (an HWND).
+    bool openEditor(uint32_t node, uint32_t slot, void* parent, uint32_t& width, uint32_t& height);
+    void closeEditor(uint32_t node, uint32_t slot);
+
     const std::string& lastError() const { return lastError_; }
+    void report(const std::string& error) {
+        lastError_ = error;
+        sendChangeMessage();
+    }
 
 private:
     void refresh();

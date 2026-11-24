@@ -149,6 +149,15 @@ std::string Model::applyPreset(uint32_t node, const std::string& preset) {
     return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
 }
 
+bool Model::openEditor(uint32_t node, uint32_t slot, void* parent, uint32_t& width, uint32_t& height) {
+    auto* m = controller_.modifier(node, slot);
+    return m && m->openEditor(parent, width, height);
+}
+
+void Model::closeEditor(uint32_t node, uint32_t slot) {
+    if (auto* m = controller_.modifier(node, slot)) m->closeEditor();
+}
+
 std::string Model::addPlugin(const hosts::PluginInfo& info) {
     if (!catalog_) return lastError_ = "no plugin catalog";
     catalog_->add(info);

@@ -251,7 +251,7 @@ faider_warnings(example_tremolo)
 add_library(bad_extension SHARED tests/bad_extension.c)
 target_link_libraries(bad_extension PRIVATE faider_sdk)
 add_executable(PluginHostTest tests/PluginHostTest.cpp)
-target_link_libraries(PluginHostTest PRIVATE faider_hosts)
+target_link_libraries(PluginHostTest PRIVATE faider_hosts faider_control)
 target_compile_definitions(PluginHostTest PRIVATE
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3"
     FAIDER_LV2_BUNDLE="${CMAKE_BINARY_DIR}/lv2/$<CONFIG>/Faider.lv2")

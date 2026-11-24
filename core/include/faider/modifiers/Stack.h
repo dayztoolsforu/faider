@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace faider::modifiers {
@@ -60,6 +61,16 @@ public:
         vtable_->process(self_, channels, numChannels, numFrames);
     }
 
+    // Optional abilities (FAIDER_VTABLE_HAS): its own state, value text, its own editor. Control thread.
+    bool hasState() const { return FAIDER_VTABLE_HAS(vtable_, save_state) && FAIDER_VTABLE_HAS(vtable_, load_state); }
+    bool saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size);
+    bool paramText(uint32_t id, float value, std::string& out) const;
+    bool hasEditor() const { return FAIDER_VTABLE_HAS(vtable_, editor_open) && FAIDER_VTABLE_HAS(vtable_, editor_close); }
+    bool openEditor(void* parent, uint32_t& width, uint32_t& height);
+    void closeEditor();
+    bool editorOpen() const { return editorOpen_; }
+
     // Written by whoever runs the stack (the engine's audio thread); readable from any thread.
     std::atomic<bool> bypassed{false};
 
@@ -70,6 +81,7 @@ public:
 private:
     friend class Stack;
     std::atomic<float> level_{0.0f};
+    bool editorOpen_ = false;
 
     Modifier(const faider_modifier_descriptor* d, void* self) : descriptor_(d), vtable_(d->vtable), self_(self) {}
     bool paramsConsistent() const;

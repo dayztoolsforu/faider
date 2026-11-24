@@ -16,6 +16,7 @@
 #include "faider/modifiers/Stack.h"
 
 #include <array>
+#include <cstdio>
 #include <new>
 
 namespace faider::builtin {
@@ -152,6 +153,16 @@ struct Adapter {
     static void key(void* self, const float* const* k, uint32_t channels, uint32_t frames) {
         static_cast<T*>(self)->setKey(k, channels, frames);
     }
+    // A choice's name, for the built-ins that have choices (T::choiceText(id, value)).
+    static int text(const void*, uint32_t id, float value, char* out, uint32_t size) {
+        if constexpr (requires { T::choiceText(0u, 0); }) {
+            if (const char* t = T::choiceText(id, static_cast<int>(value + 0.5f))) {
+                std::snprintf(out, size, "%s", t);
+                return 1;
+            }
+        }
+        return 0;
+    }
 };
 
 template <class T>
@@ -161,6 +172,7 @@ const faider_modifier_descriptor* describe() {
     static const faider_modifier_vtable vtable = {
         sizeof(faider_modifier_vtable), A::create, A::destroy, A::reset, A::process, A::latency,
         A::count, A::info, A::get, A::set, T::kTakesKey ? A::key : nullptr,
+        nullptr, nullptr, A::text, nullptr, nullptr,
     };
     static const faider_modifier_descriptor descriptor = {
         FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), T::kId, T::kName, "Faider", "1.0.0", &vtable, nullptr,

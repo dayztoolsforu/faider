@@ -105,6 +105,15 @@ void console() {
         engine.process(256);
         CHECK(std::fabs(engine.stack(graph::NodeId{voice})->at(5).param(0) + 30.0f) < 0.01f);
     }
+    // A choice is a drop-down with the modifier's own names: noise reduction's type.
+    auto* type = main.stack().paramChoice(3, 1);
+    CHECK(type && type->getNumItems() == 2 && type->getItemText(1) == "Spectral");
+    if (type) {
+        type->setSelectedItemIndex(1, sendNotificationSync);
+        engine.process(256);
+        CHECK(engine.stack(graph::NodeId{voice})->at(3).param(1) == 1.0f);
+    }
+    CHECK(main.stack().editButton(5) == nullptr);  // (Faider's own sections have no separate editor)
     auto* in = main.stack().bypassButton(5);
     CHECK(in && in->getToggleState());
     if (in) {

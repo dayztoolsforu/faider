@@ -60,6 +60,9 @@ public:
     // Called after the graph changes (apply, loadSession): the program binds devices to new nodes.
     std::function<void()> onGraphChanged;
 
+    // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
+    modifiers::Modifier* modifier(uint32_t node, uint32_t slot) const;
+
     Json session() const;
     // Replaces the whole graph and its stacks (all or nothing). Empty string: done.
     std::string loadSession(const Json& session);

@@ -9,10 +9,19 @@
 
 #include "lv2/atom/atom.h"
 #include "lv2/core/lv2.h"
+#include "lv2/buf-size/buf-size.h"
+#include "lv2/log/log.h"
+#include "lv2/options/options.h"
+#include "lv2/parameters/parameters.h"
+#include "lv2/state/state.h"
 #include "lv2/urid/urid.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstdarg>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -38,6 +47,7 @@ struct Port {
     bool input = false, audio = false, control = false, atom = false, cv = false, optional = false;
     bool toggled = false, integer = false, latency = false;
     float min = 0.0f, max = 1.0f, def = 0.0f;
+    std::vector<std::pair<float, std::string>> labels;  // lv2:scalePoint: value and its label
 };
 
 struct Description {
@@ -111,6 +121,11 @@ std::vector<Description> describe(const std::string& bundle, std::string& error)
             port.max = number(store.object(p, kLv2 + "maximum"), port.toggled ? 1.0f : std::max(1.0f, port.min));
             if (port.max < port.min) std::swap(port.min, port.max);
             port.def = std::clamp(number(store.object(p, kLv2 + "default"), port.min), port.min, port.max);
+            for (const Node& sp : store.objects(p, kLv2 + "scalePoint")) {
+                auto label = store.object(sp, "http://www.w3.org/2000/01/rdf-schema#label");
+                auto value = store.object(sp, "http://www.w3.org/1999/02/22-rdf-syntax-ns#value");
+                if (label && value) port.labels.emplace_back(number(value, 0.0f), label->value);
+            }
             if (port.toggled) {
                 port.min = 0.0f;
                 port.max = 1.0f;
@@ -148,10 +163,29 @@ LV2_URID_Unmap g_unmap{nullptr, unmapUri};
 const LV2_Feature g_mapFeature{LV2_URID__map, &g_map};
 const LV2_Feature g_unmapFeature{LV2_URID__unmap, &g_unmap};
 const LV2_Feature g_liveFeature{LV2_CORE__isLive, nullptr};
-const LV2_Feature* g_features[] = {&g_mapFeature, &g_unmapFeature, &g_liveFeature, nullptr};
+const LV2_Feature g_boundedFeature{LV2_BUF_SIZE__boundedBlockLength, nullptr};
+// The log: to the debugger's output (nothing a listener would hear or see).
+int logV(LV2_Log_Handle, LV2_URID, const char* format, va_list args) {
+    char text[512];
+    const int n = std::vsnprintf(text, sizeof text, format, args);
+    OutputDebugStringA(text);
+    return n;
+}
+int logF(LV2_Log_Handle h, LV2_URID type, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    const int n = logV(h, type, format, args);
+    va_end(args);
+    return n;
+}
+LV2_Log_Log g_log{nullptr, logF, logV};
+const LV2_Feature g_logFeature{LV2_LOG__log, &g_log};
+// (The features with no per-instance data; options are per instance.)
+const LV2_Feature* g_features[] = {&g_mapFeature, &g_unmapFeature, &g_liveFeature, &g_boundedFeature, &g_logFeature, nullptr};
 
 bool supported(const std::string& feature) {
-    return feature == LV2_URID__map || feature == LV2_URID__unmap || feature == LV2_CORE__isLive;
+    return feature == LV2_URID__map || feature == LV2_URID__unmap || feature == LV2_CORE__isLive ||
+           feature == LV2_OPTIONS__options || feature == LV2_BUF_SIZE__boundedBlockLength || feature == LV2_LOG__log;
 }
 
 // ---- the binary ----
@@ -186,6 +220,13 @@ struct Instance {
     std::vector<std::string> names;
     std::vector<faider_param_info> infos;  // id: the port index
 
+    // Options for this instance: its block lengths and sample rate.
+    int32_t maxBlock = 0, minBlock = 1, nominalBlock = 0;
+    float sampleRate = 0.0f;
+    std::array<LV2_Options_Option, 5> options{};
+    LV2_Feature optionsFeature{LV2_OPTIONS__options, nullptr};
+    std::vector<const LV2_Feature*> features;
+
     ~Instance() {
         if (handle) {
             if (active && descriptor->deactivate) descriptor->deactivate(handle);
@@ -209,7 +250,22 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     inst->descriptor = findDescriptor(*inst->library, info->id);
     if (!inst->descriptor) return nullptr;
     const std::string bundlePath = info->path + (info->path.back() == '\\' || info->path.back() == '/' ? "" : "\\");
-    inst->handle = inst->descriptor->instantiate(inst->descriptor, rate, bundlePath.c_str(), g_features);
+    inst->maxBlock = static_cast<int32_t>(maxFrames);
+    inst->nominalBlock = static_cast<int32_t>(maxFrames);
+    inst->sampleRate = static_cast<float>(rate);
+    const LV2_URID atomInt = mapUri(nullptr, LV2_ATOM__Int), atomFloat = mapUri(nullptr, LV2_ATOM__Float);
+    inst->options = {{
+        {LV2_OPTIONS_INSTANCE, 0, mapUri(nullptr, LV2_BUF_SIZE__maxBlockLength), sizeof(int32_t), atomInt, &inst->maxBlock},
+        {LV2_OPTIONS_INSTANCE, 0, mapUri(nullptr, LV2_BUF_SIZE__minBlockLength), sizeof(int32_t), atomInt, &inst->minBlock},
+        {LV2_OPTIONS_INSTANCE, 0, mapUri(nullptr, LV2_BUF_SIZE__nominalBlockLength), sizeof(int32_t), atomInt, &inst->nominalBlock},
+        {LV2_OPTIONS_INSTANCE, 0, mapUri(nullptr, LV2_PARAMETERS__sampleRate), sizeof(float), atomFloat, &inst->sampleRate},
+        {LV2_OPTIONS_INSTANCE, 0, 0, 0, 0, nullptr},
+    }};
+    inst->optionsFeature.data = inst->options.data();
+    for (const LV2_Feature* const* f = g_features; *f; ++f) inst->features.push_back(*f);
+    inst->features.push_back(&inst->optionsFeature);
+    inst->features.push_back(nullptr);
+    inst->handle = inst->descriptor->instantiate(inst->descriptor, rate, bundlePath.c_str(), inst->features.data());
     if (!inst->handle) return nullptr;
 
     inst->maxFrames = maxFrames;
@@ -303,8 +359,98 @@ void setParam(void* self, uint32_t id, float value) {
     if (id < inst->controls.size()) inst->controls[id] = value;  // (the port's own memory: read by the next run)
 }
 
+// ---- state and text ----
+const LV2_State_Interface* stateOf(const Instance* inst) {
+    return inst->descriptor->extension_data ? static_cast<const LV2_State_Interface*>(inst->descriptor->extension_data(LV2_STATE__interface))
+                                            : nullptr;
+}
+
+// State: "LV2S", then entries: key URI, type URI (each a 32-bit length and bytes), flags, the value.
+// By URI, not URID, so it reads back in another run.
+int saveState(const void* self, void (*write)(void*, const void*, uint32_t), void* ctx) {
+    const auto* inst = static_cast<const Instance*>(self);
+    const LV2_State_Interface* state = stateOf(inst);
+    if (!state || !state->save) return 0;
+    std::vector<uint8_t> out{'L', 'V', '2', 'S'};
+    auto put = [&](const void* p, uint32_t n) {
+        out.insert(out.end(), reinterpret_cast<const uint8_t*>(&n), reinterpret_cast<const uint8_t*>(&n) + 4);
+        if (n) out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n);
+    };
+    struct Ctx {
+        decltype(put)& put;
+    } c{put};
+    auto store = [](LV2_State_Handle h, uint32_t key, const void* value, size_t size, uint32_t type, uint32_t flags) -> LV2_State_Status {
+        auto& p = static_cast<Ctx*>(h)->put;
+        const char* k = unmapUri(nullptr, key);
+        const char* t = unmapUri(nullptr, type);
+        if (!k || !t || size > 0xFFFFFFFFu) return LV2_STATE_ERR_UNKNOWN;
+        p(k, static_cast<uint32_t>(std::strlen(k)));
+        p(t, static_cast<uint32_t>(std::strlen(t)));
+        p(&flags, 4);
+        p(value, static_cast<uint32_t>(size));
+        return LV2_STATE_SUCCESS;
+    };
+    if (state->save(inst->handle, store, &c, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE, g_features) != LV2_STATE_SUCCESS) return 0;
+    write(ctx, out.data(), static_cast<uint32_t>(out.size()));
+    return 1;
+}
+
+int loadState(void* self, const void* data, uint32_t size) {
+    auto* inst = static_cast<Instance*>(self);
+    const LV2_State_Interface* state = stateOf(inst);
+    const auto* b = static_cast<const uint8_t*>(data);
+    if (!state || !state->restore || size < 4 || std::memcmp(b, "LV2S", 4) != 0) return 0;
+    struct Entry {
+        uint32_t type, flags;
+        std::vector<uint8_t> value;
+    };
+    std::map<uint32_t, Entry> entries;
+    uint32_t at = 4;
+    auto take = [&](std::vector<uint8_t>& out) {
+        uint32_t n = 0;
+        if (at + 4 > size) return false;
+        std::memcpy(&n, b + at, 4);
+        at += 4;
+        if (n > size - at) return false;
+        out.assign(b + at, b + at + n);
+        at += n;
+        return true;
+    };
+    while (at < size) {
+        std::vector<uint8_t> key, type, flags, value;
+        if (!take(key) || !take(type) || !take(flags) || !take(value) || flags.size() != 4) return 0;
+        Entry e{mapUri(nullptr, std::string(key.begin(), key.end()).c_str()), 0, std::move(value)};
+        e.type = mapUri(nullptr, std::string(type.begin(), type.end()).c_str());
+        std::memcpy(&e.flags, flags.data(), 4);
+        entries[mapUri(nullptr, std::string(key.begin(), key.end()).c_str())] = std::move(e);
+    }
+    auto retrieve = [](LV2_State_Handle h, uint32_t key, size_t* size, uint32_t* type, uint32_t* flags) -> const void* {
+        auto& all = *static_cast<std::map<uint32_t, Entry>*>(h);
+        auto it = all.find(key);
+        if (it == all.end()) return nullptr;
+        if (size) *size = it->second.value.size();
+        if (type) *type = it->second.type;
+        if (flags) *flags = it->second.flags;
+        return it->second.value.data();
+    };
+    return state->restore(inst->handle, retrieve, &entries, 0, g_features) == LV2_STATE_SUCCESS ? 1 : 0;
+}
+
+int paramText(const void* self, uint32_t id, float value, char* out, uint32_t size) {
+    const auto* inst = static_cast<const Instance*>(self);
+    for (const Port& p : inst->desc.ports)
+        if (p.index == id)
+            for (const auto& [v, label] : p.labels)
+                if (std::fabs(v - value) < 1.0e-4f) {
+                    std::snprintf(out, size, "%s", label.c_str());
+                    return 1;
+                }
+    return 0;
+}
+
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
-                                        paramCount, paramInfo, getParam, setParam, nullptr};
+                                        paramCount, paramInfo, getParam, setParam, nullptr,
+                                        saveState, loadState, paramText, nullptr, nullptr};
 
 }  // namespace
 

@@ -104,9 +104,11 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    a crashing plugin is reported, not fatal. Checked on Faider's own plugins in all three formats
    and on real third-party VST3s)*
    Follow-ups:
-   - 4a. Plugin state in sessions (CLAP state, VST3 get/setState, LV2 state extension)
-   - 4b. Plugin editors (their own windows): with the console UI, milestone 7
-   - 4c. VST3 parameters as plain values (now VST3's own 0..1), and LV2 features beyond URID
+   - 4a. Plugin state in sessions (CLAP state, VST3 get/setState, LV2 state extension) *(done)*
+   - 4b. Plugin editors in their own windows (CLAP gui, VST3 IPlugView; the console's Edit button) *(done;
+     LV2's separate UI binaries aren't hosted)*
+   - 4c. VST3 parameters in their own units (sampled mapping), LV2 options, block-length and log
+     features *(done)*
 5. **Control** protocol, then the OBS and Stream Deck integrations. *(done: control/ — one JSON command set
    (graph, stacks, parameters, devices, meters, sessions) over WebSocket (127.0.0.1, foreign web pages
    refused) and OSC; an obs-websocket 5 client with rules (OBS events -> Faider commands); a Stream
@@ -120,7 +122,7 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    through the Controller: Mixer (strips with LED meters, faders, mutes; the selected node's sections
    with every parameter, presets, keys), Routing (click a block, then another), Devices, Plugins
    (out-of-process scan). Checked headlessly: ConsoleTest drives the views offscreen)*
-   Follow-ups: 7a. choice parameters as drop-downs (now integer sliders); 7b. plugin editor windows (4b);
+   Follow-ups: 7a. choice parameters as drop-downs with names *(done)*; 7b. plugin editor windows (4b) *(done)*;
    7c. the old console's look in full (large-format strips, scenes, pads, tape, recorder)
 8. **Extension SDK** docs and examples. *(done: docs/SDK.md; examples/tremolo (plain C); extensions load from
    %APPDATA%\Faider-next\Extensions, each checked out of process first, whole or not at all)*

@@ -7,6 +7,7 @@
 
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/base/smartpointer.h"
+#include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivstattributes.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
@@ -15,6 +16,8 @@
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <variant>
@@ -243,6 +246,34 @@ private:
     Instance* owner_;
 };
 
+// A parameter's normalised (0..1) <-> plain mapping, sampled from the controller once (it may only be
+// asked on the control thread) so the audio thread can convert. If the plugin's mapping isn't
+// monotonic, the parameter stays normalised.
+struct Mapping {
+    bool plain = false;
+    std::vector<double> normal, value;  // samples, normal ascending
+    double toPlain(double n) const {
+        if (!plain) return n;
+        n = std::clamp(n, 0.0, 1.0);
+        const auto at = std::min<size_t>(static_cast<size_t>(n * static_cast<double>(normal.size() - 1)), normal.size() - 2);
+        const double t = (n - normal[at]) / (normal[at + 1] - normal[at]);
+        return value[at] + (value[at + 1] - value[at]) * std::clamp(t, 0.0, 1.0);
+    }
+    double toNormal(double v) const {
+        if (!plain) return std::clamp(v, 0.0, 1.0);
+        const bool rising = value.back() >= value.front();
+        size_t lo = 0, hi = value.size() - 1;
+        while (hi - lo > 1) {
+            const size_t mid = (lo + hi) / 2;
+            if ((value[mid] <= v) == rising) lo = mid;
+            else hi = mid;
+        }
+        const double span = value[hi] - value[lo];
+        const double t = span != 0.0 ? (v - value[lo]) / span : 0.0;
+        return std::clamp(normal[lo] + (normal[hi] - normal[lo]) * std::clamp(t, 0.0, 1.0), 0.0, 1.0);
+    }
+};
+
 struct Instance {
     std::shared_ptr<Vst3Module> module;
     Vst::IComponent* component = nullptr;
@@ -251,17 +282,23 @@ struct Instance {
     bool separateController = false, connected = false, active = false, processing = false;
     Handler handler{this};
     std::atomic<uint32_t> latency{0};
+    IPlugView* view = nullptr;
 
     uint32_t ourChannels = 2, pluginIn = 0, pluginOut = 0, maxFrames = 0;
     std::vector<float> inData, outData;
     std::vector<float*> inPtrs, outPtrs;
 
-    std::vector<std::string> names;
+    std::vector<std::string> names, units;
     std::vector<faider_param_info> infos;
-    std::vector<float> values;
+    std::vector<float> values;  // plain
+    std::vector<Mapping> mappings;
     ParamChanges changes;
 
     ~Instance() {
+        if (view) {
+            view->removed();
+            view->release();
+        }
         if (processor && processing) processor->setProcessing(false);
         if (component && active) component->setActive(false);
         if (connected) {
@@ -378,20 +415,49 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     for (uint32_t c = 0; c < std::max(1u, inst->pluginIn); ++c) inst->inPtrs.push_back(inst->inData.data() + static_cast<size_t>(c) * maxFrames);
     for (uint32_t c = 0; c < inst->pluginOut; ++c) inst->outPtrs.push_back(inst->outData.data() + static_cast<size_t>(c) * maxFrames);
 
-    // Parameters, normalised 0..1 as VST3 has them.
+    // Parameters in the plugin's own units where its mapping allows (see Mapping).
     if (inst->controller) {
         const int32 n = inst->controller->getParameterCount();
         inst->names.reserve(static_cast<size_t>(std::max(0, n)));
+        inst->units.reserve(static_cast<size_t>(std::max(0, n)));
         for (int32 i = 0; i < n; ++i) {
             Vst::ParameterInfo p{};
             if (inst->controller->getParameterInfo(i, p) != kResultOk) continue;
+            Mapping m;
+            const int steps = p.stepCount > 0 && p.stepCount <= 4096 ? p.stepCount : 128;
+            bool integral = p.stepCount > 0, rising = true, falling = true;
+            for (int k = 0; k <= steps; ++k) {
+                const double nv = static_cast<double>(k) / steps;
+                const double pv = inst->controller->normalizedParamToPlain(p.id, nv);
+                if (!std::isfinite(pv)) {
+                    rising = falling = false;
+                    break;
+                }
+                if (!m.value.empty()) {
+                    rising = rising && pv > m.value.back();
+                    falling = falling && pv < m.value.back();
+                }
+                integral = integral && std::fabs(pv - std::round(pv)) < 1e-6;
+                m.normal.push_back(nv);
+                m.value.push_back(pv);
+            }
+            m.plain = (rising || falling) && m.value.size() >= 2;
+            const float lo = m.plain ? static_cast<float>(std::min(m.value.front(), m.value.back())) : 0.0f;
+            const float hi = m.plain ? static_cast<float>(std::max(m.value.front(), m.value.back())) : 1.0f;
+            uint32_t flags = (p.flags & Vst::ParameterInfo::kIsReadOnly) ? FAIDER_PARAM_OUTPUT : 0u;
+            if (p.stepCount == 1 && lo == 0.0f && hi == 1.0f) flags |= FAIDER_PARAM_BOOLEAN;
+            else if (p.stepCount >= 1 && (!m.plain || integral)) flags |= m.plain ? FAIDER_PARAM_STEPPED : 0u;
             inst->names.push_back(utf8(p.title));
-            const uint32_t flags = ((p.flags & Vst::ParameterInfo::kIsReadOnly) ? FAIDER_PARAM_OUTPUT : 0u) |
-                                   (p.stepCount == 1 ? FAIDER_PARAM_BOOLEAN : 0u);
-            inst->infos.push_back({p.id, nullptr, "", 0.0f, 1.0f, std::clamp(static_cast<float>(p.defaultNormalizedValue), 0.0f, 1.0f), flags});
-            inst->values.push_back(std::clamp(static_cast<float>(inst->controller->getParamNormalized(p.id)), 0.0f, 1.0f));
+            inst->units.push_back(m.plain ? utf8(p.units) : std::string());
+            const auto def = static_cast<float>(m.toPlain(p.defaultNormalizedValue));
+            inst->infos.push_back({p.id, nullptr, nullptr, lo, hi, std::clamp(def, lo, hi), flags});
+            inst->values.push_back(std::clamp(static_cast<float>(m.toPlain(inst->controller->getParamNormalized(p.id))), lo, hi));
+            inst->mappings.push_back(std::move(m));
         }
-        for (size_t i = 0; i < inst->infos.size(); ++i) inst->infos[i].name = inst->names[i].c_str();
+        for (size_t i = 0; i < inst->infos.size(); ++i) {
+            inst->infos[i].name = inst->names[i].c_str();
+            inst->infos[i].unit = inst->units[i].c_str();
+        }
     }
     return inst.release();
 }
@@ -455,13 +521,102 @@ void setParam(void* self, uint32_t id, float value) {
         if (inst->infos[i].id != id) continue;
         inst->values[i] = value;
         int32 index = 0;
-        if (Vst::IParamValueQueue* q = inst->changes.addParameterData(id, index)) q->addPoint(0, value, index);
+        if (Vst::IParamValueQueue* q = inst->changes.addParameterData(id, index)) q->addPoint(0, inst->mappings[i].toNormal(value), index);
         return;
     }
 }
 
+// ---- state, text, editor ----
+// State: "FV3S", then the component's state and the controller's (each a 32-bit length and bytes).
+int saveState(const void* self, void (*write)(void*, const void*, uint32_t), void* ctx) {
+    const auto* inst = static_cast<const Instance*>(self);
+    auto* component = new MemoryStream;
+    auto* controller = new MemoryStream;
+    const bool ok = inst->component->getState(component) == kResultOk;
+    if (ok && inst->controller && inst->separateController) inst->controller->getState(controller);
+    if (ok) {
+        write(ctx, "FV3S", 4);
+        for (MemoryStream* s : {component, controller}) {
+            const auto n = static_cast<uint32_t>(s->data.size());
+            write(ctx, &n, 4);
+            if (n) write(ctx, s->data.data(), n);
+        }
+    }
+    component->release();
+    controller->release();
+    return ok ? 1 : 0;
+}
+
+int loadState(void* self, const void* data, uint32_t size) {
+    auto* inst = static_cast<Instance*>(self);
+    const auto* b = static_cast<const uint8_t*>(data);
+    if (size < 12 || std::memcmp(b, "FV3S", 4) != 0) return 0;
+    uint32_t at = 4, n = 0;
+    auto next = [&](MemoryStream* s) {
+        if (at + 4 > size) return false;
+        std::memcpy(&n, b + at, 4);
+        at += 4;
+        if (n > size - at) return false;
+        s->data.assign(b + at, b + at + n);
+        at += n;
+        return true;
+    };
+    auto* component = new MemoryStream;
+    auto* controller = new MemoryStream;
+    bool ok = next(component) && next(controller) && inst->component->setState(component) == kResultOk;
+    if (ok && inst->controller) {
+        component->seek(0, IBStream::kIBSeekSet, nullptr);
+        inst->controller->setComponentState(component);
+        if (inst->separateController && !controller->data.empty()) inst->controller->setState(controller);
+        for (size_t i = 0; i < inst->infos.size(); ++i)
+            inst->values[i] = std::clamp(static_cast<float>(inst->mappings[i].toPlain(inst->controller->getParamNormalized(inst->infos[i].id))),
+                                         inst->infos[i].min_value, inst->infos[i].max_value);
+    }
+    if (ok) inst->latency = inst->processor->getLatencySamples();
+    component->release();
+    controller->release();
+    return ok ? 1 : 0;
+}
+
+int paramText(const void* self, uint32_t id, float value, char* out, uint32_t size) {
+    const auto* inst = static_cast<const Instance*>(self);
+    Vst::String128 text{};
+    double normal = value;
+    for (size_t i = 0; i < inst->infos.size(); ++i)
+        if (inst->infos[i].id == id) normal = inst->mappings[i].toNormal(value);
+    if (!inst->controller || inst->controller->getParamStringByValue(id, normal, text) != kResultOk) return 0;
+    std::snprintf(out, size, "%s", utf8(text).c_str());
+    return 1;
+}
+
+int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
+    auto* inst = static_cast<Instance*>(self);
+    if (!inst->controller || inst->view) return 0;
+    IPlugView* view = inst->controller->createView(Vst::ViewType::kEditor);
+    if (!view) return 0;
+    ViewRect rect{};
+    if (view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultTrue || view->attached(parent, kPlatformTypeHWND) != kResultOk) {
+        view->release();
+        return 0;
+    }
+    view->getSize(&rect);
+    *width = static_cast<uint32_t>(std::max(0, rect.getWidth()));
+    *height = static_cast<uint32_t>(std::max(0, rect.getHeight()));
+    inst->view = view;
+    return 1;
+}
+
+void editorClose(void* self) {
+    auto* inst = static_cast<Instance*>(self);
+    if (!inst->view) return;
+    inst->view->removed();
+    inst->view->release();
+    inst->view = nullptr;
+}
+
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
-                                        paramCount, paramInfo, getParam, setParam, nullptr};
+                                        paramCount, paramInfo, getParam, setParam, nullptr,
+                                        saveState, loadState, paramText, editorOpen, editorClose};
 
 }  // namespace
 

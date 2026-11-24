@@ -1,5 +1,7 @@
 #include "faider/control/Controller.h"
 
+#include "faider/control/Crypto.h"
+
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 #include "faider/modifiers/Builtins.h"
@@ -75,10 +77,27 @@ Json paramsOf(const modifiers::Modifier& m) {
     for (uint32_t i = 0; i < m.paramCount(); ++i) {
         faider_param_info p{};
         if (!m.paramInfo(i, p)) continue;
-        params.push_back({{"id", p.id}, {"name", p.name}, {"unit", p.unit}, {"min", p.min_value}, {"max", p.max_value},
-                          {"default", p.default_value}, {"value", m.param(p.id)},
-                          {"switch", (p.flags & FAIDER_PARAM_BOOLEAN) != 0}, {"stepped", (p.flags & FAIDER_PARAM_STEPPED) != 0},
-                          {"readOnly", (p.flags & FAIDER_PARAM_OUTPUT) != 0}});
+        const float value = m.param(p.id);
+        Json j = {{"id", p.id}, {"name", p.name}, {"unit", p.unit}, {"min", p.min_value}, {"max", p.max_value},
+                  {"default", p.default_value}, {"value", value},
+                  {"switch", (p.flags & FAIDER_PARAM_BOOLEAN) != 0}, {"stepped", (p.flags & FAIDER_PARAM_STEPPED) != 0},
+                  {"readOnly", (p.flags & FAIDER_PARAM_OUTPUT) != 0}};
+        std::string text;
+        if (m.paramText(p.id, value, text)) j["text"] = text;
+        // A choice: each of its (up to 32) values by name, if the modifier names them all.
+        if ((p.flags & FAIDER_PARAM_STEPPED) && p.max_value - p.min_value < 32.0f) {
+            Json choices = Json::array();
+            for (float v = p.min_value; v <= p.max_value + 0.5f; v += 1.0f) {
+                std::string label;
+                if (!m.paramText(p.id, v, label)) {
+                    choices = nullptr;
+                    break;
+                }
+                choices.push_back(label);
+            }
+            if (!choices.is_null()) j["choices"] = choices;
+        }
+        params.push_back(j);
     }
     return params;
 }
@@ -118,6 +137,7 @@ Json Controller::stackJson(uint32_t node) const {
     for (size_t i = 0; i < stack->size(); ++i) {
         const auto& m = stack->at(i);
         slots.push_back({{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"latency", m.latencyFrames()},
+                         {"editor", m.hasEditor()},
                          {"level", m.level()}, {"params", paramsOf(m)}});
     }
     return slots;
@@ -134,6 +154,13 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
         if (auto e = stack->insert(stack->size(), d); e != modifiers::LoadError::None)
             return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
         auto& m = stack->at(stack->size() - 1);
+        // Its own state first (a plugin's), then the parameters over it.
+        if (s.contains("state")) {
+            std::vector<uint8_t> state;
+            if (!s["state"].is_string() || !unbase64(s["state"].get<std::string>(), state))
+                return "slot " + std::to_string(i) + ": \"state\" isn't base64";
+            if (!m.loadState(state.data(), state.size())) return "slot " + std::to_string(i) + " ("+ id + "): its state was refused";
+        }
         if (s.contains("params")) {
             if (!s["params"].is_object()) return "slot " + std::to_string(i) + ": \"params\" isn't an object";
             for (const auto& [key, value] : s["params"].items()) {
@@ -322,6 +349,11 @@ void Controller::tick() {
     engine_.collect();
 }
 
+modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
+    auto stack = engine_.stackForControl(NodeId{node});
+    return stack && slot < stack->size() ? &stack->at(slot) : nullptr;
+}
+
 Json Controller::session() const {
     Json s = graphJson();
     s["version"] = 1;
@@ -337,7 +369,10 @@ Json Controller::session() const {
                 faider_param_info p{};
                 if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
             }
-            slots.push_back({{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}});
+            Json slot = {{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}};
+            std::vector<uint8_t> state;
+            if (m.saveState(state) && !state.empty()) slot["state"] = base64(state.data(), state.size());
+            slots.push_back(slot);
         }
         stacks[std::to_string(n.id.value)] = slots;
     }

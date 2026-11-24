@@ -115,6 +115,18 @@ void commands() {
     Json withFader = ok(c, {{"cmd", "graph"}});
     CHECK(withFader["nodes"][1]["fader"] == -12.0 && withFader["nodes"][2]["muted"] == true && !withFader["nodes"][0].contains("fader"));
 
+    // Choices by name, and a value's text.
+    engine::Engine e3(48000.0, 256);
+    control::Controller c3(e3);
+    ok(c3, kGraph);
+    ok(c3, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.denoise"}}, {{"modifier", "dev.faider.buscomp"}}}}});
+    Json st = ok(c3, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(st["slots"][0]["params"][1]["choices"] == Json({"Neural", "Spectral"}));
+    CHECK(st["slots"][0]["params"][1]["text"] == "Neural");
+    CHECK(st["slots"][1]["params"][1]["choices"].size() == 3 && st["slots"][1]["params"][1]["text"] == "4:1");
+    CHECK(!st["slots"][0]["params"][0].contains("choices"));  // (depth: a number)
+    CHECK(st["slots"][0]["editor"] == false);
+
     Json m = ok(c, {{"cmd", "modifiers"}});
     CHECK(m["modifiers"].size() == 16);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));

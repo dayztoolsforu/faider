@@ -129,6 +129,11 @@ float Engine::level(NodeId node) const {
     return it == states_.end() ? 0.0f : it->second->level.load();
 }
 
+std::shared_ptr<modifiers::Stack> Engine::stackForControl(NodeId node) const {
+    auto it = stacks_.find(node.value);
+    return it == stacks_.end() ? nullptr : it->second;
+}
+
 EngineError Engine::push(const Command& command) {
     const uint32_t w = queueWrite_.load(std::memory_order_relaxed);
     if (w - queueRead_.load(std::memory_order_acquire) >= kQueueSize) return EngineError::QueueFull;

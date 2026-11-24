@@ -29,6 +29,10 @@ public:
         toggle(MsDecode, "M/S decode", false),
         choice(StereoSource, "Stereo source", 3.0f, 0.0f),
     }};
+    static const char* choiceText(uint32_t id, int v) {
+        static const char* sources[] = {"Stereo", "Left", "Right", "L+R"};
+        return id == StereoSource && v >= 0 && v < 4 ? sources[v] : nullptr;
+    }
 
     Trim(double rate, uint32_t, uint32_t channels)
         : Section(kParams), rate_(rate), length_(static_cast<uint32_t>(rate * kMaxDelayMs * 0.001) + 1),

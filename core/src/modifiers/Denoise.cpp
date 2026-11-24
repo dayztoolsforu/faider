@@ -184,9 +184,12 @@ public:
     static constexpr bool kTakesKey = false;
     static constexpr std::array<faider_param_info, 3> kParams{{
         param(Depth, "Depth", "dB", -40.0f, -3.0f, -18.0f),
-        choice(Type, "Type (neural, spectral)", 1.0f, 0.0f),
+        choice(Type, "Type", 1.0f, 0.0f),
         reading(Voice, "Voice", "", -1.0f, 1.0f, 0.0f),
     }};
+    static const char* choiceText(uint32_t id, int v) {
+        return id == Type ? (v == 0 ? "Neural" : v == 1 ? "Spectral" : nullptr) : nullptr;
+    }
 
     Denoise(double rate, uint32_t, uint32_t channels)
         : Section(kParams), rate_(rate), neural_(channels), spectral_(rate, channels) {}

@@ -22,6 +22,7 @@
 #ifndef FAIDER_MODIFIER_H
 #define FAIDER_MODIFIER_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -79,7 +80,33 @@ typedef struct faider_modifier_vtable {
        only: another signal for the modifier's detector. Called before every process call; key is
        NULL when there is none this block. The pointers stay valid until that process returns. */
     void (*set_key)(void* self, const float* const* key, uint32_t num_channels, uint32_t num_frames);
+
+    /* ---- Optional, added after the first table: each may be NULL, and a table whose struct_size
+       ends before one doesn't offer it. Hosts check with FAIDER_VTABLE_HAS. ---- */
+
+    /* Control thread, also while process runs. Its own data beyond the parameters (a plugin's
+       presets, a loaded file): written in pieces through write(ctx, data, size). 1 if saved. The
+       host stores it with the session and gives it back to load_state. */
+    int (*save_state)(const void* self, void (*write)(void* ctx, const void* data, uint32_t size), void* ctx);
+    /* Control thread, before the instance first runs. 1 if it took the data. */
+    int (*load_state)(void* self, const void* data, uint32_t size);
+
+    /* Control thread. A value as the modifier would show it ("Spectral", "4:1", "-12.0 dB"), into out
+       (size bytes, NUL-ended). 1 if it wrote one; 0 to let the host show the number. */
+    int (*param_text)(const void* self, uint32_t id, float value, char* out, uint32_t size);
+
+    /* Control (UI) thread. Its own editor, as a child of parent (an HWND on Windows); fills its
+       size. 1 if it opened. editor_close takes it down; the host calls it before destroy. */
+    int (*editor_open)(void* self, void* parent, uint32_t* width, uint32_t* height);
+    void (*editor_close)(void* self);
 } faider_modifier_vtable;
+
+/* Whether a table offers an optional function: inside its struct_size, and not NULL. */
+#define FAIDER_VTABLE_HAS(vtable, member)                                                            \
+    ((vtable)->struct_size >= offsetof(faider_modifier_vtable, member) + sizeof((vtable)->member) && \
+     (vtable)->member != NULL)
+/* The first table's size: everything up to set_key. Hosts accept tables at least this big. */
+#define FAIDER_VTABLE_MIN_SIZE (offsetof(faider_modifier_vtable, set_key) + sizeof(void*))
 
 typedef struct faider_modifier_descriptor {
     uint32_t api_version;  /* FAIDER_MODIFIER_API_VERSION */

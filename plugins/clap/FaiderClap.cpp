@@ -70,6 +70,7 @@ struct Plugin {
     std::vector<std::unique_ptr<Param>> params;
     std::unique_ptr<Modifier> modifier;  // made on activate
     std::atomic<uint32_t> latency{0};
+    std::atomic<bool> reload{false};  // state loaded: the audio thread applies every value next block
 
     Param* find(clap_id id) {
         for (auto& p : params)
@@ -165,7 +166,8 @@ bool stateLoad(const clap_plugin_t* p, const clap_istream_t* stream) {
         if (stream->read(stream, &id, sizeof id) != sizeof id || stream->read(stream, &v, sizeof v) != sizeof v) return false;
         if (Param* param = self(p)->find(id)) param->value = std::clamp(v, param->info.min_value, param->info.max_value);
     }
-    return true;  // (applied to the running modifier on the next activate; hosts load state before activating)
+    self(p)->reload = true;
+    return true;
 }
 const clap_plugin_state_t kState = {stateSave, stateLoad};
 
@@ -190,6 +192,8 @@ void reset(const clap_plugin_t* p) {
 
 clap_process_status process(const clap_plugin_t* p, const clap_process_t* process) {
     Plugin* s = self(p);
+    if (s->reload.exchange(false) && s->modifier)
+        for (auto& param : s->params) s->modifier->setParam(param->info.id, param->value.load());
     s->applyEvents(process->in_events);
     if (!s->modifier || process->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
     const clap_audio_buffer_t& out = process->audio_outputs[0];

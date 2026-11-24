@@ -219,7 +219,8 @@ struct StackView::Slot : Component {
     uint32_t index = 0;
     Label title;
     ToggleButton in{"In"};
-    TextButton up{"^"}, down{"v"}, remove{"x"};
+    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{"Edit"};
+    bool hasEditor = false;
     LedMeter meter;
     struct Control {
         uint32_t param = 0;
@@ -228,6 +229,7 @@ struct StackView::Slot : Component {
         std::unique_ptr<Label> label;
         std::unique_ptr<Slider> slider;
         std::unique_ptr<ToggleButton> toggle;
+        std::unique_ptr<ComboBox> choice;
         std::unique_ptr<Label> reading;
     };
     std::vector<Control> controls;
@@ -245,16 +247,67 @@ struct StackView::Slot : Component {
         down.setBounds(top.removeFromRight(26));
         up.setBounds(top.removeFromRight(26));
         in.setBounds(top.removeFromRight(50));
+        if (hasEditor) edit.setBounds(top.removeFromRight(50));
         title.setBounds(top);
         for (auto& c : controls) {
             auto row = b.removeFromTop(26);
             c.label->setBounds(row.removeFromLeft(140));
             if (c.slider) c.slider->setBounds(row);
             if (c.toggle) c.toggle->setBounds(row);
+            if (c.choice) c.choice->setBounds(row.withWidth(std::min(row.getWidth(), 220)));
             if (c.reading) c.reading->setBounds(row);
         }
     }
 };
+
+// A section's own editor in a window of its own. The plugin's view is a child of this window's
+// native handle; it goes before the window does.
+struct StackView::EditorWindow : DocumentWindow {
+    Model& model;
+    uint32_t node, slot;
+    Component holder;
+    bool open = false;
+    std::function<void()> onClose;
+    EditorWindow(Model& m, uint32_t n, uint32_t s, const String& title)
+        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), model(m), node(n), slot(s) {
+        setUsingNativeTitleBar(true);
+        holder.setSize(400, 300);
+        setContentNonOwned(&holder, true);
+        setVisible(true);
+        uint32_t w = 0, h = 0;
+        if (auto* peer = getPeer()) open = model.openEditor(node, slot, peer->getNativeHandle(), w, h);
+        if (open && w > 0 && h > 0) {
+            holder.setSize(static_cast<int>(w), static_cast<int>(h));
+            setContentNonOwned(&holder, true);
+        }
+    }
+    ~EditorWindow() override {
+        if (open) model.closeEditor(node, slot);
+    }
+    void closeButtonPressed() override {
+        if (onClose) onClose();
+    }
+};
+
+void StackView::openEditor(uint32_t slot, const String& title) {
+    for (auto& e : editors_)
+        if (e->slot == slot && e->node == model_.selected()) {
+            e->toFront(true);
+            return;
+        }
+    auto window = std::make_unique<EditorWindow>(model_, model_.selected(), slot, title);
+    if (!window->open) {
+        model_.report("the editor of " + title.toStdString() + " didn't open");
+        return;
+    }
+    EditorWindow* raw = window.get();
+    window->onClose = [this, raw] {
+        std::erase_if(editors_, [raw](const auto& e) { return e.get() == raw; });
+    };
+    editors_.push_back(std::move(window));
+}
+
+void StackView::closeEditors() { editors_.clear(); }
 
 StackView::StackView(Model& model) : model_(model) {
     model_.addChangeListener(this);
@@ -291,7 +344,10 @@ StackView::StackView(Model& model) : model_(model) {
     startTimerHz(15);
 }
 
-StackView::~StackView() { model_.removeChangeListener(this); }
+StackView::~StackView() {
+    closeEditors();
+    model_.removeChangeListener(this);
+}
 
 void StackView::rebuild() {
     const uint32_t node = model_.selected();
@@ -307,6 +363,7 @@ void StackView::rebuild() {
     shape += "/" + std::to_string(mods.size());
     if (shape == shape_) return;
     shape_ = shape;
+    closeEditors();  // (the sections they belong to may have gone)
 
     title_.setText(n ? str(*n, "name") + "  (" + str(*n, "kind") + ")" : String("Select a strip"), dontSendNotification);
     for (Component* c : std::initializer_list<Component*>{&add_, &preset_, &key_}) c->setEnabled(hasStack);
@@ -346,6 +403,11 @@ void StackView::rebuild() {
         slot->up.onClick = [this, index] { model_.moveSection(model_.selected(), index, -1); };
         slot->down.onClick = [this, index] { model_.moveSection(model_.selected(), index, +1); };
         slot->remove.onClick = [this, index] { model_.removeSection(model_.selected(), index); };
+        slot->hasEditor = s.value("editor", false);
+        if (slot->hasEditor) {
+            slot->edit.onClick = [this, index, name = str(s, "name")] { openEditor(index, name); };
+            slot->addAndMakeVisible(slot->edit);
+        }
         for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
             slot->addAndMakeVisible(c);
         for (const Json& p : s["params"]) {
@@ -364,6 +426,15 @@ void StackView::rebuild() {
                 c.reading = std::make_unique<Label>();
                 c.reading->setColour(Label::textColourId, colours::accent);
                 slot->addAndMakeVisible(*c.reading);
+            } else if (p.contains("choices")) {
+                c.choice = std::make_unique<ComboBox>();
+                int item = 1;
+                for (const Json& label : p["choices"]) c.choice->addItem(String::fromUTF8(label.get<std::string>().c_str()), item++);
+                c.choice->setSelectedItemIndex(static_cast<int>(std::lround(p["value"].get<float>() - c.min)), dontSendNotification);
+                c.choice->onChange = [this, index, param, min = c.min, box = c.choice.get()] {
+                    model_.setParam(model_.selected(), index, param, min + static_cast<float>(box->getSelectedItemIndex()));
+                };
+                slot->addAndMakeVisible(*c.choice);
             } else if (p.value("switch", false)) {
                 c.toggle = std::make_unique<ToggleButton>();
                 c.toggle->setToggleState(p["value"].get<float>() >= 0.5f, dontSendNotification);
@@ -428,7 +499,9 @@ void StackView::timerCallback() {
         for (auto& c : s->controls) {
             if (!c.reading) continue;
             for (const Json& p : js["params"])
-                if (p["id"] == c.param) c.reading->setText(String(p["value"].get<float>(), 1) + " " + str(p, "unit"), dontSendNotification);
+                if (p["id"] == c.param)
+                    c.reading->setText(p.contains("text") ? str(p, "text") : String(p["value"].get<float>(), 1) + " " + str(p, "unit"),
+                                       dontSendNotification);
         }
     }
 }
@@ -438,6 +511,20 @@ Slider* StackView::paramSlider(uint32_t slot, uint32_t param) {
         if (s->index == slot)
             for (auto& c : s->controls)
                 if (c.param == param) return c.slider.get();
+    return nullptr;
+}
+
+ComboBox* StackView::paramChoice(uint32_t slot, uint32_t param) {
+    for (auto& s : slots_)
+        if (s->index == slot)
+            for (auto& c : s->controls)
+                if (c.param == param) return c.choice.get();
+    return nullptr;
+}
+
+Button* StackView::editButton(uint32_t slot) {
+    for (auto& s : slots_)
+        if (s->index == slot && s->hasEditor) return &s->edit;
     return nullptr;
 }
 

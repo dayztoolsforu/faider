@@ -59,6 +59,9 @@ struct Instance {
     const clap_plugin_t* plugin = nullptr;
     const clap_plugin_params_t* params = nullptr;
     const clap_plugin_latency_t* latencyExt = nullptr;
+    const clap_plugin_state_t* state = nullptr;
+    const clap_plugin_gui_t* gui = nullptr;
+    bool guiCreated = false;
     uint32_t ourChannels = 2, pluginIn = 2, pluginOut = 2, maxFrames = 0;
     bool active = false, processing = false;
     int64_t steady = 0;
@@ -76,6 +79,7 @@ struct Instance {
     std::vector<float*> inPtrs, outPtrs;
 
     ~Instance() {
+        if (plugin && guiCreated) gui->destroy(plugin);
         if (plugin) {
             if (processing) plugin->stop_processing(plugin);
             if (active) plugin->deactivate(plugin);
@@ -120,6 +124,8 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
 
     inst->params = static_cast<const clap_plugin_params_t*>(inst->plugin->get_extension(inst->plugin, CLAP_EXT_PARAMS));
     inst->latencyExt = static_cast<const clap_plugin_latency_t*>(inst->plugin->get_extension(inst->plugin, CLAP_EXT_LATENCY));
+    inst->state = static_cast<const clap_plugin_state_t*>(inst->plugin->get_extension(inst->plugin, CLAP_EXT_STATE));
+    inst->gui = static_cast<const clap_plugin_gui_t*>(inst->plugin->get_extension(inst->plugin, CLAP_EXT_GUI));
     if (inst->params) {
         const uint32_t n = inst->params->count(inst->plugin);
         inst->names.reserve(n);
@@ -211,8 +217,82 @@ void setParam(void* self, uint32_t id, float value) {
     }
 }
 
+// ---- state, text, editor ----
+int saveState(const void* self, void (*write)(void*, const void*, uint32_t), void* ctx) {
+    const auto* inst = static_cast<const Instance*>(self);
+    if (!inst->state) return 0;
+    struct Out {
+        void (*write)(void*, const void*, uint32_t);
+        void* ctx;
+    } out{write, ctx};
+    clap_ostream_t stream{&out, [](const clap_ostream_t* s, const void* buffer, uint64_t size) -> int64_t {
+                              auto* o = static_cast<Out*>(s->ctx);
+                              o->write(o->ctx, buffer, static_cast<uint32_t>(size));
+                              return static_cast<int64_t>(size);
+                          }};
+    return inst->state->save(inst->plugin, &stream) ? 1 : 0;
+}
+
+int loadState(void* self, const void* data, uint32_t size) {
+    auto* inst = static_cast<Instance*>(self);
+    if (!inst->state) return 0;
+    struct In {
+        const uint8_t* data;
+        uint64_t size, at;
+    } in{static_cast<const uint8_t*>(data), size, 0};
+    clap_istream_t stream{&in, [](const clap_istream_t* s, void* buffer, uint64_t size) -> int64_t {
+                              auto* i = static_cast<In*>(s->ctx);
+                              const uint64_t n = std::min(size, i->size - i->at);
+                              if (n) std::memcpy(buffer, i->data + i->at, static_cast<size_t>(n));
+                              i->at += n;
+                              return static_cast<int64_t>(n);
+                          }};
+    if (!inst->state->load(inst->plugin, &stream)) return 0;
+    // Its parameters may have changed with it.
+    if (inst->params)
+        for (size_t i = 0; i < inst->infos.size(); ++i) {
+            double v = inst->values[i];
+            if (inst->params->get_value(inst->plugin, inst->infos[i].id, &v))
+                inst->values[i] = std::clamp(static_cast<float>(v), inst->infos[i].min_value, inst->infos[i].max_value);
+        }
+    if (inst->latencyExt) inst->latency = inst->latencyExt->get(inst->plugin);
+    return 1;
+}
+
+int paramText(const void* self, uint32_t id, float value, char* out, uint32_t size) {
+    const auto* inst = static_cast<const Instance*>(self);
+    return inst->params && inst->params->value_to_text && inst->params->value_to_text(inst->plugin, id, value, out, size) ? 1 : 0;
+}
+
+int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
+    auto* inst = static_cast<Instance*>(self);
+    const clap_plugin_gui_t* gui = inst->gui;
+    if (!gui || !gui->is_api_supported(inst->plugin, CLAP_WINDOW_API_WIN32, false)) return 0;
+    if (!gui->create(inst->plugin, CLAP_WINDOW_API_WIN32, false)) return 0;
+    inst->guiCreated = true;
+    clap_window_t window{};
+    window.api = CLAP_WINDOW_API_WIN32;
+    window.win32 = parent;
+    if (!gui->set_parent(inst->plugin, &window) || !gui->get_size(inst->plugin, width, height)) {
+        gui->destroy(inst->plugin);
+        inst->guiCreated = false;
+        return 0;
+    }
+    gui->show(inst->plugin);
+    return 1;
+}
+
+void editorClose(void* self) {
+    auto* inst = static_cast<Instance*>(self);
+    if (!inst->guiCreated) return;
+    inst->gui->hide(inst->plugin);
+    inst->gui->destroy(inst->plugin);
+    inst->guiCreated = false;
+}
+
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
-                                        paramCount, paramInfo, getParam, setParam, nullptr};
+                                        paramCount, paramInfo, getParam, setParam, nullptr,
+                                        saveState, loadState, paramText, editorOpen, editorClose};
 
 }  // namespace
 

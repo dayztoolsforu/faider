@@ -163,8 +163,8 @@ void hostKeepsParameterRules() {
     set(*gate, "Expander", 0.7f);
     CHECK(get(*gate, "Expander") == 1.0f);
     auto bus = make(builtin::busCompressor());
-    set(*bus, "Ratio (2, 4, 10:1)", 1.6f);
-    CHECK(get(*bus, "Ratio (2, 4, 10:1)") == 2.0f);
+    set(*bus, "Ratio", 1.6f);
+    CHECK(get(*bus, "Ratio") == 2.0f);
 
     // A modifier whose default lies outside its range is refused on load.
     static faider_modifier_vtable broken = *faider_builtin_gain()->vtable;
@@ -391,8 +391,8 @@ void limiter() {
 
 void busCompressor() {
     auto m = make(builtin::busCompressor());
-    set(*m, "Attack (0.1, 0.3, 1, 3, 10, 30 ms)", 0.0f);
-    set(*m, "Release (0.1, 0.3, 0.6, 1.2 s, AUTO)", 0.0f);
+    set(*m, "Attack", 0.0f);
+    set(*m, "Release", 0.0f);
     const float out = runSine(*m, 1000.0, 0.0f, 1.0);  // 10 dB over at 4:1
     CHECK(within(out, -7.5f, 1.0f));
     CHECK(get(*m, "Gain reduction") < -6.0f);
@@ -566,14 +566,14 @@ void denoise() {
     CHECK(voice >= 0.0f && voice <= 1.0f);
 
     auto spectral = make(builtin::denoise());
-    set(*spectral, "Type (neural, spectral)", 1.0f);
+    set(*spectral, "Type", 1.0f);
     CHECK(spectral->latencyFrames() == 512);
     CHECK(noiseOut(*spectral, 6.0) < -6.0f);
     CHECK(get(*spectral, "Voice") == -1.0f);
 
     // A tone well above a learnt noise floor comes through.
     auto tone = make(builtin::denoise());
-    set(*tone, "Type (neural, spectral)", 1.0f);
+    set(*tone, "Type", 1.0f);
     runSine(*tone, 1000.0, -70.0f, 3.0);
     CHECK(within(runSine(*tone, 1000.0, -10.0f, 0.5, 0.2), -10.0f, 1.0f));
 

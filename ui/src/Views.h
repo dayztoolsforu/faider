@@ -71,8 +71,12 @@ public:
     juce::ComboBox& addBox() { return add_; }
     juce::ComboBox& presetBox() { return preset_; }
     juce::Slider* paramSlider(uint32_t slot, uint32_t param);
+    juce::ComboBox* paramChoice(uint32_t slot, uint32_t param);
     juce::Button* bypassButton(uint32_t slot);
+    juce::Button* editButton(uint32_t slot);
     size_t slotCount() const { return slots_.size(); }
+    size_t editorsOpen() const { return editors_.size(); }
+    void closeEditors();
 
 private:
     struct Slot;
@@ -85,6 +89,9 @@ private:
     juce::Viewport viewport_;
     juce::Component content_;
     std::vector<std::unique_ptr<Slot>> slots_;
+    struct EditorWindow;
+    std::vector<std::unique_ptr<EditorWindow>> editors_;
+    void openEditor(uint32_t slot, const juce::String& title);
     std::vector<std::string> modifierIds_, keyIds_;
     std::string shape_;
 };

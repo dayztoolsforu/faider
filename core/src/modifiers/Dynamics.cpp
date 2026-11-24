@@ -285,13 +285,23 @@ public:
     static constexpr bool kTakesKey = false;
     static constexpr std::array<faider_param_info, 7> kParams{{
         param(Threshold, "Threshold", "dB", -40.0f, 0.0f, -10.0f),
-        choice(Ratio, "Ratio (2, 4, 10:1)", 2.0f, 1.0f),
-        choice(Attack, "Attack (0.1, 0.3, 1, 3, 10, 30 ms)", 5.0f, 4.0f),
-        choice(Release, "Release (0.1, 0.3, 0.6, 1.2 s, AUTO)", 4.0f, 4.0f),
+        choice(Ratio, "Ratio", 2.0f, 1.0f),
+        choice(Attack, "Attack", 5.0f, 4.0f),
+        choice(Release, "Release", 4.0f, 4.0f),
         param(Makeup, "Makeup", "dB", 0.0f, 20.0f, 0.0f),
         param(Mix, "Mix", "%", 0.0f, 100.0f, 100.0f),
         reading(Reduction, "Gain reduction", "dB", -60.0f, 0.0f, 0.0f),
     }};
+
+    static const char* choiceText(uint32_t id, int v) {
+        static const char* ratios[] = {"2:1", "4:1", "10:1"};
+        static const char* attacks[] = {"0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"};
+        static const char* releases[] = {"0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"};
+        if (id == Ratio && v >= 0 && v < 3) return ratios[v];
+        if (id == Attack && v >= 0 && v < 6) return attacks[v];
+        if (id == Release && v >= 0 && v < 5) return releases[v];
+        return nullptr;
+    }
 
     BusCompressor(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
 

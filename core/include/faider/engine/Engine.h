@@ -101,6 +101,9 @@ public:
     EngineError setStack(NodeId node, std::shared_ptr<modifiers::Stack> stack);
     // The node's current stack, for reading (levels, parameters). Change it only through the queue.
     std::shared_ptr<const modifiers::Stack> stack(NodeId node) const;
+    // The same stack, for its modifiers' control-thread calls (state, text, editor) only: never to
+    // change its shape or parameters (those go through setStack and the queue).
+    std::shared_ptr<modifiers::Stack> stackForControl(NodeId node) const;
 
     // A node's fader (dB, kFaderMin..kFaderMax; clamped) and mute; the next block ramps to them.
     EngineError setFader(NodeId node, float db);

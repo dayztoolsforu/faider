@@ -1,11 +1,11 @@
-﻿# Faider (next)
+# Faider (next)
 
 The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing and mixing for
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of
 the devices it plays to, and integration with other software and plugin formats.
 
-Status: milestone 1 of [docs/PLAN.md](docs/PLAN.md), which covers the core library and its checks.
-There is no app yet.
+Status: milestones 1 and 2 of [docs/PLAN.md](docs/PLAN.md). That covers the core library, the
+strip's sections as modifiers, and their checks. There is no app yet.
 
 ## Layout
 

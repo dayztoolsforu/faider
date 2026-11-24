@@ -44,6 +44,18 @@ public:
 
 class DelayLine;
 
+// A Channel's, Bus's or Output's fader and mute (after its stack) and its level after them. The
+// control thread sets the targets; the audio thread ramps to them across a block, so moves don't
+// click, and writes the level.
+struct NodeState {
+    std::atomic<float> faderDb{0.0f};  // kFaderMin and below: silence
+    std::atomic<bool> muted{false};
+    std::atomic<float> level{0.0f};    // post-fader peak (gain), falling about 26 dB a second
+    float applied = 1.0f;              // (audio thread) the gain the last block ended on
+};
+inline constexpr float kFaderMin = -96.0f;
+inline constexpr float kFaderMax = 12.0f;
+
 // One compiled, immutable-in-shape version of the engine (buffers' contents change; nothing else).
 struct Program {
     uint64_t epoch = 0;
@@ -54,6 +66,7 @@ struct Program {
         std::shared_ptr<modifiers::Stack> stack;  // null for a Source
         std::shared_ptr<SourcePort> source;
         std::shared_ptr<OutputPort> output;
+        std::shared_ptr<NodeState> state;  // null for a Source
         std::vector<std::shared_ptr<DelayLine>> delays;  // one per plan input; null where no delay
     };
     std::vector<Step> steps;
@@ -89,6 +102,13 @@ public:
     // The node's current stack, for reading (levels, parameters). Change it only through the queue.
     std::shared_ptr<const modifiers::Stack> stack(NodeId node) const;
 
+    // A node's fader (dB, kFaderMin..kFaderMax; clamped) and mute; the next block ramps to them.
+    EngineError setFader(NodeId node, float db);
+    EngineError setMuted(NodeId node, bool muted);
+    float fader(NodeId node) const;
+    bool muted(NodeId node) const;
+    float level(NodeId node) const;  // after the fader
+
     // Queued for the audio thread's next block.
     EngineError setParam(NodeId node, uint32_t slot, uint32_t param, float value);
     EngineError setBypassed(NodeId node, uint32_t slot, bool bypassed);
@@ -123,6 +143,7 @@ private:
     uint32_t maxFrames_;
     graph::Graph graph_;
     std::map<uint32_t, std::shared_ptr<modifiers::Stack>> stacks_;
+    std::map<uint32_t, std::shared_ptr<NodeState>> states_;
     std::map<uint32_t, std::shared_ptr<SourcePort>> sources_;
     std::map<uint32_t, std::shared_ptr<OutputPort>> outputs_;
     std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<DelayLine>> delays_;  // by (from, to)

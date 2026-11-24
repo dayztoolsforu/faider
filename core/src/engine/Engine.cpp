@@ -1,6 +1,7 @@
 #include "faider/engine/Engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace faider::engine {
 
@@ -51,13 +52,16 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     // Nodes that went: their stacks, ports and delay lines go with them (freed once the audio
     // thread is past every Program that used them).
     std::erase_if(stacks_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(states_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(sources_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(outputs_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(delays_, [&](const auto& e) { return !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second}); });
     // New nodes that process: an empty stack.
     for (const graph::Node& n : graph_.nodes())
-        if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value))
+        if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value)) {
             stacks_[n.id.value] = std::make_shared<modifiers::Stack>(sampleRate_, maxFrames_, n.channels);
+            states_[n.id.value] = std::make_shared<NodeState>();
+        }
     publish();
     return std::nullopt;
 }
@@ -93,6 +97,36 @@ EngineError Engine::setStack(NodeId node, std::shared_ptr<modifiers::Stack> stac
 std::shared_ptr<const modifiers::Stack> Engine::stack(NodeId node) const {
     auto it = stacks_.find(node.value);
     return it == stacks_.end() ? nullptr : it->second;
+}
+
+EngineError Engine::setFader(NodeId node, float db) {
+    auto it = states_.find(node.value);
+    if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
+    if (!(db == db)) db = kFaderMin;  // (not a number: down)
+    it->second->faderDb = std::clamp(db, kFaderMin, kFaderMax);
+    return EngineError::None;
+}
+
+EngineError Engine::setMuted(NodeId node, bool muted) {
+    auto it = states_.find(node.value);
+    if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
+    it->second->muted = muted;
+    return EngineError::None;
+}
+
+float Engine::fader(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it == states_.end() ? 0.0f : it->second->faderDb.load();
+}
+
+bool Engine::muted(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it != states_.end() && it->second->muted.load();
+}
+
+float Engine::level(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it == states_.end() ? 0.0f : it->second->level.load();
 }
 
 EngineError Engine::push(const Command& command) {
@@ -144,6 +178,7 @@ void Engine::publish() {
         if (auto it = stacks_.find(ps.id.value); it != stacks_.end()) step.stack = it->second;
         if (auto it = sources_.find(ps.id.value); it != sources_.end()) step.source = it->second;
         if (auto it = outputs_.find(ps.id.value); it != outputs_.end()) step.output = it->second;
+        if (auto it = states_.find(ps.id.value); it != states_.end()) step.state = it->second;
         for (const graph::PlanInput& in : ps.inputs) {
             const graph::PlanStep& from = program->plan.steps[in.step];
             const auto key = std::make_pair(from.id.value, ps.id.value);
@@ -236,6 +271,21 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
             } else {
                 step.stack->process(step.channels.data(), frames);
             }
+        }
+        if (NodeState* st = step.state.get()) {
+            const float db = st->faderDb.load(std::memory_order_relaxed);
+            const float target = st->muted.load(std::memory_order_relaxed) || db <= kFaderMin ? 0.0f : std::pow(10.0f, db / 20.0f);
+            const float from = st->applied;
+            float peak = 0.0f;
+            for (uint32_t c = 0; c < channels; ++c)
+                for (uint32_t i = 0; i < frames; ++i) {
+                    float& v = step.channels[c][i];
+                    v *= from + (target - from) * static_cast<float>(i + 1) / static_cast<float>(frames);
+                    peak = std::max(peak, std::fabs(v));
+                }
+            st->applied = target;
+            const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
+            st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
         }
         if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);
     }

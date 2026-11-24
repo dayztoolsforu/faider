@@ -12,6 +12,7 @@
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
+//   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)
 //   {"cmd":"modifiers"}                                built-ins and catalogued plugins
 //   {"cmd":"meters"}                                   every node's levels
 //   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}

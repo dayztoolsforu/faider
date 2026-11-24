@@ -264,6 +264,52 @@ void keyedGate() {
     CHECK(out->channels[0].back() == 0.0f);
 }
 
+void fadersAndMutes() {
+    Engine e(kRate, kBlock);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+             Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}});
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.5f;
+    auto out = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, src);
+    e.attachOutput(NodeId{30}, out);
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.5f));
+    CHECK(near(e.level(NodeId{10}), 1.0f));  // (channel 1 of the script is 2x: the peak is 1.0)
+
+    // -6.02 dB: the next block ramps from 1 to 0.5 (no step), the one after holds 0.5.
+    CHECK(e.setFader(NodeId{10}, -6.0206f) == EngineError::None);
+    CHECK(near(e.fader(NodeId{10}), -6.0206f));
+    out->channels.clear();
+    e.process(kBlock);
+    CHECK(out->channels[0][0] < 0.5f && out->channels[0][0] > 0.49f);  // the first sample has barely moved
+    CHECK(near(out->channels[0].back(), 0.25f));
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.25f));
+
+    CHECK(e.setMuted(NodeId{10}, true) == EngineError::None);
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(out->channels[0].back() == 0.0f);
+    CHECK(e.muted(NodeId{10}));
+    e.setMuted(NodeId{10}, false);
+    CHECK(e.setFader(NodeId{10}, 99.0f) == EngineError::None);
+    CHECK(e.fader(NodeId{10}) == kFaderMax);  // clamped
+    CHECK(e.setFader(NodeId{1}, 0.0f) == EngineError::WrongKind);  // a source has no fader
+    CHECK(e.setFader(NodeId{99}, 0.0f) == EngineError::UnknownNode);
+    e.setFader(NodeId{10}, kFaderMin);
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(out->channels[0].back() == 0.0f);  // all the way down: silence
+
+    // A fader survives edits elsewhere (it's carried over like the stack).
+    e.setFader(NodeId{10}, -6.0206f);
+    e.apply({AddNode{node(11, NodeKind::Channel)}});
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.25f));
+}
+
 void liveEditsUnderLoad() {
     // An audio thread runs blocks flat out while the control thread rewires, swaps stacks and
     // queues parameters. Nothing may crash, every sample must be finite, and once things settle
@@ -326,6 +372,7 @@ int main() {
     queuedParams();
     editsKeepState();
     keyedGate();
+    fadersAndMutes();
     liveEditsUnderLoad();
     return finish("EngineTest");
 }

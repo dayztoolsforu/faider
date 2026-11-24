@@ -108,6 +108,13 @@ void commands() {
     e.process(256);
     CHECK(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"][0]["bypassed"] == false);
 
+    CHECK(ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -12.0}})["ok"] == true);
+    CHECK(ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "setFader"}, {"node", 1}, {"db", 0.0}})["error"] == "a source has no fader");
+    CHECK(c.handle(Json{{"cmd", "setFader"}, {"node", 77}, {"db", 0.0}})["error"] == "no such node");
+    Json withFader = ok(c, {{"cmd", "graph"}});
+    CHECK(withFader["nodes"][1]["fader"] == -12.0 && withFader["nodes"][2]["muted"] == true && !withFader["nodes"][0].contains("fader"));
+
     Json m = ok(c, {{"cmd", "modifiers"}});
     CHECK(m["modifiers"].size() == 16);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
@@ -122,6 +129,7 @@ void commands() {
     CHECK(s2["slots"].size() == 2 && s2["slots"][0]["modifier"] == "dev.faider.gate" && s2["slots"][0]["bypassed"] == false);
     CHECK(std::fabs(s2["slots"][1]["params"][0]["value"].get<float>() - 3.0f) < 1e-4f);
     CHECK(ok(c2, {{"cmd", "graph"}})["edges"].size() == 2);
+    CHECK(e2.fader(graph::NodeId{10}) == -12.0f && e2.muted(graph::NodeId{30}));
 
     // A broken session changes nothing.
     Json broken = session;

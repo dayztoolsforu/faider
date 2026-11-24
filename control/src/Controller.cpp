@@ -97,6 +97,10 @@ Json Controller::graphJson() const {
     for (const auto& n : engine_.graph().nodes()) {
         Json j = {{"id", n.id.value}, {"kind", kindName(n.kind)}, {"name", n.name}, {"channels", n.channels}, {"latency", n.latencyFrames}};
         if (!n.deviceKey.empty()) j["device"] = n.deviceKey;
+        if (n.kind != NodeKind::Source) {
+            j["fader"] = engine_.fader(n.id);
+            j["muted"] = engine_.muted(n.id);
+        }
         nodes.push_back(j);
     }
     for (const auto& e : engine_.graph().edges()) edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
@@ -195,6 +199,12 @@ Json Controller::handle(const Json& request) {
             }
             if (e == engine::EngineError::QueueFull) return fail("busy: try again");
             if (e != engine::EngineError::None) return fail("no such slot");
+        } else if (cmd == "setFader" || cmd == "setMute") {
+            const uint32_t node = nodeIdField(request, "node");
+            const engine::EngineError e = cmd == "setFader" ? engine_.setFader(NodeId{node}, field<float>(request, "db"))
+                                                          : engine_.setMuted(NodeId{node}, field<bool>(request, "muted"));
+            if (e == engine::EngineError::UnknownNode) return fail("no such node");
+            if (e != engine::EngineError::None) return fail("a source has no fader");
         } else if (cmd == "modifiers") {
             Json list = Json::array();
             for (const auto* d : builtin::all()) list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", true}});
@@ -210,7 +220,7 @@ Json Controller::handle(const Json& request) {
                 if (!stack) continue;
                 Json slots = Json::array();
                 for (size_t i = 0; i < stack->size(); ++i) slots.push_back(stack->at(i).level());
-                nodes[std::to_string(n.id.value)] = {{"input", stack->inputLevel()},
+                nodes[std::to_string(n.id.value)] = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)},
                                                      {"output", stack->size() ? stack->at(stack->size() - 1).level() : stack->inputLevel()},
                                                      {"slots", slots}};
             }
@@ -361,6 +371,11 @@ std::string Controller::loadSession(const Json& s) {
             }
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
         for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
+        for (const Json& n : s.at("nodes")) {
+            const NodeId id{nodeIdField(n, "id")};
+            if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
+            if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
+        }
         if (onGraphChanged) onGraphChanged();
         return {};
     } catch (const std::exception& e) {

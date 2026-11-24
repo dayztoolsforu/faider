@@ -17,6 +17,27 @@ function(faider_warnings target)
     endif()
 endfunction()
 
+# RNNoise 0.2 (Xiph.Org / Jean-Marc Valin, BSD: third_party/rnnoise/COPYING), with its built-in
+# model. Plain C on its SSE2 path (every x64 CPU has SSE2).
+set(_rnnoise "${CMAKE_SOURCE_DIR}/third_party/rnnoise")
+add_library(rnnoise STATIC
+    ${_rnnoise}/src/denoise.c
+    ${_rnnoise}/src/rnn.c
+    ${_rnnoise}/src/pitch.c
+    ${_rnnoise}/src/kiss_fft.c
+    ${_rnnoise}/src/celt_lpc.c
+    ${_rnnoise}/src/nnet.c
+    ${_rnnoise}/src/nnet_default.c
+    ${_rnnoise}/src/parse_lpcnet_weights.c
+    ${_rnnoise}/src/rnnoise_data.c
+    ${_rnnoise}/src/rnnoise_tables.c)
+target_include_directories(rnnoise PUBLIC ${_rnnoise}/include PRIVATE ${_rnnoise}/src)
+target_compile_definitions(rnnoise PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS RNNOISE_BUILD
+    OPUS_X86_MAY_HAVE_SSE OPUS_X86_MAY_HAVE_SSE2)
+if(MSVC)
+    target_compile_options(rnnoise PRIVATE /W0 /O2 /fp:fast)
+endif()
+
 # The modifier API: one C header, MIT-licensed (sdk/LICENSE).
 add_library(faider_sdk INTERFACE)
 target_include_directories(faider_sdk INTERFACE sdk/include)
@@ -33,9 +54,10 @@ add_library(faider_core STATIC
     core/src/modifiers/Dynamics.cpp
     core/src/modifiers/Eq.cpp
     core/src/modifiers/VoiceFx.cpp
+    core/src/modifiers/Denoise.cpp
     core/src/modifiers/Strip.cpp)
 target_include_directories(faider_core PUBLIC core/include)
-target_link_libraries(faider_core PUBLIC faider_sdk)
+target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)
 
 enable_testing()

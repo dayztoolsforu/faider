@@ -78,11 +78,11 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
 2. **Core DSP**: port the strip sections as modifiers, one check each. *(done: trim, filters, gate,
    compressor, EQ, de-esser, auto-level, bus compressor, limiter, robot, echo, radio, pitch; the
    default strip; the modifier API gained a sidechain key and typed (switch, choice, read-only) parameters)*
-   Follow-ups:
-   - 2a. DRIVE (preamp saturation), which needs a 2× oversampler
-   - 2b. Noise reduction: RNNoise (vendored, BSD) and the spectral reducer
-   - 2c. Presets (BROADCAST, CALLS, CLEAN) as strip templates
-   - 2d. Meter points between sections, and the spectrum scope
+   Follow-ups, all done:
+   - 2a. DRIVE: its own modifier, at 2× through a linear-phase halfband pair (23 samples of latency, reported)
+   - 2b. Noise reduction: RNNoise (in `third_party/`, BSD) or the spectral reducer; latency follows the type
+   - 2c. Presets (BROADCAST, CALLS, CLEAN) as strip templates; building one is all or nothing
+   - 2d. Meters at the stack's input and after each slot, and the scope
 3. **Engine**: the Windows device backend (Core Audio), sources, one clock, running plans headless.
 4. **Hosts**: VST3, then CLAP, then LV2.
 5. **Control** protocol, then the OBS and Stream Deck integrations.

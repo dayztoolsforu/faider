@@ -8,6 +8,8 @@
 
 #include "faider/modifier.h"
 
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -58,7 +60,14 @@ public:
 
     bool bypassed = false;
 
+    // The peak (as gain) just after this modifier, falling about 26 dB a second. Written by the
+    // audio thread (Stack::process), read from any thread.
+    float level() const { return level_.load(std::memory_order_relaxed); }
+
 private:
+    friend class Stack;
+    std::atomic<float> level_{0.0f};
+
     Modifier(const faider_modifier_descriptor* d, void* self) : descriptor_(d), vtable_(d->vtable), self_(self) {}
     bool paramsConsistent() const;
 
@@ -88,11 +97,25 @@ public:
     // What the stack adds now (bypassed modifiers add nothing). Feeds the graph's SetLatency.
     uint32_t latencyFrames() const;
 
+    // Meters: the peak (as gain) going in, falling about 26 dB a second; each modifier's own
+    // level() is the point after it (a bypassed one reads as the point before). Any thread.
+    float inputLevel() const { return inputLevel_.load(std::memory_order_relaxed); }
+
+    // The last kScopeSize samples out (channels averaged), oldest first, for a spectrum on screen.
+    // Any thread; a few torn samples at the seam while the audio thread writes don't show.
+    static constexpr uint32_t kScopeSize = 2048;
+    void copyScope(float* into) const;
+
 private:
+    void meter(std::atomic<float>& level, float* const* channels, uint32_t frames, float fall) const;
+
     double sampleRate_;
     uint32_t maxFrames_;
     uint32_t channels_;
     std::vector<std::unique_ptr<Modifier>> modifiers_;
+    std::atomic<float> inputLevel_{0.0f};
+    std::array<std::atomic<float>, kScopeSize> scope_{};
+    std::atomic<uint32_t> scopePos_{0};
 };
 
 }  // namespace faider::modifiers

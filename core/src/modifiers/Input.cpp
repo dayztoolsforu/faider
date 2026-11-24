@@ -149,8 +149,132 @@ private:
     std::array<Biquad, kMaxChannels> hp1_, hp2_, lp_;
 };
 
+// A 2x halfband interpolator / decimator pair: linear-phase FIR (windowed sinc, Blackman), so the
+// latency is fixed and whole: kTaps - 1 samples at the high rate, (kTaps - 1) / 2 at the base rate.
+class Oversampler {
+public:
+    static constexpr uint32_t kTaps = 47;
+    static constexpr uint32_t kLatency = (kTaps - 1) / 2;
+
+    Oversampler() {
+        const double centre = (kTaps - 1) / 2.0;
+        double sum = 0.0;
+        for (uint32_t n = 0; n < kTaps; ++n) {
+            const double x = (n - centre) / 2.0;
+            const double sinc = x == 0.0 ? 1.0 : std::sin(kPi * x) / (kPi * x);
+            const double w = 0.42 - 0.5 * std::cos(2.0 * kPi * n / (kTaps - 1)) + 0.08 * std::cos(4.0 * kPi * n / (kTaps - 1));
+            coeffs_[n] = 0.5 * sinc * w;
+            sum += coeffs_[n];
+        }
+        for (double& c : coeffs_) c /= sum;  // unity at DC
+    }
+
+    struct Line {
+        std::array<double, 2 * kTaps> history{};
+        uint32_t pos = 0;
+        void push(double v) {
+            pos = (pos + 1) % kTaps;
+            history[pos] = history[pos + kTaps] = v;
+        }
+        void clear() { history.fill(0.0); }
+    };
+
+    // One base-rate sample up to two high-rate samples.
+    void up(Line& line, float x, float& a, float& b) const {
+        line.push(2.0 * x);
+        a = static_cast<float>(convolve(line));
+        line.push(0.0);
+        b = static_cast<float>(convolve(line));
+    }
+    // Two high-rate samples down to one base-rate sample (taken at the first, so the pair's delay
+    // is a whole number of base-rate samples).
+    float down(Line& line, float a, float b) const {
+        line.push(a);
+        const double y = convolve(line);
+        line.push(b);
+        return static_cast<float>(y);
+    }
+
+private:
+    double convolve(const Line& line) const {
+        double sum = 0.0;
+        for (uint32_t k = 0; k < kTaps; ++k) sum += coeffs_[k] * line.history[line.pos + kTaps - k];
+        return sum;
+    }
+
+    std::array<double, kTaps> coeffs_{};
+};
+
+// DRIVE: a transformer-style preamp saturation, level-matched (quiet sound passes level, loud sound
+// bends), with a small offset for the even harmonics a transformer adds. Run at twice the rate so
+// its harmonics don't fold back, then a DC blocker (the offset). At 0 the sound passes clean,
+// through the same filters, so the latency doesn't change.
+class Drive : public Section<1> {
+public:
+    enum : uint32_t { Amount };
+    static constexpr const char* kId = "dev.faider.drive";
+    static constexpr const char* kName = "Drive";
+    static constexpr bool kTakesKey = false;
+    static constexpr std::array<faider_param_info, 1> kParams{{
+        param(Amount, "Drive", "dB", 0.0f, 24.0f, 0.0f),
+    }};
+    static constexpr float kBias = 0.03f;
+
+    static float saturate(float x, float g) {
+        const float t0 = std::tanh(g * kBias), slope = 1.0f - t0 * t0;
+        return (std::tanh(g * (x + kBias)) - t0) / (g * slope);
+    }
+
+    Drive(double rate, uint32_t, uint32_t)
+        : Section(kParams), dcCoeff_(static_cast<float>(std::exp(-2.0 * kPi * 5.0 / rate))) {}
+
+    uint32_t latency() const { return Oversampler::kLatency; }
+
+    void reset() {
+        for (auto& l : upLines_) l.clear();
+        for (auto& l : downLines_) l.clear();
+        dcIn_.fill(0.0f);
+        dcOut_.fill(0.0f);
+    }
+
+    void process(float* const* ch, uint32_t channels, uint32_t frames) {
+        const bool driving = value(Amount) > 0.05f;
+        if (driving != driving_) {
+            dcIn_.fill(0.0f);
+            dcOut_.fill(0.0f);
+            driving_ = driving;
+        }
+        const float g = dbToGain(value(Amount));
+        for (uint32_t c = 0; c < channels; ++c)
+            for (uint32_t i = 0; i < frames; ++i) {
+                float a, b;
+                os_.up(upLines_[c], ch[c][i], a, b);
+                if (driving) {
+                    a = saturate(a, g);
+                    b = saturate(b, g);
+                }
+                float y = os_.down(downLines_[c], a, b);
+                if (driving) {
+                    const float out = y - dcIn_[c] + dcCoeff_ * dcOut_[c];
+                    dcIn_[c] = y;
+                    dcOut_[c] = out;
+                    y = out;
+                }
+                ch[c][i] = y;
+            }
+    }
+
+private:
+    Oversampler os_;
+    std::array<Oversampler::Line, kMaxChannels> upLines_, downLines_;
+    std::array<float, kMaxChannels> dcIn_{}, dcOut_{};
+    float dcCoeff_;
+    bool driving_ = false;
+};
+
 }  // namespace
 
+const faider_modifier_descriptor* drive() { return describe<Drive>(); }
 const faider_modifier_descriptor* trim() { return describe<Trim>(); }
 const faider_modifier_descriptor* filters() { return describe<Filters>(); }
 

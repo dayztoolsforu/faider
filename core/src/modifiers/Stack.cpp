@@ -1,5 +1,7 @@
 #include "faider/modifiers/Stack.h"
 
+#include "Dsp.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -117,17 +119,41 @@ bool Stack::setBypassed(size_t position, bool bypassed) {
     return true;
 }
 
+void Stack::meter(std::atomic<float>& level, float* const* channels, uint32_t frames, float fall) const {
+    float peak = 0.0f;
+    for (uint32_t c = 0; c < channels_; ++c)
+        for (uint32_t i = 0; i < frames; ++i) peak = std::max(peak, std::fabs(channels[c][i]));
+    level.store(std::max(peak, level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+}
+
 void Stack::process(float* const* channels, uint32_t numFrames, const float* const* key, uint32_t keyChannels) {
     float* chunk[kMaxChannels]{};
     const float* keyChunk[kMaxChannels]{};
     keyChannels = key ? std::min(keyChannels, kMaxChannels) : 0;
     for (uint32_t offset = 0; offset < numFrames; offset += maxFrames_) {
         const uint32_t frames = std::min(maxFrames_, numFrames - offset);
+        const float fall = dsp::dbToGain(-26.0f * static_cast<float>(frames / sampleRate_));
         for (uint32_t c = 0; c < channels_; ++c) chunk[c] = channels[c] + offset;
         for (uint32_t c = 0; c < keyChannels; ++c) keyChunk[c] = key[c] + offset;
-        for (auto& m : modifiers_)
+        meter(inputLevel_, chunk, frames, fall);
+        for (auto& m : modifiers_) {
             if (!m->bypassed) m->process(chunk, channels_, frames, keyChannels ? keyChunk : nullptr, keyChannels);
+            meter(m->level_, chunk, frames, fall);
+        }
+        uint32_t pos = scopePos_.load(std::memory_order_relaxed);
+        for (uint32_t i = 0; i < frames; ++i) {
+            float sum = 0.0f;
+            for (uint32_t c = 0; c < channels_; ++c) sum += chunk[c][i];
+            scope_[pos].store(sum / static_cast<float>(channels_), std::memory_order_relaxed);
+            pos = (pos + 1) % kScopeSize;
+        }
+        scopePos_.store(pos, std::memory_order_release);
     }
+}
+
+void Stack::copyScope(float* into) const {
+    const uint32_t end = scopePos_.load(std::memory_order_acquire);
+    for (uint32_t i = 0; i < kScopeSize; ++i) into[i] = scope_[(end + i) % kScopeSize].load(std::memory_order_relaxed);
 }
 
 uint32_t Stack::latencyFrames() const {

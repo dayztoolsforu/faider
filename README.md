@@ -26,3 +26,4 @@ ctest --test-dir build -C Release --output-on-failure
 ## Licence
 
 AGPLv3 (`LICENSE`), except `sdk/`, which is MIT (`sdk/LICENSE`) so extensions can use any licence.
+`third_party/rnnoise` is RNNoise (BSD, `third_party/rnnoise/COPYING`).

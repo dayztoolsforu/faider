@@ -117,7 +117,7 @@ float get(Modifier& m, const char* name) { return m.param(paramId(builtin::find(
 void everyBuiltinLoadsAndBehaves() {
     std::set<std::string> ids;
     const auto list = builtin::all();
-    CHECK(list.size() == 14);
+    CHECK(list.size() == 16);
     for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
     CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
 
@@ -444,13 +444,16 @@ void voiceFx() {
 void defaultStrip() {
     Stack stack(kRate, kBlock, 2);
     const auto slots = builtin::defaultStrip();
-    CHECK(slots.size() == 8);
+    CHECK(slots.size() == 10);
     CHECK(builtin::buildStrip(stack, slots) == LoadError::None);
-    CHECK(stack.size() == 8);
+    CHECK(stack.size() == 10);
     CHECK(std::string(stack.at(0).id()) == "dev.faider.trim" && !stack.at(0).bypassed);
     for (size_t i = 1; i < stack.size(); ++i) CHECK(stack.at(i).bypassed);
-    CHECK(std::string(stack.at(7).id()) == "dev.faider.limiter");
+    CHECK(std::string(stack.at(9).id()) == "dev.faider.limiter");
     CHECK(stack.latencyFrames() == 0);
+    stack.setBypassed(1, false);  // drive
+    stack.setBypassed(3, false);  // noise reduction (neural at 48 kHz)
+    CHECK(stack.latencyFrames() == 23 + 1440);
 
     // Every section in, loud noise: the limiter at the end holds the ceiling (-1 dB).
     for (size_t i = 0; i < stack.size(); ++i) stack.setBypassed(i, false);
@@ -472,6 +475,169 @@ void defaultStrip() {
     CHECK(most <= toGain(-1.0f) * 1.0001f);
 }
 
+// Single-bin DFT magnitude (Goertzel) of x at hz, as a peak level.
+float bin(const std::vector<float>& x, double hz) {
+    const double w = kTwoPi * hz / kRate, k = 2.0 * std::cos(w);
+    double s1 = 0.0, s2 = 0.0;
+    for (float v : x) {
+        const double s = v + k * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    const double power = s1 * s1 + s2 * s2 - k * s1 * s2;
+    return static_cast<float>(2.0 * std::sqrt(std::max(0.0, power)) / static_cast<double>(x.size()));
+}
+
+void drive() {
+    // Latency: an impulse comes out 23 samples later (clean at 0 dB of drive).
+    auto clean = make(builtin::drive());
+    CHECK(clean->latencyFrames() == 23);
+    Buffer b(2, kBlock);
+    b.data[0][0] = 1.0f;
+    clean->process(b.channels(), 2, kBlock);
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < kBlock; ++i)
+        if (std::fabs(b.data[0][i]) > std::fabs(b.data[0][at])) at = i;
+    CHECK(at == 23);
+    CHECK(b.data[0][at] > 0.9f);
+    CHECK(within(runSine(*make(builtin::drive()), 1000.0, -6.0f, 0.3), -6.0f, 0.05f));  // passband flat
+
+    // Level-matched: quiet sound passes level however hard it's driven.
+    auto quiet = make(builtin::drive());
+    set(*quiet, "Drive", 18.0f);
+    CHECK(within(runSine(*quiet, 1000.0, -40.0f, 0.5), -40.0f, 0.3f));
+
+    // Driven 10 kHz: its third harmonic (30 kHz) would fold back to 18 kHz at 48 kHz. At twice the
+    // rate it's filtered out instead. (The same curve run at 48 kHz shows the fold, so the check
+    // can tell.)
+    auto hot = make(builtin::drive(), 1);
+    set(*hot, "Drive", 6.0f);
+    std::vector<float> out, naive;
+    Buffer s(1, kBlock);
+    const float g = toGain(6.0f), bias = 0.03f, t0 = std::tanh(g * bias), slope = 1.0f - t0 * t0;
+    for (int block = 0; block < 40; ++block) {
+        for (uint32_t i = 0; i < kBlock; ++i)
+            s.data[0][i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 10000.0 * (block * kBlock + i) / kRate));
+        if (block >= 8)
+            for (float v : s.data[0]) naive.push_back((std::tanh(g * (v + bias)) - t0) / (g * slope));
+        hot->process(s.channels(), 1, kBlock);
+        if (block >= 8) out.insert(out.end(), s.data[0].begin(), s.data[0].end());
+    }
+    const float fundamental = toDb(bin(out, 10000.0));
+    CHECK(fundamental > -10.0f);
+    CHECK(toDb(bin(naive, 18000.0)) > toDb(bin(naive, 10000.0)) - 40.0f);
+    CHECK(toDb(bin(out, 18000.0)) < fundamental - 60.0f);
+
+    auto bent = make(builtin::drive(), 1);
+    set(*bent, "Drive", 24.0f);
+    std::vector<float> low;
+    for (int block = 0; block < 40; ++block) {
+        for (uint32_t i = 0; i < kBlock; ++i)
+            s.data[0][i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 1000.0 * (block * kBlock + i) / kRate));
+        bent->process(s.channels(), 1, kBlock);
+        if (block >= 8) low.insert(low.end(), s.data[0].begin(), s.data[0].end());
+    }
+    CHECK(toDb(bin(low, 3000.0)) > toDb(bin(low, 1000.0)) - 30.0f);  // a strong third harmonic
+}
+
+void denoise() {
+    // Steady noise is pulled down by both kinds; the reported latency follows the kind running.
+    auto noiseOut = [](Modifier& m, double seconds) {
+        Noise noise;
+        Buffer b(2, kBlock);
+        double in = 0.0, out = 0.0;
+        const auto blocks = static_cast<int>(seconds * kRate / kBlock);
+        for (int block = 0; block < blocks; ++block) {
+            for (uint32_t i = 0; i < kBlock; ++i) b.data[0][i] = b.data[1][i] = noise.next(0.03f);
+            if (block >= blocks / 2)
+                for (float v : b.data[0]) in += v * v;
+            m.process(b.channels(), 2, kBlock);
+            if (block >= blocks / 2)
+                for (float v : b.data[0]) out += v * v;
+        }
+        return 10.0f * static_cast<float>(std::log10(out / in));
+    };
+
+    auto neural = make(builtin::denoise());
+    CHECK(neural->latencyFrames() == 1440);
+    const float neuralDb = noiseOut(*neural, 4.0);
+    CHECK(neuralDb < -10.0f);
+    const float voice = get(*neural, "Voice");
+    CHECK(voice >= 0.0f && voice <= 1.0f);
+
+    auto spectral = make(builtin::denoise());
+    set(*spectral, "Type (neural, spectral)", 1.0f);
+    CHECK(spectral->latencyFrames() == 512);
+    CHECK(noiseOut(*spectral, 6.0) < -6.0f);
+    CHECK(get(*spectral, "Voice") == -1.0f);
+
+    // A tone well above a learnt noise floor comes through.
+    auto tone = make(builtin::denoise());
+    set(*tone, "Type (neural, spectral)", 1.0f);
+    runSine(*tone, 1000.0, -70.0f, 3.0);
+    CHECK(within(runSine(*tone, 1000.0, -10.0f, 0.5, 0.2), -10.0f, 1.0f));
+
+    // NEURAL is 48 kHz only: elsewhere the spectral reducer runs.
+    auto at44 = Modifier::create(builtin::denoise(), 44100.0, kBlock, 2);
+    CHECK(at44 && at44->latencyFrames() == 512);
+}
+
+void presets() {
+    for (auto p : {builtin::Preset::Broadcast, builtin::Preset::Calls, builtin::Preset::Clean}) {
+        Stack stack(kRate, kBlock, 2);
+        CHECK(builtin::buildStrip(stack, builtin::presetStrip(p)) == LoadError::None);
+        CHECK(stack.size() == 10);
+    }
+    Stack broadcast(kRate, kBlock, 2);
+    builtin::buildStrip(broadcast, builtin::presetStrip(builtin::Preset::Broadcast));
+    CHECK(!broadcast.at(4).bypassed);                         // gate in
+    CHECK(broadcast.at(5).param(1) == 4.0f);                 // compressor ratio
+    CHECK(broadcast.at(6).param(4) == 3500.0f);              // EQ mid frequency
+    Stack clean(kRate, kBlock, 2);
+    builtin::buildStrip(clean, builtin::presetStrip(builtin::Preset::Clean));
+    CHECK(clean.at(4).bypassed);                             // gate out
+    CHECK(clean.at(2).param(1) == 70.0f);                    // HPF frequency
+    CHECK(std::string(builtin::toString(builtin::Preset::Calls)) == "CALLS");
+
+    // All or nothing: a bad setting leaves the stack as it was.
+    Stack stack(kRate, kBlock, 2);
+    stack.insert(0, faider_builtin_gain());
+    auto slots = builtin::presetStrip(builtin::Preset::Calls);
+    slots[7].settings.push_back({"No such knob", 1.0f});
+    CHECK(builtin::buildStrip(stack, slots) == LoadError::BadParams);
+    CHECK(stack.size() == 1);
+    slots = builtin::presetStrip(builtin::Preset::Calls);
+    slots[5].settings.push_back({"Ratio", 50.0f});  // out of range
+    CHECK(builtin::buildStrip(stack, slots) == LoadError::BadParams);
+    CHECK(stack.size() == 1);
+}
+
+void meters() {
+    Stack stack(kRate, kBlock, 2);
+    stack.insert(0, faider_builtin_gain());
+    stack.insert(1, faider_builtin_gain());
+    stack.at(0).setParam(0, 6.0206f);  // x2
+    stack.setBypassed(1, true);
+    Buffer b(2, kBlock);
+    for (auto& ch : b.data) std::fill(ch.begin(), ch.end(), 0.25f);
+    stack.process(b.channels(), kBlock);
+    CHECK(within(stack.inputLevel(), 0.25f, 1e-4f));
+    CHECK(within(stack.at(0).level(), 0.5f, 1e-4f));
+    CHECK(within(stack.at(1).level(), 0.5f, 1e-4f));  // bypassed: the point before it
+
+    std::vector<float> scope(Stack::kScopeSize);
+    stack.copyScope(scope.data());
+    CHECK(within(scope.back(), 0.5f, 1e-4f));
+    CHECK(scope.front() == 0.0f);  // older than anything played
+
+    // A second of silence: the meters fall about 26 dB.
+    for (int block = 0; block < 94; ++block) {  // 94 x 512 = 1.003 s
+        for (auto& ch : b.data) std::fill(ch.begin(), ch.end(), 0.0f);
+        stack.process(b.channels(), kBlock);
+    }
+    CHECK(within(toDb(stack.at(0).level()), toDb(0.5f) - 26.0f, 0.5f));
+}
+
 }  // namespace
 
 int main() {
@@ -488,5 +654,9 @@ int main() {
     busCompressor();
     voiceFx();
     defaultStrip();
+    drive();
+    denoise();
+    presets();
+    meters();
     return finish("StripTest");
 }

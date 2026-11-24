@@ -26,7 +26,9 @@ namespace faider::builtin {
 // The strip's sections (ported from the old Faider's voice chain), one modifier each. Parameter ids
 // are listed in each modifier's table (param_info); id == index.
 const faider_modifier_descriptor* trim();           // dev.faider.trim
+const faider_modifier_descriptor* drive();          // dev.faider.drive       (23 samples latency)
 const faider_modifier_descriptor* filters();        // dev.faider.filters
+const faider_modifier_descriptor* denoise();        // dev.faider.denoise     (latency: 1440 neural, 512 spectral)
 const faider_modifier_descriptor* gate();           // dev.faider.gate        (takes a key)
 const faider_modifier_descriptor* compressor();     // dev.faider.compressor  (takes a key)
 const faider_modifier_descriptor* eq();             // dev.faider.eq
@@ -42,12 +44,27 @@ const faider_modifier_descriptor* pitch();          // dev.faider.pitch
 std::vector<const faider_modifier_descriptor*> all();
 const faider_modifier_descriptor* find(const char* id);
 
-// The strip template: a stack's starting contents.
+// The strip template: a stack's starting contents, each slot with its settings (by parameter name).
+struct Setting {
+    const char* parameter;
+    float value;
+};
 struct StripSlot {
     const faider_modifier_descriptor* modifier;
     bool bypassed;
+    std::vector<Setting> settings = {};
 };
 std::vector<StripSlot> defaultStrip();
+
+enum class Preset { Broadcast, Calls, Clean };
+const char* toString(Preset preset);
+// The old voice chain's presets. BROADCAST: close, dense, bright. CALLS: clear speech, less rumble.
+// CLEAN: a light touch.
+std::vector<StripSlot> presetStrip(Preset preset);
+
+// Appends the slots to the stack. All or nothing: if a modifier won't load, or a setting names a
+// parameter it doesn't have (or can't take the value), the stack is left as it was and the error
+// returned (BadParams for a setting).
 modifiers::LoadError buildStrip(modifiers::Stack& stack, const std::vector<StripSlot>& slots);
 
 }  // namespace faider::builtin

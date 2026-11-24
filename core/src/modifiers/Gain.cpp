@@ -27,7 +27,7 @@ uint32_t paramCount(const void*) { return 1; }
 
 int paramInfo(const void*, uint32_t index, faider_param_info* out) {
     if (index != 0 || !out) return 0;
-    *out = {kGainParam, "Gain", "dB", -60.0f, 24.0f, 0.0f};
+    *out = {kGainParam, "Gain", "dB", -60.0f, 24.0f, 0.0f, 0};
     return 1;
 }
 
@@ -44,7 +44,7 @@ void setParam(void* self, uint32_t id, float value) {
 
 const faider_modifier_vtable kVtable = {
     sizeof(faider_modifier_vtable), create, destroy, reset, process, latencyFrames,
-    paramCount, paramInfo, getParam, setParam,
+    paramCount, paramInfo, getParam, setParam, nullptr,
 };
 
 const faider_modifier_descriptor kDescriptor = {

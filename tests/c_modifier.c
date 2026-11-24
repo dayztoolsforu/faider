@@ -34,7 +34,7 @@ static void set_param(void* self, uint32_t id, float value) { (void)self; (void)
 
 static const faider_modifier_vtable vtable = {
     sizeof(faider_modifier_vtable), create, destroy, reset, process, latency_frames,
-    param_count, param_info, get_param, set_param,
+    param_count, param_info, get_param, set_param, NULL,
 };
 
 static const faider_modifier_descriptor descriptor = {

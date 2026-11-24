@@ -28,13 +28,18 @@ add_library(faider_core STATIC
     core/src/graph/Plan.cpp
     core/src/devices/DeviceControl.cpp
     core/src/modifiers/Stack.cpp
-    core/src/modifiers/Gain.cpp)
+    core/src/modifiers/Gain.cpp
+    core/src/modifiers/Input.cpp
+    core/src/modifiers/Dynamics.cpp
+    core/src/modifiers/Eq.cpp
+    core/src/modifiers/VoiceFx.cpp
+    core/src/modifiers/Strip.cpp)
 target_include_directories(faider_core PUBLIC core/include)
 target_link_libraries(faider_core PUBLIC faider_sdk)
 faider_warnings(faider_core)
 
 enable_testing()
-foreach(test GraphTest DeviceControlTest ModifierTest)
+foreach(test GraphTest DeviceControlTest ModifierTest StripTest)
     add_executable(${test} tests/${test}.cpp)
     target_link_libraries(${test} PRIVATE faider_core)
     faider_warnings(${test})

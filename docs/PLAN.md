@@ -75,7 +75,14 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
 
 1. **Skeleton**: CMake, CI, the modifier API, graph + plans + exchange, device control, stacks and
    checks. *(done)*
-2. **Core DSP**: port the strip sections as modifiers, one check each.
+2. **Core DSP**: port the strip sections as modifiers, one check each. *(done: trim, filters, gate,
+   compressor, EQ, de-esser, auto-level, bus compressor, limiter, robot, echo, radio, pitch; the
+   default strip; the modifier API gained a sidechain key and typed (switch, choice, read-only) parameters)*
+   Follow-ups:
+   - 2a. DRIVE (preamp saturation), which needs a 2× oversampler
+   - 2b. Noise reduction: RNNoise (vendored, BSD) and the spectral reducer
+   - 2c. Presets (BROADCAST, CALLS, CLEAN) as strip templates
+   - 2d. Meter points between sections, and the spectrum scope
 3. **Engine**: the Windows device backend (Core Audio), sources, one clock, running plans headless.
 4. **Hosts**: VST3, then CLAP, then LV2.
 5. **Control** protocol, then the OBS and Stream Deck integrations.

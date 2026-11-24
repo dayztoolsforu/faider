@@ -35,6 +35,11 @@ extern "C" {
 #define FAIDER_EXPORT __attribute__((visibility("default")))
 #endif
 
+/* faider_param_info.flags */
+#define FAIDER_PARAM_BOOLEAN 1u  /* a switch: 0 or 1 */
+#define FAIDER_PARAM_STEPPED 2u  /* whole numbers only (a choice) */
+#define FAIDER_PARAM_OUTPUT  4u  /* read-only: the modifier reports it (gain reduction...); never set */
+
 typedef struct faider_param_info {
     uint32_t id;           /* stable across versions of the modifier: sessions store it */
     const char* name;
@@ -42,6 +47,7 @@ typedef struct faider_param_info {
     float min_value;
     float max_value;
     float default_value;
+    uint32_t flags;        /* FAIDER_PARAM_* */
 } faider_param_info;
 
 typedef struct faider_modifier_vtable {
@@ -58,8 +64,14 @@ typedef struct faider_modifier_vtable {
     /* Returns 1 and fills *out for index < param_count, otherwise 0. */
     int (*param_info)(const void* self, uint32_t index, faider_param_info* out);
     float (*get_param)(const void* self, uint32_t id);
-    /* The host clamps value to the parameter's range before calling. */
+    /* The host clamps value to the parameter's range (and rounds a switch or a choice) before
+       calling, and never sets a FAIDER_PARAM_OUTPUT parameter. */
     void (*set_param)(void* self, uint32_t id, float value);
+
+    /* Optional (NULL: the modifier takes no key). The sidechain key for the next process call
+       only: another signal for the modifier's detector. Called before every process call; key is
+       NULL when there is none this block. The pointers stay valid until that process returns. */
+    void (*set_key)(void* self, const float* const* key, uint32_t num_channels, uint32_t num_frames);
 } faider_modifier_vtable;
 
 typedef struct faider_modifier_descriptor {

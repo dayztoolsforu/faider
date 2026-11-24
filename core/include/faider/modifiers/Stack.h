@@ -25,6 +25,7 @@ enum class LoadError : uint8_t {
     EmptyId,
     BadFormat,  // channel count or block size the host can't give
     CreateFailed,
+    BadParams,  // a parameter table that contradicts itself (ids repeated, default out of range...)
 };
 
 const char* toString(LoadError error);
@@ -44,10 +45,14 @@ public:
     uint32_t paramCount() const { return vtable_->param_count(self_); }
     bool paramInfo(uint32_t index, faider_param_info& out) const;
     float param(uint32_t id) const { return vtable_->get_param(self_, id); }
-    // Clamped to the parameter's range. False for an unknown id or a value that isn't a number.
+    // Clamped to the parameter's range; a switch or choice is rounded. False for an unknown id, a
+    // read-only (output) parameter, or a value that isn't a number.
     bool setParam(uint32_t id, float value);
     void reset() { vtable_->reset(self_); }
-    void process(float* const* channels, uint32_t numChannels, uint32_t numFrames) {
+    bool takesKey() const { return vtable_->set_key != nullptr; }
+    void process(float* const* channels, uint32_t numChannels, uint32_t numFrames,
+                 const float* const* key = nullptr, uint32_t keyChannels = 0) {
+        if (vtable_->set_key) vtable_->set_key(self_, key, key ? keyChannels : 0, key ? numFrames : 0);
         vtable_->process(self_, channels, numChannels, numFrames);
     }
 
@@ -55,6 +60,7 @@ public:
 
 private:
     Modifier(const faider_modifier_descriptor* d, void* self) : descriptor_(d), vtable_(d->vtable), self_(self) {}
+    bool paramsConsistent() const;
 
     const faider_modifier_descriptor* descriptor_;
     const faider_modifier_vtable* vtable_;
@@ -76,7 +82,9 @@ public:
     const Modifier& at(size_t position) const { return *modifiers_.at(position); }
 
     // In place, in order, skipping bypassed modifiers. A block longer than maxFrames is split.
-    void process(float* const* channels, uint32_t numFrames);
+    // key: the sidechain (numFrames long, keyChannels channels) for the modifiers that take one.
+    void process(float* const* channels, uint32_t numFrames, const float* const* key = nullptr,
+                 uint32_t keyChannels = 0);
     // What the stack adds now (bypassed modifiers add nothing). Feeds the graph's SetLatency.
     uint32_t latencyFrames() const;
 

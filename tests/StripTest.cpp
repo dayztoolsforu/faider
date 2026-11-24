@@ -1,0 +1,492 @@
+// The strip's built-in modifiers: each one measured on test signals at 48 kHz.
+
+#include "Check.h"
+#include "faider/modifiers/Builtins.h"
+#include "faider/modifiers/Stack.h"
+
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace faider;
+using modifiers::LoadError;
+using modifiers::Modifier;
+using modifiers::Stack;
+
+namespace {
+
+constexpr double kRate = 48000.0;
+constexpr uint32_t kBlock = 512;
+constexpr double kTwoPi = 6.283185307179586;
+
+float toGain(float db) { return std::pow(10.0f, db / 20.0f); }
+float toDb(float g) { return g <= 1e-9f ? -180.0f : 20.0f * std::log10(g); }
+bool within(float value, float expected, float tolerance) { return std::fabs(value - expected) <= tolerance; }
+
+struct Buffer {
+    std::vector<std::vector<float>> data;
+    std::vector<float*> ptrs;
+    Buffer(uint32_t channels, uint32_t frames) : data(channels, std::vector<float>(frames, 0.0f)) {
+        for (auto& d : data) ptrs.push_back(d.data());
+    }
+    float* const* channels() { return ptrs.data(); }
+};
+
+std::unique_ptr<Modifier> make(const faider_modifier_descriptor* d, uint32_t channels = 2) {
+    LoadError error = LoadError::None;
+    auto m = Modifier::create(d, kRate, kBlock, channels, &error);
+    CHECK(m != nullptr);
+    CHECK(error == LoadError::None);
+    return m;
+}
+
+// Feeds a sine (peak level in dB) for `seconds`; returns the output's peak (dB) over the last
+// `measure` seconds. `keyDb`: a 1 kHz key at that level, or none.
+float runSine(Modifier& m, double hz, float peakDb, double seconds, double measure = 0.1, uint32_t channels = 2,
+              const float* keyDb = nullptr) {
+    const auto total = static_cast<uint64_t>(seconds * kRate);
+    const auto from = total - static_cast<uint64_t>(measure * kRate);
+    const float a = toGain(peakDb);
+    Buffer buffer(channels, kBlock), key(2, kBlock);
+    float most = 0.0f;
+    for (uint64_t start = 0; start < total; start += kBlock) {
+        const auto frames = static_cast<uint32_t>(std::min<uint64_t>(kBlock, total - start));
+        for (uint32_t i = 0; i < frames; ++i) {
+            const double t = static_cast<double>(start + i) / kRate;
+            const float s = a * static_cast<float>(std::sin(kTwoPi * hz * t));
+            for (uint32_t c = 0; c < channels; ++c) buffer.data[c][i] = s;
+            if (keyDb) key.data[0][i] = key.data[1][i] = toGain(*keyDb) * static_cast<float>(std::sin(kTwoPi * 1000.0 * t));
+        }
+        m.process(buffer.channels(), channels, frames, keyDb ? key.channels() : nullptr, 2);
+        for (uint32_t i = 0; i < frames; ++i)
+            if (start + i >= from)
+                for (uint32_t c = 0; c < channels; ++c) most = std::max(most, std::fabs(buffer.data[c][i]));
+    }
+    return toDb(most);
+}
+
+// Feeds a steady level (dB) for `seconds`; returns the last output sample's level (dB).
+float runSteady(Modifier& m, float db, double seconds) {
+    Buffer buffer(2, kBlock);
+    for (double done = 0.0; done < seconds; done += kBlock / kRate) {
+        for (auto& ch : buffer.data) std::fill(ch.begin(), ch.end(), toGain(db));
+        m.process(buffer.channels(), 2, kBlock);
+    }
+    return toDb(std::fabs(buffer.data[0][kBlock - 1]));
+}
+
+// Deterministic noise in [-a, a].
+struct Noise {
+    uint32_t state = 12345;
+    float next(float a) {
+        state = state * 1664525u + 1013904223u;
+        return a * (static_cast<float>(state >> 8) / 8388608.0f - 1.0f);
+    }
+};
+
+uint32_t paramId(const faider_modifier_descriptor* d, const char* name) {
+    auto m = make(d);
+    for (uint32_t i = 0; i < m->paramCount(); ++i) {
+        faider_param_info info{};
+        m->paramInfo(i, info);
+        if (std::string(info.name) == name) return info.id;
+    }
+    std::printf("no parameter %s on %s\n", name, d->id);
+    ++g_failures;
+    return 0;
+}
+
+void set(Modifier& m, const char* name, float value) {
+    for (uint32_t i = 0; i < m.paramCount(); ++i) {
+        faider_param_info info{};
+        m.paramInfo(i, info);
+        if (std::string(info.name) == name) {
+            CHECK(m.setParam(info.id, value));
+            return;
+        }
+    }
+    std::printf("no parameter %s on %s\n", name, m.id());
+    ++g_failures;
+}
+
+float get(Modifier& m, const char* name) { return m.param(paramId(builtin::find(m.id()), name)); }
+
+void everyBuiltinLoadsAndBehaves() {
+    std::set<std::string> ids;
+    const auto list = builtin::all();
+    CHECK(list.size() == 14);
+    for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
+    CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
+
+    for (const auto* d : list) {
+        CHECK(modifiers::checkDescriptor(d) == LoadError::None);
+        CHECK(ids.insert(d->id).second);
+        CHECK(builtin::find(d->id) == d);
+        for (uint32_t channels : {1u, 2u, 8u}) {
+            auto m = make(d, channels);
+            if (!m) continue;
+            for (uint32_t p = 0; p < m->paramCount(); ++p) {
+                faider_param_info info{};
+                CHECK(m->paramInfo(p, info) && info.id == p);
+            }
+            // Silence in, silence out; noise in, finite and bounded out.
+            Buffer b(channels, kBlock);
+            bool silent = true, sane = true;
+            for (int block = 0; block < 50; ++block) {
+                m->process(b.channels(), channels, kBlock);
+                for (auto& ch : b.data)
+                    for (float v : ch) silent = silent && std::fabs(v) < 1e-6f;
+            }
+            Noise noise;
+            for (int block = 0; block < 100; ++block) {
+                for (auto& ch : b.data)
+                    for (float& v : ch) v = noise.next(0.5f);
+                m->process(b.channels(), channels, kBlock);
+                for (auto& ch : b.data)
+                    for (float v : ch) sane = sane && std::isfinite(v) && std::fabs(v) < 100.0f;
+            }
+            if (!silent || !sane) std::printf("  %s with %u channels: silent %d, sane %d\n", d->id, channels, silent, sane);
+            CHECK(silent);
+            CHECK(sane);
+        }
+    }
+    CHECK(builtin::find("dev.faider.nothing") == nullptr);
+}
+
+void hostKeepsParameterRules() {
+    auto comp = make(builtin::compressor());
+    CHECK(!comp->setParam(paramId(builtin::compressor(), "Gain reduction"), -3.0f));  // read-only
+    auto gate = make(builtin::gate());
+    set(*gate, "Expander", 0.7f);
+    CHECK(get(*gate, "Expander") == 1.0f);
+    auto bus = make(builtin::busCompressor());
+    set(*bus, "Ratio (2, 4, 10:1)", 1.6f);
+    CHECK(get(*bus, "Ratio (2, 4, 10:1)") == 2.0f);
+
+    // A modifier whose default lies outside its range is refused on load.
+    static faider_modifier_vtable broken = *faider_builtin_gain()->vtable;
+    broken.param_info = [](const void*, uint32_t index, faider_param_info* out) -> int {
+        if (index != 0) return 0;
+        *out = {0, "Gain", "dB", -60.0f, 24.0f, 30.0f, 0};
+        return 1;
+    };
+    faider_modifier_descriptor d = *faider_builtin_gain();
+    d.vtable = &broken;
+    LoadError error = LoadError::None;
+    CHECK(Modifier::create(&d, kRate, kBlock, 2, &error) == nullptr);
+    CHECK(error == LoadError::BadParams);
+}
+
+void trim() {
+    auto m = make(builtin::trim());
+    set(*m, "Trim", 6.0206f);
+    CHECK(within(runSine(*m, 1000.0, -6.0f, 0.2), 0.0f, 0.05f));
+
+    auto flip = make(builtin::trim());
+    set(*flip, "Polarity invert", 1.0f);
+    Buffer b(2, kBlock);
+    for (int block = 0; block < 2; ++block) {
+        for (auto& ch : b.data) std::fill(ch.begin(), ch.end(), 0.5f);
+        flip->process(b.channels(), 2, kBlock);
+    }
+    CHECK(within(b.data[0][100], -0.5f, 1e-6f));
+
+    auto delay = make(builtin::trim());
+    set(*delay, "Delay", 10.0f);  // 480 samples
+    Buffer d(2, kBlock);
+    d.data[0][0] = 1.0f;
+    delay->process(d.channels(), 2, kBlock);
+    CHECK(d.data[0][0] == 0.0f);
+    CHECK(d.data[0][480] == 1.0f);
+
+    auto stereo = make(builtin::trim());
+    set(*stereo, "Stereo source", 1.0f);  // L to both
+    Buffer s(2, kBlock);
+    s.data[0][5] = 0.25f;
+    stereo->process(s.channels(), 2, kBlock);
+    CHECK(s.data[1][5] == 0.25f);
+
+    auto ms = make(builtin::trim());
+    set(*ms, "M/S decode", 1.0f);
+    Buffer m2(2, kBlock);
+    m2.data[0][5] = 1.0f;  // mid only
+    ms->process(m2.channels(), 2, kBlock);
+    CHECK(within(m2.data[0][5], 0.7071f, 1e-4f) && within(m2.data[1][5], 0.7071f, 1e-4f));
+}
+
+void filters() {
+    auto normal = make(builtin::filters());  // HPF 80 Hz, 12 dB/oct
+    const float n20 = runSine(*normal, 20.0, -6.0f, 1.0, 0.2);
+    CHECK(n20 < -25.0f);
+    CHECK(within(runSine(*make(builtin::filters()), 1000.0, -6.0f, 0.3), -6.0f, 0.3f));
+
+    auto steep = make(builtin::filters());
+    set(*steep, "HPF 24 dB/oct", 1.0f);
+    const float s20 = runSine(*steep, 20.0, -6.0f, 1.0, 0.2);
+    CHECK(s20 < n20 - 15.0f);
+
+    auto classic = make(builtin::filters());
+    set(*classic, "Classic curve", 1.0f);
+    const float c20 = runSine(*classic, 20.0, -6.0f, 1.0, 0.2);
+    CHECK(c20 < n20 - 6.0f && c20 > s20 + 6.0f);
+
+    auto lpf = make(builtin::filters());
+    set(*lpf, "LPF", 1.0f);
+    set(*lpf, "LPF frequency", 1000.0f);
+    CHECK(runSine(*lpf, 8000.0, -6.0f, 0.3) < -35.0f);
+}
+
+void gate() {
+    auto quiet = make(builtin::gate());
+    CHECK(runSine(*quiet, 1000.0, -70.0f, 1.5) < -150.0f);  // RANGE all the way down: silent
+    CHECK(get(*quiet, "Open") == 0.0f);
+
+    auto loud = make(builtin::gate());
+    CHECK(within(runSine(*loud, 1000.0, -20.0f, 0.5), -20.0f, 0.1f));
+    CHECK(get(*loud, "Open") > 0.99f);
+
+    auto range = make(builtin::gate());
+    set(*range, "Range", -20.0f);
+    CHECK(within(runSine(*range, 1000.0, -70.0f, 1.5), -90.0f, 0.5f));
+
+    auto expander = make(builtin::gate());
+    set(*expander, "Expander", 1.0f);
+    CHECK(within(runSine(*expander, 1000.0, -60.0f, 1.5), -70.0f, 1.5f));
+
+    // KEY: a loud key opens the gate on a quiet channel; LISTEN plays the key.
+    const float keyDb = -10.0f;
+    auto keyed = make(builtin::gate());
+    set(*keyed, "Key from another channel", 1.0f);
+    CHECK(within(runSine(*keyed, 1000.0, -70.0f, 1.0, 0.1, 2, &keyDb), -70.0f, 0.5f));
+    auto unkeyed = make(builtin::gate());
+    CHECK(runSine(*unkeyed, 1000.0, -70.0f, 1.5, 0.1, 2, &keyDb) < -150.0f);  // key given but not chosen
+    auto listen = make(builtin::gate());
+    set(*listen, "Key from another channel", 1.0f);
+    set(*listen, "Listen to the key", 1.0f);
+    CHECK(within(runSine(*listen, 1000.0, -70.0f, 1.0, 0.1, 2, &keyDb), keyDb, 0.1f));
+
+    // Through a Stack: the key reaches the gate, and survives the split into maxFrames chunks.
+    Stack stack(kRate, 64, 2);
+    CHECK(stack.insert(0, builtin::gate()) == LoadError::None);
+    stack.at(0).setParam(paramId(builtin::gate(), "Key from another channel"), 1.0f);
+    Buffer in(2, kBlock), key(2, kBlock);
+    float most = 0.0f;
+    for (int block = 0; block < 100; ++block) {
+        for (uint32_t i = 0; i < kBlock; ++i) {
+            const double t = static_cast<double>(block * kBlock + i) / kRate;
+            in.data[0][i] = in.data[1][i] = 0.001f * static_cast<float>(std::sin(kTwoPi * 1000.0 * t));
+            key.data[0][i] = key.data[1][i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 1000.0 * t));
+        }
+        stack.process(in.channels(), kBlock, key.channels(), 2);
+        if (block > 90)
+            for (float v : in.data[0]) most = std::max(most, std::fabs(v));
+    }
+    CHECK(within(toDb(most), -60.0f, 0.5f));
+}
+
+void compressor() {
+    auto make0 = [] {
+        auto m = make(builtin::compressor());
+        set(*m, "Knee", 0.0f);
+        set(*m, "Makeup", 0.0f);
+        set(*m, "Ratio", 4.0f);
+        set(*m, "Threshold", -20.0f);
+        return m;
+    };
+    // The gain law on a steady level (the detector settles on it exactly).
+    auto c = make0();
+    CHECK(within(runSteady(*c, -10.0f, 1.0), -17.5f, 0.05f));
+    CHECK(within(get(*c, "Gain reduction"), -7.5f, 0.05f));
+
+    auto below = make0();
+    CHECK(within(runSteady(*below, -30.0f, 1.0), -30.0f, 0.01f));
+
+    auto inf = make0();
+    set(*inf, "Ratio", 20.0f);
+    CHECK(within(runSteady(*inf, -10.0f, 1.0), -20.0f, 0.05f));
+
+    auto dry = make0();
+    set(*dry, "Mix", 0.0f);
+    CHECK(within(runSteady(*dry, -10.0f, 1.0), -10.0f, 0.01f));
+
+    auto autoMakeup = make0();
+    set(*autoMakeup, "Threshold", -30.0f);
+    set(*autoMakeup, "Automatic make-up", 1.0f);
+    CHECK(within(runSteady(*autoMakeup, -18.0f, 1.0), -18.0f, 0.05f));
+
+    auto knee = make0();
+    set(*knee, "Knee", 12.0f);  // at the threshold, half the knee's way: a quarter of the full reduction
+    CHECK(within(runSteady(*knee, -20.0f, 1.0), -20.0f + -0.75f * 6.0f * 6.0f / 24.0f, 0.05f));
+
+    // On a sine the 5 ms attack settles a little under the peaks: less reduction, never more.
+    auto sine = make0();
+    const float s = runSine(*sine, 1000.0, -10.0f, 1.0);
+    CHECK(s > -17.5f && s < -14.0f);
+
+    auto rms = make0();
+    set(*rms, "Peak detection", 0.0f);  // a sine's average is 3 dB under its peak: less reduction
+    CHECK(within(runSine(*rms, 1000.0, -10.0f, 1.0), -15.25f, 0.75f));
+}
+
+void eq() {
+    CHECK(within(runSine(*make(builtin::eq()), 1000.0, -20.0f, 0.3), -20.0f, 0.05f));  // flat as it starts
+
+    auto mid = make(builtin::eq());
+    set(*mid, "Mid", 12.0f);
+    CHECK(within(runSine(*mid, 1000.0, -20.0f, 0.3), -8.0f, 0.3f));
+    auto mid100 = make(builtin::eq());
+    set(*mid100, "Mid", 12.0f);
+    CHECK(within(runSine(*mid100, 100.0, -20.0f, 0.5), -20.0f, 1.0f));
+
+    auto low = make(builtin::eq());
+    set(*low, "Low", 6.0f);
+    CHECK(within(runSine(*low, 30.0, -20.0f, 1.0, 0.2), -14.0f, 1.0f));
+
+    auto high = make(builtin::eq());
+    set(*high, "High", -6.0f);
+    const float h = runSine(*high, 16000.0, -20.0f, 0.3);
+    CHECK(h < -24.0f && h > -26.5f);
+
+    auto bell = make(builtin::eq());
+    set(*bell, "Low", 6.0f);
+    set(*bell, "Low as a bell", 1.0f);  // a bell at 100 Hz: 30 Hz well under it barely moves
+    CHECK(runSine(*bell, 30.0, -20.0f, 1.0, 0.2) < -18.0f);
+}
+
+void deEsser() {
+    auto lows = make(builtin::deEsser());
+    CHECK(within(runSine(*lows, 200.0, -6.0f, 0.5), -6.0f, 0.3f));  // crossover sums flat
+    CHECK(get(*lows, "Reduction") > -0.5f);
+
+    auto ess = make(builtin::deEsser());
+    CHECK(runSine(*ess, 7000.0, -6.0f, 0.5) < -12.0f);
+    CHECK(get(*ess, "Reduction") <= -6.0f);
+}
+
+void autoLevel() {
+    // A quiet voice (RMS -30, target -18) is brought up by about the range (12 dB) over seconds.
+    auto m = make(builtin::autoLevel());
+    const float rmsToPeak = 3.0103f;
+    runSine(*m, 300.0, -30.0f + rmsToPeak, 10.0);
+    const float up = get(*m, "Gain");
+    CHECK(up > 9.0f && up <= 12.0f);
+    // Through a pause it holds still.
+    runSine(*m, 300.0, -200.0f, 5.0);
+    CHECK(within(get(*m, "Gain"), up, 0.5f));
+
+    auto loud = make(builtin::autoLevel());
+    runSine(*loud, 300.0, -3.0f + rmsToPeak, 10.0);
+    CHECK(get(*loud, "Gain") < -9.0f);
+}
+
+void limiter() {
+    auto m = make(builtin::limiter());
+    set(*m, "Ceiling", -6.0f);
+    CHECK(runSine(*m, 1000.0, 0.0f, 1.0, 1.0) <= -6.0f + 0.001f);  // over the whole run: nothing passes
+    CHECK(within(get(*m, "Reduction"), -6.0f, 0.5f));
+}
+
+void busCompressor() {
+    auto m = make(builtin::busCompressor());
+    set(*m, "Attack (0.1, 0.3, 1, 3, 10, 30 ms)", 0.0f);
+    set(*m, "Release (0.1, 0.3, 0.6, 1.2 s, AUTO)", 0.0f);
+    const float out = runSine(*m, 1000.0, 0.0f, 1.0);  // 10 dB over at 4:1
+    CHECK(within(out, -7.5f, 1.0f));
+    CHECK(get(*m, "Gain reduction") < -6.0f);
+}
+
+void voiceFx() {
+    auto echo = Modifier::create(builtin::echo(), kRate, 30000, 2);  // one block of 30000
+    CHECK(echo != nullptr);
+    Buffer b(2, 30000);
+    b.data[0][0] = 1.0f;
+    echo->process(b.channels(), 2, 30000);
+    CHECK(within(b.data[0][14400], 0.35f, 1e-4f));
+    CHECK(within(b.data[0][28800], 0.14f, 1e-4f));
+
+    auto radio = make(builtin::radio());
+    const float r100 = runSine(*radio, 100.0, -20.0f, 0.5);
+    auto radio1k = make(builtin::radio());
+    CHECK(runSine(*radio1k, 1000.0, -20.0f, 0.5) > r100 + 10.0f);
+
+    auto robot = make(builtin::robot());
+    const float ro = runSine(*robot, 1000.0, -6.0f, 0.5);
+    CHECK(ro > -10.0f && ro < 0.0f);
+
+    // PITCH +12 / -12: the zero crossings double / halve.
+    auto crossings = [](float semitones) {
+        auto m = make(builtin::pitch());
+        set(*m, "Pitch", semitones);
+        Buffer buf(1, kBlock);
+        int count = 0;
+        float last = 0.0f;
+        for (int block = 0; block < 200; ++block) {
+            for (uint32_t i = 0; i < kBlock; ++i)
+                buf.data[0][i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 200.0 * (block * kBlock + i) / kRate));
+            m->process(buf.channels(), 1, kBlock);
+            if (block >= 100)
+                for (float v : buf.data[0]) {
+                    if ((v > 0.0f) != (last > 0.0f)) ++count;
+                    last = v;
+                }
+        }
+        return count;
+    };
+    const double plain = 2.0 * 200.0 * (100.0 * kBlock / kRate);
+    const double up = crossings(12.0f) / plain, down = crossings(-12.0f) / plain;
+    CHECK(up > 1.8 && up < 2.2);
+    CHECK(down > 0.4 && down < 0.6);
+}
+
+void defaultStrip() {
+    Stack stack(kRate, kBlock, 2);
+    const auto slots = builtin::defaultStrip();
+    CHECK(slots.size() == 8);
+    CHECK(builtin::buildStrip(stack, slots) == LoadError::None);
+    CHECK(stack.size() == 8);
+    CHECK(std::string(stack.at(0).id()) == "dev.faider.trim" && !stack.at(0).bypassed);
+    for (size_t i = 1; i < stack.size(); ++i) CHECK(stack.at(i).bypassed);
+    CHECK(std::string(stack.at(7).id()) == "dev.faider.limiter");
+    CHECK(stack.latencyFrames() == 0);
+
+    // Every section in, loud noise: the limiter at the end holds the ceiling (-1 dB).
+    for (size_t i = 0; i < stack.size(); ++i) stack.setBypassed(i, false);
+    Buffer b(2, kBlock);
+    Noise noise;
+    float most = 0.0f;
+    bool finite = true;
+    for (int block = 0; block < 200; ++block) {
+        for (auto& ch : b.data)
+            for (float& v : ch) v = noise.next(1.0f);
+        stack.process(b.channels(), kBlock);
+        for (auto& ch : b.data)
+            for (float v : ch) {
+                finite = finite && std::isfinite(v);
+                most = std::max(most, std::fabs(v));
+            }
+    }
+    CHECK(finite);
+    CHECK(most <= toGain(-1.0f) * 1.0001f);
+}
+
+}  // namespace
+
+int main() {
+    everyBuiltinLoadsAndBehaves();
+    hostKeepsParameterRules();
+    trim();
+    filters();
+    gate();
+    compressor();
+    eq();
+    deEsser();
+    autoLevel();
+    limiter();
+    busCompressor();
+    voiceFx();
+    defaultStrip();
+    return finish("StripTest");
+}

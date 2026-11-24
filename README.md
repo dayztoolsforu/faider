@@ -1,4 +1,4 @@
-# Faider (next)
+﻿# Faider (next)
 
 The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing and mixing for
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of

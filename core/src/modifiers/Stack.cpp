@@ -15,6 +15,7 @@ const char* toString(LoadError error) {
         case LoadError::EmptyId: return "the modifier has no id";
         case LoadError::BadFormat: return "channel count or block size not supported";
         case LoadError::CreateFailed: return "the modifier failed to start";
+        case LoadError::BadParams: return "the modifier's parameter list is inconsistent";
     }
     return "?";
 }
@@ -44,8 +45,25 @@ std::unique_ptr<Modifier> Modifier::create(const faider_modifier_descriptor* d, 
         return fail(LoadError::BadFormat);
     void* self = d->vtable->create(sampleRate, maxFrames, channels);
     if (!self) return fail(LoadError::CreateFailed);
+    auto modifier = std::unique_ptr<Modifier>(new Modifier(d, self));
+    if (!modifier->paramsConsistent()) return fail(LoadError::BadParams);
     if (error) *error = LoadError::None;
-    return std::unique_ptr<Modifier>(new Modifier(d, self));
+    return modifier;
+}
+
+bool Modifier::paramsConsistent() const {
+    const uint32_t count = paramCount();
+    std::vector<uint32_t> ids;
+    for (uint32_t i = 0; i < count; ++i) {
+        faider_param_info info{};
+        if (!paramInfo(i, info) || !info.name || !info.unit) return false;
+        if (std::find(ids.begin(), ids.end(), info.id) != ids.end()) return false;
+        ids.push_back(info.id);
+        if (!(info.min_value <= info.max_value)) return false;
+        if (!(info.default_value >= info.min_value && info.default_value <= info.max_value)) return false;
+        if ((info.flags & FAIDER_PARAM_BOOLEAN) && (info.min_value != 0.0f || info.max_value != 1.0f)) return false;
+    }
+    return true;
 }
 
 Modifier::~Modifier() { vtable_->destroy(self_); }
@@ -60,7 +78,11 @@ bool Modifier::setParam(uint32_t id, float value) {
     for (uint32_t i = 0; i < count; ++i) {
         faider_param_info info{};
         if (!paramInfo(i, info) || info.id != id) continue;
-        vtable_->set_param(self_, id, std::clamp(value, info.min_value, info.max_value));
+        if (info.flags & FAIDER_PARAM_OUTPUT) return false;
+        float v = std::clamp(value, info.min_value, info.max_value);
+        if (info.flags & FAIDER_PARAM_BOOLEAN) v = v >= 0.5f ? 1.0f : 0.0f;
+        else if (info.flags & FAIDER_PARAM_STEPPED) v = std::round(v);
+        vtable_->set_param(self_, id, v);
         return true;
     }
     return false;
@@ -95,13 +117,16 @@ bool Stack::setBypassed(size_t position, bool bypassed) {
     return true;
 }
 
-void Stack::process(float* const* channels, uint32_t numFrames) {
+void Stack::process(float* const* channels, uint32_t numFrames, const float* const* key, uint32_t keyChannels) {
     float* chunk[kMaxChannels]{};
+    const float* keyChunk[kMaxChannels]{};
+    keyChannels = key ? std::min(keyChannels, kMaxChannels) : 0;
     for (uint32_t offset = 0; offset < numFrames; offset += maxFrames_) {
         const uint32_t frames = std::min(maxFrames_, numFrames - offset);
         for (uint32_t c = 0; c < channels_; ++c) chunk[c] = channels[c] + offset;
+        for (uint32_t c = 0; c < keyChannels; ++c) keyChunk[c] = key[c] + offset;
         for (auto& m : modifiers_)
-            if (!m->bypassed) m->process(chunk, channels_, frames);
+            if (!m->bypassed) m->process(chunk, channels_, frames, keyChannels ? keyChunk : nullptr, keyChannels);
     }
 }
 

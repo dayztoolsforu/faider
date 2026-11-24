@@ -128,7 +128,7 @@ private:
 
 template <class T>
 struct Adapter {
-    static void* create(double rate, uint32_t maxFrames, uint32_t channels) {
+    static void* create(const faider_modifier_descriptor*, double rate, uint32_t maxFrames, uint32_t channels) {
         try {
             return new T(rate, maxFrames, channels);
         } catch (...) {
@@ -163,7 +163,7 @@ const faider_modifier_descriptor* describe() {
         A::count, A::info, A::get, A::set, T::kTakesKey ? A::key : nullptr,
     };
     static const faider_modifier_descriptor descriptor = {
-        FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), T::kId, T::kName, "Faider", "1.0.0", &vtable,
+        FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), T::kId, T::kName, "Faider", "1.0.0", &vtable, nullptr,
     };
     return &descriptor;
 }

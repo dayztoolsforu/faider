@@ -101,7 +101,7 @@ void refusesBrokenModifiers() {
     CHECK(checkDescriptor(&noProcess) == LoadError::MissingFunction);
 
     faider_modifier_vtable failing = *faider_builtin_gain()->vtable;
-    failing.create = [](double, uint32_t, uint32_t) -> void* { return nullptr; };
+    failing.create = [](const faider_modifier_descriptor*, double, uint32_t, uint32_t) -> void* { return nullptr; };
     faider_modifier_descriptor cantStart = *faider_builtin_gain();
     cantStart.vtable = &failing;
     Stack stack(48000.0, 64, 2);

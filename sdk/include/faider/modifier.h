@@ -52,10 +52,15 @@ typedef struct faider_param_info {
     uint32_t flags;        /* FAIDER_PARAM_* */
 } faider_param_info;
 
+struct faider_modifier_descriptor;
+
 typedef struct faider_modifier_vtable {
     uint32_t struct_size;  /* sizeof(faider_modifier_vtable) the modifier was built with */
 
-    void* (*create)(double sample_rate, uint32_t max_frames, uint32_t num_channels);
+    /* descriptor: the one this table was reached through (a host offering many plugins through one
+       table tells them apart by its context). */
+    void* (*create)(const struct faider_modifier_descriptor* descriptor, double sample_rate, uint32_t max_frames,
+                    uint32_t num_channels);
     void (*destroy)(void* self);
     void (*reset)(void* self);
     /* In place: channels[c][f] for c < num_channels, f < num_frames. */
@@ -84,6 +89,7 @@ typedef struct faider_modifier_descriptor {
     const char* vendor;
     const char* version;
     const faider_modifier_vtable* vtable;
+    void* context;         /* the provider's own data (NULL if it needs none); the host never reads it */
 } faider_modifier_descriptor;
 
 typedef const faider_modifier_descriptor* (*faider_get_modifier_fn)(uint32_t index);

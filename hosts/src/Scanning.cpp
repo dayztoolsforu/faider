@@ -1,0 +1,149 @@
+// Where plugins live, and scanning them in a separate process.
+
+#include "faider/hosts/Catalog.h"
+
+#include "Library.h"
+
+#include <shlobj.h>
+
+#include <filesystem>
+#include <sstream>
+
+namespace faider::hosts {
+
+namespace fs = std::filesystem;
+
+std::vector<std::string> standardFolders(Format format) {
+    std::vector<std::string> out;
+    auto known = [&](REFKNOWNFOLDERID id, const wchar_t* tail) {
+        PWSTR base = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &base))) {
+            out.push_back(narrow((std::wstring(base) + tail).c_str()));
+            CoTaskMemFree(base);
+        }
+    };
+    switch (format) {
+        case Format::Clap:
+            known(FOLDERID_ProgramFilesCommon, L"\\CLAP");
+            known(FOLDERID_LocalAppData, L"\\Programs\\Common\\CLAP");
+            break;
+        case Format::Vst3:
+            known(FOLDERID_ProgramFilesCommon, L"\\VST3");
+            known(FOLDERID_LocalAppData, L"\\Programs\\Common\\VST3");
+            break;
+        case Format::Lv2:
+            known(FOLDERID_ProgramFilesCommon, L"\\LV2");
+            known(FOLDERID_RoamingAppData, L"\\LV2");
+            break;
+    }
+    return out;
+}
+
+std::vector<std::string> findPlugins(Format format, const std::string& folder) {
+    std::vector<std::string> out;
+    std::error_code ec;
+    const fs::path root = pathOf(folder);
+    if (!fs::is_directory(root, ec)) return out;
+    auto lower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+         it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (ec) break;
+        const std::string ext = lower(utf8Of(it->path().extension()));
+        if (format == Format::Clap && ext == ".clap" && it->is_regular_file(ec)) out.push_back(utf8Of(it->path()));
+        if (format == Format::Vst3 && ext == ".vst3") {
+            // A bundle (a folder) or, older style, a single file; either way, not inside another bundle.
+            out.push_back(utf8Of(it->path()));
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+        }
+        if (format == Format::Lv2 && ext == ".lv2" && it->is_directory(ec)) {
+            out.push_back(utf8Of(it->path()));
+            it.disable_recursion_pending();
+        }
+    }
+    return out;
+}
+
+std::vector<PluginInfo> scanOutOfProcess(Format format, const std::string& path, const std::string& tool, std::string& error,
+                                         uint32_t timeoutMs) {
+    std::vector<PluginInfo> out;
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE readEnd = nullptr, writeEnd = nullptr;
+    if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) {
+        error = "couldn't make a pipe for the scan";
+        return out;
+    }
+    SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+    std::wstring command = L"\"" + widen(tool) + L"\" " + widen(toString(format)) + L" \"" + widen(path) + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = writeEnd;
+    si.hStdError = writeEnd;
+    PROCESS_INFORMATION pi{};
+    const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(writeEnd);
+    if (!started) {
+        CloseHandle(readEnd);
+        error = "couldn't start " + tool;
+        return out;
+    }
+    // Read while it runs (a full pipe would stall it), up to the time limit.
+    std::string text;
+    const DWORD deadline = GetTickCount() + timeoutMs;
+    bool timedOut = false;
+    for (;;) {
+        DWORD available = 0;
+        while (PeekNamedPipe(readEnd, nullptr, 0, nullptr, &available, nullptr) && available > 0) {
+            char buffer[4096];
+            DWORD got = 0;
+            if (!ReadFile(readEnd, buffer, std::min<DWORD>(available, sizeof buffer), &got, nullptr) || got == 0) break;
+            text.append(buffer, got);
+        }
+        if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) break;
+        if (GetTickCount() > deadline) {
+            TerminateProcess(pi.hProcess, 1);
+            timedOut = true;
+            break;
+        }
+    }
+    DWORD available = 0;
+    while (PeekNamedPipe(readEnd, nullptr, 0, nullptr, &available, nullptr) && available > 0) {
+        char buffer[4096];
+        DWORD got = 0;
+        if (!ReadFile(readEnd, buffer, std::min<DWORD>(available, sizeof buffer), &got, nullptr) || got == 0) break;
+        text.append(buffer, got);
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(readEnd);
+
+    // Lines: "plugin\t<id>\t<name>\t<vendor>\t<version>\t<inputs>\t<outputs>" or "error\t<why>".
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::vector<std::string> f;
+        std::stringstream fields(line);
+        std::string part;
+        while (std::getline(fields, part, '\t')) f.push_back(part);
+        if (f.size() == 7 && f[0] == "plugin") {
+            PluginInfo info{format, path, f[1], f[2], f[3], f[4], static_cast<uint32_t>(std::stoul(f[5])),
+                            static_cast<uint32_t>(std::stoul(f[6]))};
+            out.push_back(std::move(info));
+        } else if (f.size() >= 2 && f[0] == "error") {
+            error = f[1];
+        }
+    }
+    if (timedOut) error = path + " hung while being scanned";
+    else if (code != 0 && error.empty()) error = path + " crashed while being scanned (exit " + std::to_string(code) + ")";
+    if (timedOut || (code != 0 && code != 2)) out.clear();  // (2: scanned, nothing found or a plain error)
+    return out;
+}
+
+}  // namespace faider::hosts

@@ -45,7 +45,7 @@ std::unique_ptr<Modifier> Modifier::create(const faider_modifier_descriptor* d, 
     if (LoadError e = checkDescriptor(d); e != LoadError::None) return fail(e);
     if (channels < 1 || channels > kMaxChannels || maxFrames == 0 || !(sampleRate > 0.0))
         return fail(LoadError::BadFormat);
-    void* self = d->vtable->create(sampleRate, maxFrames, channels);
+    void* self = d->vtable->create(d, sampleRate, maxFrames, channels);
     if (!self) return fail(LoadError::CreateFailed);
     auto modifier = std::unique_ptr<Modifier>(new Modifier(d, self));
     if (!modifier->paramsConsistent()) return fail(LoadError::BadParams);

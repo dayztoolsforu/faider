@@ -92,6 +92,98 @@ else()
 endif()
 faider_warnings(faider_windows)
 
+# ---- Plugin formats (milestones 4 and 6) ----
+# The formats' interface headers, fetched at pinned versions (all permissively licensed: CLAP MIT,
+# VST3 pluginterfaces MIT since 3.8, LV2 ISC).
+include(FetchContent)
+FetchContent_Declare(clap GIT_REPOSITORY https://github.com/free-audio/clap.git GIT_TAG 1.2.9 GIT_SHALLOW ON)
+FetchContent_Declare(vst3_pluginterfaces GIT_REPOSITORY https://github.com/steinbergmedia/vst3_pluginterfaces.git
+    GIT_TAG v3.8.1_build_84 GIT_SHALLOW ON)
+FetchContent_Declare(lv2 GIT_REPOSITORY https://github.com/lv2/lv2.git GIT_TAG v1.18.10 GIT_SHALLOW ON)
+FetchContent_GetProperties(clap)
+if(NOT clap_POPULATED)
+    FetchContent_Populate(clap)
+endif()
+FetchContent_GetProperties(vst3_pluginterfaces)
+if(NOT vst3_pluginterfaces_POPULATED)
+    FetchContent_Populate(vst3_pluginterfaces)
+endif()
+FetchContent_GetProperties(lv2)
+if(NOT lv2_POPULATED)
+    FetchContent_Populate(lv2)
+endif()
+
+add_library(clap_headers INTERFACE)
+target_include_directories(clap_headers INTERFACE "${clap_SOURCE_DIR}/include")
+
+# pluginterfaces expects to be included as "pluginterfaces/...": a folder that holds it.
+set(_vst3_root "${CMAKE_BINARY_DIR}/vst3_include")
+file(MAKE_DIRECTORY "${_vst3_root}")
+if(NOT EXISTS "${_vst3_root}/pluginterfaces")
+    file(COPY "${vst3_pluginterfaces_SOURCE_DIR}/" DESTINATION "${_vst3_root}/pluginterfaces")
+endif()
+add_library(vst3_interfaces STATIC
+    ${_vst3_root}/pluginterfaces/base/conststringtable.cpp
+    ${_vst3_root}/pluginterfaces/base/funknown.cpp
+    ${_vst3_root}/pluginterfaces/base/ustring.cpp
+    hosts/src/vst3/Vst3Iids.cpp)
+target_include_directories(vst3_interfaces PUBLIC "${_vst3_root}" hosts/src/vst3)
+if(MSVC)
+    target_compile_options(vst3_interfaces PRIVATE /W0)
+endif()
+
+# LV2's headers are laid out as include/lv2/<area>/<file>.h in the repo.
+add_library(lv2_headers INTERFACE)
+target_include_directories(lv2_headers INTERFACE "${lv2_SOURCE_DIR}/include")
+
+# Hosting: CLAP, VST3 and LV2 plugins as modifiers.
+add_library(faider_hosts STATIC
+    hosts/src/Catalog.cpp
+    hosts/src/Scanning.cpp
+    hosts/src/ClapHost.cpp
+    hosts/src/vst3/Vst3Host.cpp
+    hosts/src/lv2/Lv2Host.cpp
+    hosts/src/lv2/Turtle.cpp)
+target_include_directories(faider_hosts PUBLIC hosts/include)
+target_link_libraries(faider_hosts PUBLIC faider_core PRIVATE clap_headers vst3_interfaces lv2_headers ole32 shell32)
+faider_warnings(faider_hosts)
+
+add_executable(faider-scan tools/faider-scan/main.cpp)
+target_link_libraries(faider-scan PRIVATE faider_hosts)
+faider_warnings(faider-scan)
+
+# Faider's modifiers as plugins.
+add_library(faider_clap MODULE plugins/clap/FaiderClap.cpp)
+set_target_properties(faider_clap PROPERTIES OUTPUT_NAME "Faider" SUFFIX ".clap")
+target_link_libraries(faider_clap PRIVATE faider_core clap_headers)
+faider_warnings(faider_clap)
+
+# The VST3 plugin, built straight into its bundle: build/vst3/<config>/Faider.vst3/Contents/x86_64-win/.
+add_library(faider_vst3 MODULE plugins/vst3/FaiderVst3.cpp)
+set_target_properties(faider_vst3 PROPERTIES OUTPUT_NAME "Faider" SUFFIX ".vst3"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3/Contents/x86_64-win"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/lib")
+target_link_libraries(faider_vst3 PRIVATE faider_core vst3_interfaces)
+faider_warnings(faider_vst3)
+
+# The LV2 plugin, built into its bundle (build/lv2/<config>/Faider.lv2/) with its .ttl written
+# beside it from the modifiers' own parameter tables.
+add_executable(faider-lv2-ttl tools/faider-lv2-ttl/main.cpp)
+target_include_directories(faider-lv2-ttl PRIVATE plugins/lv2)
+target_link_libraries(faider-lv2-ttl PRIVATE faider_core)
+faider_warnings(faider-lv2-ttl)
+add_library(faider_lv2 MODULE plugins/lv2/FaiderLv2.cpp)
+set_target_properties(faider_lv2 PROPERTIES OUTPUT_NAME "Faider"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lv2/$<CONFIG>/Faider.lv2"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lv2/$<CONFIG>/lib")
+target_include_directories(faider_lv2 PRIVATE plugins/lv2)
+target_link_libraries(faider_lv2 PRIVATE faider_core lv2_headers)
+faider_warnings(faider_lv2)
+add_dependencies(faider_lv2 faider-lv2-ttl)
+add_custom_command(TARGET faider_lv2 POST_BUILD
+    COMMAND faider-lv2-ttl "$<TARGET_FILE_DIR:faider_lv2>" "$<TARGET_FILE_NAME:faider_lv2>"
+    COMMENT "Writing the LV2 bundle's .ttl")
+
 enable_testing()
 foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest DriftFifoTest WindowsDevicesTest AudioHostTest)
     add_executable(${test} tests/${test}.cpp)
@@ -105,3 +197,17 @@ target_link_libraries(WindowsDevicesTest PRIVATE faider_windows)
 # Plays silence on the default playback device and loops it back into a counter for 2 s; skips
 # without a device.
 target_link_libraries(AudioHostTest PRIVATE faider_windows)
+
+# Plugin hosting: Faider's own plugins in each format, real VST3 plugins found on the machine,
+# and a plugin that crashes while scanned (crash_plugin.clap).
+add_library(crash_plugin MODULE tests/crash_plugin.cpp)
+set_target_properties(crash_plugin PROPERTIES SUFFIX ".clap")
+target_link_libraries(crash_plugin PRIVATE clap_headers)
+add_executable(PluginHostTest tests/PluginHostTest.cpp)
+target_link_libraries(PluginHostTest PRIVATE faider_hosts)
+target_compile_definitions(PluginHostTest PRIVATE
+    FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3"
+    FAIDER_LV2_BUNDLE="${CMAKE_BINARY_DIR}/lv2/$<CONFIG>/Faider.lv2")
+add_dependencies(PluginHostTest faider_clap faider_vst3 faider_lv2 faider-scan crash_plugin)
+faider_warnings(PluginHostTest)
+add_test(NAME PluginHostTest COMMAND PluginHostTest)

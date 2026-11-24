@@ -1,0 +1,76 @@
+#pragma once
+
+// A plugin's shared library, loaded once per path and kept while anything uses it.
+
+#define NOMINMAX
+#include <windows.h>
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace faider::hosts {
+
+inline std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring w(static_cast<size_t>(n > 0 ? n - 1 : 0), L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
+    return w;
+}
+
+inline std::string narrow(const wchar_t* w) {
+    if (!w || !*w) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n > 0 ? n - 1 : 0), '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// Paths from and to UTF-8 (Windows paths are UTF-16 underneath).
+inline std::filesystem::path pathOf(const std::string& utf8) { return std::filesystem::path(widen(utf8)); }
+inline std::string utf8Of(const std::filesystem::path& p) { return narrow(p.wstring().c_str()); }
+
+class Library {
+public:
+    explicit Library(HMODULE module) : module_(module) {}
+    ~Library() {
+        if (onUnload) onUnload();
+        if (module_) FreeLibrary(module_);
+    }
+    Library(const Library&) = delete;
+    Library& operator=(const Library&) = delete;
+
+    template <class F>
+    F symbol(const char* name) const {
+        return reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(module_, name)));
+    }
+    std::function<void()> onUnload;  // the format's exit call, before the library goes
+
+private:
+    HMODULE module_;
+};
+
+// One Library per path, shared; `prepare` runs once when it's first loaded (the format's init).
+template <class Tag>
+std::shared_ptr<Library> loadLibrary(const std::string& path, std::string& error,
+                                     const std::function<bool(Library&, std::string&)>& prepare) {
+    static std::mutex mutex;
+    static std::map<std::string, std::weak_ptr<Library>> loaded;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (auto existing = loaded[path].lock()) return existing;
+    HMODULE module = LoadLibraryExW(widen(path).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!module) {
+        error = "couldn't load " + path + " (error " + std::to_string(GetLastError()) + ")";
+        return nullptr;
+    }
+    auto library = std::make_shared<Library>(module);
+    if (!prepare(*library, error)) return nullptr;
+    loaded[path] = library;
+    return library;
+}
+
+}  // namespace faider::hosts

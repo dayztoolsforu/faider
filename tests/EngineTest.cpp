@@ -57,7 +57,7 @@ struct PureDelay {
 const faider_modifier_descriptor* pureDelay() {
     static const faider_modifier_vtable vtable = {
         sizeof(faider_modifier_vtable),
-        [](double, uint32_t, uint32_t) -> void* { return new PureDelay; },
+        [](const faider_modifier_descriptor*, double, uint32_t, uint32_t) -> void* { return new PureDelay; },
         [](void* self) { delete static_cast<PureDelay*>(self); },
         [](void*) {},
         [](void* self, float* const* ch, uint32_t channels, uint32_t frames) {
@@ -79,7 +79,7 @@ const faider_modifier_descriptor* pureDelay() {
         nullptr,
     };
     static const faider_modifier_descriptor d = {FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor),
-                                                 "test.delay100", "Delay 100", "Test", "1", &vtable};
+                                                 "test.delay100", "Delay 100", "Test", "1", &vtable, nullptr};
     return &d;
 }
 

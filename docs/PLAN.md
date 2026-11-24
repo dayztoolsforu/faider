@@ -98,8 +98,18 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    - 3f. Devices going and coming back: AudioHost::maintain() reopens ports by DeviceKey (id, else
      name) and moves the engine to the built-in clock while the master is gone. *(done; it checks
      when called rather than on Windows' notifications)*
-4. **Hosts**: VST3, then CLAP, then LV2.
+4. **Hosts**: VST3, then CLAP, then LV2. *(done: hosts/ — a Catalog turns any scanned plugin into a
+   modifier; CLAP through its C API, VST3 from the MIT pluginterfaces alone (no SDK helpers), LV2
+   through its C API with our own Turtle reader (no lilv); scanning out of process (faider-scan) so
+   a crashing plugin is reported, not fatal. Checked on Faider's own plugins in all three formats
+   and on real third-party VST3s)*
+   Follow-ups:
+   - 4a. Plugin state in sessions (CLAP state, VST3 get/setState, LV2 state extension)
+   - 4b. Plugin editors (their own windows): with the console UI, milestone 7
+   - 4c. VST3 parameters as plain values (now VST3's own 0..1), and LV2 features beyond URID
 5. **Control** protocol, then the OBS and Stream Deck integrations.
-6. **Plugin** build of the strip.
+6. **Plugin** build of the strip. *(done early, as test subjects for the hosts: every built-in as a
+   CLAP (Faider.clap), a VST3 (Faider.vst3 bundle) and an LV2 plugin (Faider.lv2 bundle, .ttl
+   generated from the modifiers' own tables))*
 7. **Console UI**.
 8. **Extension SDK** docs and examples.

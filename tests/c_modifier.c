@@ -8,8 +8,10 @@
 
 typedef struct { float offset; } AddOne;
 
-static void* create(double sample_rate, uint32_t max_frames, uint32_t num_channels) {
+static void* create(const faider_modifier_descriptor* descriptor, double sample_rate, uint32_t max_frames,
+                    uint32_t num_channels) {
     AddOne* self;
+    (void)descriptor;
     (void)sample_rate; (void)max_frames; (void)num_channels;
     self = (AddOne*)malloc(sizeof(AddOne));
     if (self) self->offset = 1.0f;
@@ -39,7 +41,7 @@ static const faider_modifier_vtable vtable = {
 
 static const faider_modifier_descriptor descriptor = {
     FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor),
-    "test.c.add-one", "Add one", "Test", "1.0.0", &vtable,
+    "test.c.add-one", "Add one", "Test", "1.0.0", &vtable, NULL,
 };
 
 const faider_modifier_descriptor* test_c_modifier(void) { return &descriptor; }

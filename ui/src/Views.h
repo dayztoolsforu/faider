@@ -52,6 +52,12 @@ public:
     juce::Button* mute(uint32_t node);
     LedMeter* meter(uint32_t node);
     juce::ComboBox& sceneBox() { return scene_; }
+    juce::Button* fxButton(uint32_t node);
+    // A strip's features: its sections in a popout beside it.
+    void openSections(uint32_t node);
+    // How a popout is shown (a CallOutBox by default; checks catch it instead, so nothing opens).
+    std::function<void(std::unique_ptr<juce::Component>, juce::Rectangle<int> screenArea)> showPopout;
+    static constexpr int kStripWidth = 76;
     juce::ComboBox& glideBox() { return glide_; }
     juce::Button& recallButton() { return recall_; }
     void saveScene(const std::string& name);
@@ -61,6 +67,7 @@ private:
     struct Strip;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    void updateSections(Strip& s);
     Model& model_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::string shape_;  // what the strips were built from
@@ -70,7 +77,9 @@ private:
 
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    explicit StackView(Model& model);
+    // node 0: whichever strip is selected; otherwise always that one (a strip's popout).
+    explicit StackView(Model& model, uint32_t node = 0);
+    uint32_t target() const { return fixed_ ? fixed_ : model_.selected(); }
     ~StackView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
@@ -91,6 +100,7 @@ private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     Model& model_;
+    uint32_t fixed_ = 0;
     juce::Label title_;
     juce::ComboBox add_, preset_, key_;
     juce::TextButton remove_{"Remove node"};
@@ -269,7 +279,7 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     MixerView& mixer() { return mixer_; }
-    StackView& stack() { return stack_; }
+
     RoutingView& routing() { return routing_; }
     DevicesView& devices() { return devices_; }
     PluginsView& plugins() { return plugins_; }
@@ -285,7 +295,6 @@ private:
     juce::TabbedComponent tabs_{juce::TabbedButtonBar::TabsAtTop};
     Page mixerPage_;
     MixerView mixer_;
-    StackView stack_;
     RoutingView routing_;
     DevicesView devices_;
     PluginsView plugins_;

@@ -91,22 +91,35 @@ void console() {
     main.mixer().recallButton().onClick();
     CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
 
-    // The stack: add a section, apply a preset, turn a knob, switch a section out.
-    model.select(voice);
+    // The strip's features: FX opens its sections in a popout (caught here, so nothing opens).
+    std::unique_ptr<Component> popout;
+    main.mixer().showPopout = [&](std::unique_ptr<Component> c, Rectangle<int>) { popout = std::move(c); };
+    CHECK(main.mixer().fxButton(voice) != nullptr && main.mixer().fxButton(voice)->getButtonText() == "FX");
+    main.mixer().fxButton(voice)->onClick();
+    auto* sections = dynamic_cast<ui::StackView*>(popout.get());
+    CHECK(sections != nullptr && model.selected() == voice);
+    if (!sections) return;
+    CHECK(sections->target() == voice);
+    model.select(speakers);  // the popout stays on its strip whatever's selected
+    CHECK(sections->target() == voice);
+
+    // Its sections: add one, apply a preset, turn a knob, switch a section out.
     model.dispatchPendingMessages();
-    main.stack().setSize(460, 700);
-    main.stack().rebuild();
-    CHECK(main.stack().addBox().getNumItems() == 16);
-    main.stack().addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
+    sections->rebuild();
+    CHECK(sections->addBox().getNumItems() == 16);
+    sections->addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
     model.dispatchPendingMessages();
     CHECK(engine.stack(graph::NodeId{voice})->size() == 1);
     CHECK(std::string(engine.stack(graph::NodeId{voice})->at(0).id()) == "dev.faider.gate");
-    main.stack().presetBox().setSelectedId(1, sendNotificationSync);  // BROADCAST
+    sections->presetBox().setSelectedId(1, sendNotificationSync);  // BROADCAST
     model.dispatchPendingMessages();
-    main.stack().rebuild();
+    sections->rebuild();
     CHECK(engine.stack(graph::NodeId{voice})->size() == 10);
-    CHECK(main.stack().slotCount() == 10);
-    auto* threshold = main.stack().paramSlider(5, 0);  // the compressor's threshold
+    CHECK(sections->slotCount() == 10);
+    model.sync();
+    model.dispatchPendingMessages();
+    CHECK(main.mixer().fxButton(voice)->getButtonText() == "FX 7/10");  // BROADCAST: drive, noise, auto-level out
+    auto* threshold = sections->paramSlider(5, 0);  // the compressor's threshold
     CHECK(threshold != nullptr);
     if (threshold) {
         threshold->setValue(-30.0, sendNotificationSync);
@@ -114,15 +127,15 @@ void console() {
         CHECK(std::fabs(engine.stack(graph::NodeId{voice})->at(5).param(0) + 30.0f) < 0.01f);
     }
     // A choice is a drop-down with the modifier's own names: noise reduction's type.
-    auto* type = main.stack().paramChoice(3, 1);
+    auto* type = sections->paramChoice(3, 1);
     CHECK(type && type->getNumItems() == 2 && type->getItemText(1) == "Spectral");
     if (type) {
         type->setSelectedItemIndex(1, sendNotificationSync);
         engine.process(256);
         CHECK(engine.stack(graph::NodeId{voice})->at(3).param(1) == 1.0f);
     }
-    CHECK(main.stack().editButton(5) == nullptr);  // (Faider's own sections have no separate editor)
-    auto* in = main.stack().bypassButton(5);
+    CHECK(sections->editButton(5) == nullptr);  // (Faider's own sections have no separate editor)
+    auto* in = sections->bypassButton(5);
     CHECK(in && in->getToggleState());
     if (in) {
         in->setToggleState(false, dontSendNotification);
@@ -134,7 +147,7 @@ void console() {
     CHECK(std::string(engine.stack(graph::NodeId{voice})->at(4).id()) == "dev.faider.compressor");
     CHECK(model.removeSection(voice, 0).empty());
     CHECK(engine.stack(graph::NodeId{voice})->size() == 9);
-    CHECK(drawn(main.stack().createComponentSnapshot(main.stack().getLocalBounds())) > 0.05f);
+    CHECK(drawn(sections->createComponentSnapshot(sections->getLocalBounds())) > 0.05f);
 
     // Pictures of the pages, for a person to look at (FAIDER_SNAPSHOTS=<folder>).
     if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
@@ -153,6 +166,7 @@ void console() {
         main.tabs().setCurrentTabIndex(1);
         main.resized();
         save(main, "routing.png");
+        save(*sections, "sections.png");
         main.tabs().setCurrentTabIndex(0);
     }
 

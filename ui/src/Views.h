@@ -1,0 +1,194 @@
+#pragma once
+
+// The console's views. Each reads the Model and changes things only through it.
+
+#include "Model.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+namespace faider::ui {
+
+namespace colours {
+inline const juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff2a2e36}, line{0xff3a3f49};
+inline const juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a}, good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};
+inline const juce::Colour source{0xff4a90d9}, channel{0xffe8b04a}, bus{0xffa274e0}, output{0xff4cc38a};
+juce::Colour forKind(const std::string& kind);
+}  // namespace colours
+
+class Look : public juce::LookAndFeel_V4 {
+public:
+    Look();
+    void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
+                          juce::Slider::SliderStyle, juce::Slider&) override;
+};
+
+// A column (or row) of round LEDs on a dB scale: green to -18, yellow to -6, red above.
+class LedMeter : public juce::Component {
+public:
+    void setLevel(float gain);
+    void paint(juce::Graphics&) override;
+    float level() const { return level_; }
+
+private:
+    float level_ = 0.0f;
+};
+
+class MixerView : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit MixerView(Model& model);
+    ~MixerView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void rebuild();
+    // For checks: the strip controls by node.
+    juce::Slider* fader(uint32_t node);
+    juce::Button* mute(uint32_t node);
+    LedMeter* meter(uint32_t node);
+
+private:
+    struct Strip;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    Model& model_;
+    std::vector<std::unique_ptr<Strip>> strips_;
+    std::string shape_;  // what the strips were built from
+};
+
+class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit StackView(Model& model);
+    ~StackView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void rebuild();
+    // For checks.
+    juce::ComboBox& addBox() { return add_; }
+    juce::ComboBox& presetBox() { return preset_; }
+    juce::Slider* paramSlider(uint32_t slot, uint32_t param);
+    juce::Button* bypassButton(uint32_t slot);
+    size_t slotCount() const { return slots_.size(); }
+
+private:
+    struct Slot;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    Model& model_;
+    juce::Label title_;
+    juce::ComboBox add_, preset_, key_;
+    juce::TextButton remove_{"Remove node"};
+    juce::Viewport viewport_;
+    juce::Component content_;
+    std::vector<std::unique_ptr<Slot>> slots_;
+    std::vector<std::string> modifierIds_, keyIds_;
+    std::string shape_;
+};
+
+class RoutingView : public juce::Component, private juce::ChangeListener {
+public:
+    explicit RoutingView(Model& model);
+    ~RoutingView() override;
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
+    // A click on a block: the first arms it, the second (another block) toggles the route between
+    // them. Clicking the armed block again disarms it. Returns the model's error, if any.
+    std::string click(uint32_t node);
+    uint32_t armed() const { return armed_; }
+    juce::Rectangle<int> blockBounds(uint32_t node) const;
+
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { repaint(); }
+    void showAddMenu(const std::string& kind);
+    void showNodeMenu(uint32_t node);
+    Model& model_;
+    uint32_t armed_ = 0;
+    juce::TextButton addSource_{"+ Source"}, addChannel_{"+ Channel"}, addBus_{"+ Bus"}, addOutput_{"+ Output"};
+};
+
+class DevicesView : public juce::Component, private juce::Timer {
+public:
+    explicit DevicesView(Model& model);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh();
+    size_t rows() const { return rows_.size(); }
+
+private:
+    struct Row;
+    void timerCallback() override { refresh(); }
+    Model& model_;
+    std::vector<std::unique_ptr<Row>> rows_;
+    std::string shape_;
+};
+
+class PluginsView : public juce::Component, private juce::Timer {
+public:
+    PluginsView(Model& model, std::string scanTool);
+    ~PluginsView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    // Scans the standard folders out of process, in the background; results arrive on the
+    // message thread.
+    void scan();
+    const std::vector<hosts::PluginInfo>& found() const { return found_; }
+
+private:
+    void timerCallback() override;
+    Model& model_;
+    std::string tool_;
+    juce::TextButton scan_{"Scan for plugins"};
+    juce::Label status_;
+    juce::ListBox list_;
+    struct Rows;
+    std::unique_ptr<Rows> rows_;
+    std::vector<hosts::PluginInfo> found_;
+    std::vector<std::string> problems_;
+    std::unique_ptr<juce::Thread> scanner_;
+    std::mutex mutex_;
+    std::vector<hosts::PluginInfo> incoming_;
+    std::vector<std::string> incomingProblems_;
+    std::atomic<bool> scanDone_{false};
+};
+
+// A plain page whose layout is a function.
+struct Page : juce::Component {
+    std::function<void()> layout;
+    void resized() override {
+        if (layout) layout();
+    }
+};
+
+class MainComponent : public juce::Component, private juce::ChangeListener {
+public:
+    MainComponent(Model& model, std::string scanTool, std::string info);
+    ~MainComponent() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    MixerView& mixer() { return mixer_; }
+    StackView& stack() { return stack_; }
+    RoutingView& routing() { return routing_; }
+    DevicesView& devices() { return devices_; }
+    PluginsView& plugins() { return plugins_; }
+    juce::TabbedComponent& tabs() { return tabs_; }
+
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    Model& model_;
+    std::string info_;
+    juce::TabbedComponent tabs_{juce::TabbedButtonBar::TabsAtTop};
+    Page mixerPage_;
+    MixerView mixer_;
+    StackView stack_;
+    RoutingView routing_;
+    DevicesView devices_;
+    PluginsView plugins_;
+    juce::Label status_;
+};
+
+}  // namespace faider::ui

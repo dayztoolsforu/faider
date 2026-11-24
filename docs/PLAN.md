@@ -116,5 +116,10 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
 6. **Plugin** build of the strip. *(done early, as test subjects for the hosts: every built-in as a
    CLAP (Faider.clap), a VST3 (Faider.vst3 bundle) and an LV2 plugin (Faider.lv2 bundle, .ttl
    generated from the modifiers' own tables))*
-7. **Console UI**.
+7. **Console UI**. *(done: ui/ — Faider Console, JUCE 8 for the window only, the engine in-process and every change
+   through the Controller: Mixer (strips with LED meters, faders, mutes; the selected node's sections
+   with every parameter, presets, keys), Routing (click a block, then another), Devices, Plugins
+   (out-of-process scan). Checked headlessly: ConsoleTest drives the views offscreen)*
+   Follow-ups: 7a. choice parameters as drop-downs (now integer sliders); 7b. plugin editor windows (4b);
+   7c. the old console's look in full (large-format strips, scenes, pads, tape, recorder)
 8. **Extension SDK** docs and examples.

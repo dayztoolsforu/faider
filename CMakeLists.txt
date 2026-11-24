@@ -68,7 +68,8 @@ add_library(faider_windows STATIC
     platform/windows/src/WasapiStream.cpp
     platform/windows/src/AppCapture.cpp
     platform/windows/src/AsioDevice.cpp
-    platform/windows/src/AudioHost.cpp)
+    platform/windows/src/AudioHost.cpp
+    platform/windows/src/Binder.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
 target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi)
 
@@ -204,6 +205,19 @@ target_include_directories(faider_control PUBLIC control/include)
 target_link_libraries(faider_control PUBLIC faider_core faider_hosts json_headers PRIVATE ws2_32)
 faider_warnings(faider_control)
 
+# ---- The console (milestone 7): JUCE 8 (AGPLv3, as Faider) for the window only ----
+FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
+FetchContent_MakeAvailable(juce)
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp)
+set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
+
+juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION 0.1.0 COMPANY_NAME "Faider")
+target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
+target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
+target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows juce::juce_gui_basics
+    juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+add_dependencies(FaiderConsole faider-scan)
+
 # The program: the engine on this machine's devices, answering the control protocol.
 add_executable(faider app/Main.cpp)
 target_link_libraries(faider PRIVATE faider_control faider_windows shell32)
@@ -245,3 +259,10 @@ target_compile_definitions(ControlTest PRIVATE
     FAIDER_STREAMDECK_PLUGIN="${CMAKE_SOURCE_DIR}/plugins/streamdeck/dev.faider.sdPlugin/bin/plugin.js")
 faider_warnings(ControlTest)
 add_test(NAME ControlTest COMMAND ControlTest)
+
+# The console, headless (offscreen components; no window is shown).
+juce_add_console_app(ConsoleTest)
+target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
+target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
+target_link_libraries(ConsoleTest PRIVATE faider_control juce::juce_gui_basics juce::juce_recommended_config_flags)
+add_test(NAME ConsoleTest COMMAND ConsoleTest)

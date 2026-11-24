@@ -14,7 +14,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/hosts/Catalog.h"
-#include "faider/windows/AppCapture.h"
+#include "faider/windows/Binder.h"
 #include "faider/windows/AudioHost.h"
 #include "faider/windows/WindowsDevices.h"
 
@@ -52,42 +52,6 @@ std::filesystem::path defaultSession() {
     return p / "session.json";
 }
 
-// Opens what each node's "device" names, once per node, and attaches it.
-class Binder {
-public:
-    explicit Binder(windows::AudioHost& host) : host_(host) {}
-
-    void sync() {
-        auto& e = host_.engine();
-        for (const auto& n : e.graph().nodes()) {
-            if (n.deviceKey.empty() || bound_.count(n.id.value) && bound_[n.id.value] == n.deviceKey) continue;
-            std::string error;
-            bool ok = false;
-            if (n.kind == graph::NodeKind::Output) {
-                auto port = n.deviceKey == "master" ? host_.masterOutput() : host_.openOutput(n.deviceKey, n.channels, error);
-                ok = port && e.attachOutput(n.id, port) == engine::EngineError::None;
-            } else if (n.kind == graph::NodeKind::Source) {
-                std::shared_ptr<engine::SourcePort> port;
-                if (n.deviceKey == "default") port = host_.openInput("", false, n.channels, error);
-                else if (n.deviceKey.rfind("loopback:", 0) == 0) port = host_.openInput(n.deviceKey.substr(9), true, n.channels, error);
-                else if (n.deviceKey.rfind("app:", 0) == 0) {
-                    const uint32_t pid = windows::findAppProcess(n.deviceKey.substr(4));
-                    if (pid) port = host_.openApp(pid, error);
-                    else error = n.deviceKey.substr(4) + " isn't running";
-                } else port = host_.openInput(n.deviceKey, false, n.channels, error);
-                ok = port && e.attachSource(n.id, port) == engine::EngineError::None;
-            }
-            bound_[n.id.value] = n.deviceKey;
-            std::printf(ok ? "%s: %s\n" : "%s: couldn't open %s (%s)\n", n.name.c_str(), n.deviceKey.c_str(), error.c_str());
-        }
-        std::erase_if(bound_, [&](const auto& b) { return !e.graph().find(graph::NodeId{b.first}); });
-    }
-
-private:
-    windows::AudioHost& host_;
-    std::map<uint32_t, std::string> bound_;
-};
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -124,7 +88,8 @@ int main(int argc, char** argv) {
     devices::DeviceControl devices(backend);
     hosts::Catalog catalog;
     control::Controller controller(host.engine(), &devices, &catalog);
-    Binder binder(host);
+    windows::Binder binder(host);
+    binder.log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
     controller.onGraphChanged = [&] { binder.sync(); };
 
     if (std::ifstream in{sessionFile}) {

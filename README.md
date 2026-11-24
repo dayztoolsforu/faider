@@ -4,8 +4,19 @@ The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing 
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of
 the devices it plays to, and integration with other software and plugin formats.
 
-Status: milestones 1 and 2 of [docs/PLAN.md](docs/PLAN.md). That covers the core library, the
-strip's sections as modifiers, and their checks. There is no app yet.
+Status: milestones 1 to 7 of [docs/PLAN.md](docs/PLAN.md).
+
+## Run it
+
+| Program | What |
+|---|---|
+| `build\FaiderConsole_artefacts\Release\Faider Console.exe` | The console: mixer, sections, routing, devices, plugins |
+| `build\Release\faider.exe` | The same engine without a window, for the protocol (`--clock` runs without a device) |
+
+Both answer the control protocol on `ws://127.0.0.1:7290` and OSC on `127.0.0.1:7291`, and keep the
+session in `%APPDATA%\Faider-next\session.json`. Faider's modifiers are also built as plugins:
+`build\Release\Faider.clap`, `build\vst3\Release\Faider.vst3`, `build\lv2\Release\Faider.lv2`. The Stream Deck
+plugin is `plugins\streamdeck\dev.faider.sdPlugin`.
 
 ## Layout
 

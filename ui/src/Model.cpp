@@ -1,0 +1,159 @@
+#include "Model.h"
+
+#include "faider/modifiers/Builtins.h"
+
+#include <algorithm>
+
+namespace faider::ui {
+
+void Model::refresh() {
+    Json g = controller_.handle(Json{{"cmd", "graph"}});
+    graph_ = g.value("ok", false) ? g : Json{{"nodes", Json::array()}, {"edges", Json::array()}};
+    if (selected_ && !node(selected_)) selected_ = 0;
+}
+
+std::vector<Json> Model::nodes(const std::string& kind) const {
+    std::vector<Json> out;
+    for (const Json& n : graph_["nodes"])
+        if (n["kind"] == kind) out.push_back(n);
+    return out;
+}
+
+std::optional<Json> Model::node(uint32_t id) const {
+    for (const Json& n : graph_["nodes"])
+        if (n["id"] == id) return n;
+    return std::nullopt;
+}
+
+bool Model::connected(uint32_t from, uint32_t to) const {
+    for (const Json& e : graph_["edges"])
+        if (e["from"] == from && e["to"] == to && !e.value("key", false)) return true;
+    return false;
+}
+
+std::optional<uint32_t> Model::keyOf(uint32_t node) const {
+    for (const Json& e : graph_["edges"])
+        if (e["to"] == node && e.value("key", false)) return e["from"].get<uint32_t>();
+    return std::nullopt;
+}
+
+uint32_t Model::nextId() const {
+    uint32_t id = 1;
+    for (const Json& n : graph_["nodes"]) id = std::max(id, n["id"].get<uint32_t>() + 1);
+    return id;
+}
+
+void Model::select(uint32_t node) {
+    if (selected_ == node) return;
+    selected_ = node;
+    sendChangeMessage();
+}
+
+Json Model::stack(uint32_t node) { return controller_.handle(Json{{"cmd", "stack"}, {"node", node}}); }
+Json Model::meters() { return controller_.handle(Json{{"cmd", "meters"}}).value("meters", Json::object()); }
+Json Model::devices() { return controller_.handle(Json{{"cmd", "devices"}}).value("devices", Json::array()); }
+Json Model::modifiers() { return controller_.handle(Json{{"cmd", "modifiers"}}).value("modifiers", Json::array()); }
+
+std::string Model::run(const Json& command) {
+    Json reply = controller_.handle(command);
+    lastError_ = reply.value("ok", false) ? std::string() : reply.value("error", std::string("refused"));
+    const std::string cmd = command.value("cmd", "");
+    if (cmd == "apply" || cmd == "setStack" || cmd == "setFader" || cmd == "setMute" || cmd == "loadSession") refresh();
+    sendChangeMessage();
+    return lastError_;
+}
+
+std::string Model::addNode(const std::string& kind, const std::string& name, uint32_t channels, const std::string& device) {
+    Json add = {{"op", "addNode"}, {"id", nextId()}, {"kind", kind}, {"name", name}, {"channels", channels}};
+    if (!device.empty()) add["device"] = device;
+    const std::string why = run(Json{{"cmd", "apply"}, {"edits", {add}}});
+    if (why.empty()) select(add["id"]);
+    return why;
+}
+
+std::string Model::removeNode(uint32_t node) { return run(Json{{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", node}}}}}); }
+
+std::string Model::toggleRoute(uint32_t from, uint32_t to) {
+    const char* op = connected(from, to) ? "disconnect" : "connect";
+    return run(Json{{"cmd", "apply"}, {"edits", {{{"op", op}, {"from", from}, {"to", to}}}}});
+}
+
+std::string Model::setKey(uint32_t from, uint32_t to) {
+    Json edits = Json::array();
+    if (auto key = keyOf(to)) edits.push_back({{"op", "disconnectKey"}, {"from", *key}, {"to", to}});
+    edits.push_back({{"op", "connectKey"}, {"from", from}, {"to", to}});
+    return run(Json{{"cmd", "apply"}, {"edits", edits}});
+}
+
+std::string Model::clearKey(uint32_t node) {
+    auto key = keyOf(node);
+    if (!key) return {};
+    return run(Json{{"cmd", "apply"}, {"edits", {{{"op", "disconnectKey"}, {"from", *key}, {"to", node}}}}});
+}
+
+std::string Model::setFader(uint32_t node, float db) { return run(Json{{"cmd", "setFader"}, {"node", node}, {"db", db}}); }
+std::string Model::setMute(uint32_t node, bool muted) { return run(Json{{"cmd", "setMute"}, {"node", node}, {"muted", muted}}); }
+std::string Model::setParam(uint32_t node, uint32_t slot, uint32_t param, float value) {
+    return run(Json{{"cmd", "setParam"}, {"node", node}, {"slot", slot}, {"param", param}, {"value", value}});
+}
+std::string Model::setBypassed(uint32_t node, uint32_t slot, bool bypassed) {
+    return run(Json{{"cmd", "setBypassed"}, {"node", node}, {"slot", slot}, {"bypassed", bypassed}});
+}
+
+Json Model::slotsOf(uint32_t node) {
+    Json slots = Json::array();
+    for (const Json& s : stack(node).value("slots", Json::array())) {
+        Json params = Json::object();
+        for (const Json& p : s["params"])
+            if (!p.value("readOnly", false)) params[std::to_string(p["id"].get<uint32_t>())] = p["value"];
+        slots.push_back({{"modifier", s["modifier"]}, {"bypassed", s["bypassed"]}, {"params", params}});
+    }
+    return slots;
+}
+
+std::string Model::addSection(uint32_t node, const std::string& modifier) {
+    Json slots = slotsOf(node);
+    slots.push_back({{"modifier", modifier}});
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+std::string Model::removeSection(uint32_t node, uint32_t slot) {
+    Json slots = slotsOf(node);
+    if (slot >= slots.size()) return lastError_ = "no such section";
+    slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(slot));
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+std::string Model::moveSection(uint32_t node, uint32_t slot, int by) {
+    Json slots = slotsOf(node);
+    const int to = static_cast<int>(slot) + by;
+    if (slot >= slots.size() || to < 0 || to >= static_cast<int>(slots.size())) return lastError_ = "can't move it there";
+    std::swap(slots[slot], slots[static_cast<size_t>(to)]);
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+std::string Model::applyPreset(uint32_t node, const std::string& preset) {
+    builtin::Preset p = preset == "CALLS" ? builtin::Preset::Calls : preset == "CLEAN" ? builtin::Preset::Clean : builtin::Preset::Broadcast;
+    Json slots = Json::array();
+    for (const auto& slot : builtin::presetStrip(p)) {
+        // Settings are by parameter name: find their ids from a throwaway instance.
+        Json params = Json::object();
+        if (auto m = modifiers::Modifier::create(slot.modifier, 48000.0, 64, 2))
+            for (const auto& s : slot.settings)
+                for (uint32_t i = 0; i < m->paramCount(); ++i) {
+                    faider_param_info info{};
+                    if (m->paramInfo(i, info) && std::string(info.name) == s.parameter) params[std::to_string(info.id)] = s.value;
+                }
+        slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}, {"params", params}});
+    }
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+std::string Model::addPlugin(const hosts::PluginInfo& info) {
+    if (!catalog_) return lastError_ = "no plugin catalog";
+    catalog_->add(info);
+    sendChangeMessage();
+    return lastError_ = {};
+}
+
+}  // namespace faider::ui

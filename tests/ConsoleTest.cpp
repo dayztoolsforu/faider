@@ -1,0 +1,168 @@
+// The console UI, headless: its components are built and driven offscreen (never shown, so no
+// window opens or takes focus), on an engine with no devices. Each view is rendered to an image to
+// check it draws.
+
+#include "Check.h"
+
+#include "../ui/src/Model.h"
+#include "../ui/src/Views.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <cmath>
+
+using namespace faider;
+using namespace juce;
+
+namespace {
+
+// How much of an image isn't the background: drawing happened.
+float drawn(const Image& image) {
+    int differing = 0, total = 0;
+    const Colour bg = ui::colours::background;
+    for (int y = 0; y < image.getHeight(); y += 4)
+        for (int x = 0; x < image.getWidth(); x += 4, ++total)
+            if (image.getPixelAt(x, y).getARGB() != bg.getARGB()) ++differing;
+    return total ? static_cast<float>(differing) / static_cast<float>(total) : 0.0f;
+}
+
+uint32_t idOf(ui::Model& m, const char* kind, size_t i = 0) { return m.nodes(kind).at(i)["id"].get<uint32_t>(); }
+
+void console() {
+    engine::Engine engine(48000.0, 256);
+    control::Controller controller(engine);
+    hosts::Catalog catalog;
+    ui::Model model(controller, &catalog);
+    ui::MainComponent main(model, "faider-scan.exe", "test");
+    main.setSize(1280, 760);
+    CHECK(!main.isOnDesktop());
+
+    // Nothing yet: each page still draws (its hint).
+    CHECK(drawn(main.routing().createComponentSnapshot(main.routing().getLocalBounds())) > 0.001f);
+
+    // Building a chain through the model, then wiring it on the Routing page by clicks.
+    CHECK(model.addNode("source", "Mic", 1, "default").empty());
+    CHECK(model.addNode("channel", "Voice", 2).empty());
+    CHECK(model.addNode("output", "Speakers", 2, "master").empty());
+    model.dispatchPendingMessages();
+    const uint32_t mic = idOf(model, "source"), voice = idOf(model, "channel"), speakers = idOf(model, "output");
+    main.routing().setSize(1000, 600);
+    CHECK(!main.routing().blockBounds(voice).isEmpty());
+    CHECK(main.routing().click(mic).empty() && main.routing().armed() == mic);
+    CHECK(main.routing().click(voice).empty());
+    CHECK(model.connected(mic, voice));
+    main.routing().click(voice);
+    main.routing().click(speakers);
+    CHECK(model.connected(voice, speakers));
+    // Not allowed: a source straight to an output. Refused, said why, nothing changed.
+    main.routing().click(mic);
+    main.routing().click(speakers);
+    CHECK(main.routing().armed() == 0);
+    const std::string refused = model.lastError();
+    std::printf("routing refusal: %s\n", refused.c_str());
+    CHECK(!refused.empty());
+    CHECK(!model.connected(mic, speakers));
+    // Clicking the same pair again disconnects.
+    main.routing().click(voice);
+    CHECK(main.routing().click(speakers).empty());
+    CHECK(!model.connected(voice, speakers));
+    main.routing().click(voice);
+    main.routing().click(speakers);
+    CHECK(drawn(main.routing().createComponentSnapshot(main.routing().getLocalBounds())) > 0.01f);
+
+    // The mixer: a strip per channel and output; the fader and mute reach the engine.
+    model.dispatchPendingMessages();
+    main.mixer().setSize(600, 500);
+    main.mixer().rebuild();
+    CHECK(main.mixer().fader(voice) && main.mixer().fader(speakers) && !main.mixer().fader(mic));
+    main.mixer().fader(voice)->setValue(-6.0, sendNotificationSync);
+    CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
+    auto* mute = main.mixer().mute(speakers);
+    mute->setToggleState(true, dontSendNotification);
+    mute->onClick();
+    CHECK(engine.muted(graph::NodeId{speakers}));
+    CHECK(drawn(main.mixer().createComponentSnapshot(main.mixer().getLocalBounds())) > 0.05f);
+
+    // The stack: add a section, apply a preset, turn a knob, switch a section out.
+    model.select(voice);
+    model.dispatchPendingMessages();
+    main.stack().setSize(460, 700);
+    main.stack().rebuild();
+    CHECK(main.stack().addBox().getNumItems() == 16);
+    main.stack().addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
+    model.dispatchPendingMessages();
+    CHECK(engine.stack(graph::NodeId{voice})->size() == 1);
+    CHECK(std::string(engine.stack(graph::NodeId{voice})->at(0).id()) == "dev.faider.gate");
+    main.stack().presetBox().setSelectedId(1, sendNotificationSync);  // BROADCAST
+    model.dispatchPendingMessages();
+    main.stack().rebuild();
+    CHECK(engine.stack(graph::NodeId{voice})->size() == 10);
+    CHECK(main.stack().slotCount() == 10);
+    auto* threshold = main.stack().paramSlider(5, 0);  // the compressor's threshold
+    CHECK(threshold != nullptr);
+    if (threshold) {
+        threshold->setValue(-30.0, sendNotificationSync);
+        engine.process(256);
+        CHECK(std::fabs(engine.stack(graph::NodeId{voice})->at(5).param(0) + 30.0f) < 0.01f);
+    }
+    auto* in = main.stack().bypassButton(5);
+    CHECK(in && in->getToggleState());
+    if (in) {
+        in->setToggleState(false, dontSendNotification);
+        in->onClick();
+        engine.process(256);
+        CHECK(engine.stack(graph::NodeId{voice})->at(5).bypassed.load());
+    }
+    CHECK(model.moveSection(voice, 5, -1).empty());
+    CHECK(std::string(engine.stack(graph::NodeId{voice})->at(4).id()) == "dev.faider.compressor");
+    CHECK(model.removeSection(voice, 0).empty());
+    CHECK(engine.stack(graph::NodeId{voice})->size() == 9);
+    CHECK(drawn(main.stack().createComponentSnapshot(main.stack().getLocalBounds())) > 0.05f);
+
+    // Pictures of the pages, for a person to look at (FAIDER_SNAPSHOTS=<folder>).
+    if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+        main.resized();
+        auto save = [&](Component& c, const char* name) {
+            PNGImageFormat png;
+            FileOutputStream out(File(folder).getChildFile(name));
+            out.setPosition(0);
+            out.truncate();
+            png.writeImageToStream(c.createComponentSnapshot(c.getLocalBounds()), out);
+        };
+        engine.process(256);
+        main.tabs().setCurrentTabIndex(0);
+        main.resized();
+        save(main, "mixer.png");
+        main.tabs().setCurrentTabIndex(1);
+        main.resized();
+        save(main, "routing.png");
+        main.tabs().setCurrentTabIndex(0);
+    }
+
+    // Keys: the voice keyed from the mic.
+    CHECK(model.setKey(mic, voice).empty() && model.keyOf(voice) == mic);
+    CHECK(model.clearKey(voice).empty() && !model.keyOf(voice));
+
+    // The whole window draws; the device page says device control isn't here.
+    main.resized();
+    CHECK(drawn(main.createComponentSnapshot(main.getLocalBounds())) > 0.05f);
+    CHECK(main.devices().rows() == 0);
+    main.devices().setSize(800, 400);
+    CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.001f);
+
+    // Removing the selected node clears the selection.
+    CHECK(model.removeNode(voice).empty());
+    CHECK(model.selected() == 0);
+    CHECK(!model.node(voice));
+}
+
+}  // namespace
+
+int main() {
+    ScopedJuceInitialiser_GUI juce;
+    ui::Look look;
+    LookAndFeel::setDefaultLookAndFeel(&look);
+    console();
+    LookAndFeel::setDefaultLookAndFeel(nullptr);
+    return finish("ConsoleTest");
+}

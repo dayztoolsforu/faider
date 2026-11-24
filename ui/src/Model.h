@@ -1,0 +1,73 @@
+#pragma once
+
+// The console's view of Faider: what the views read (graph, stacks, meters, devices, plugins) and
+// the only way they change anything (Controller commands). Message thread only.
+
+#include "faider/control/Controller.h"
+#include "faider/hosts/Catalog.h"
+
+#include <juce_events/juce_events.h>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace faider::ui {
+
+using control::Json;
+
+class Model : public juce::ChangeBroadcaster {
+public:
+    Model(control::Controller& controller, hosts::Catalog* catalog) : controller_(controller), catalog_(catalog) { refresh(); }
+
+    // ---- reading ----
+    const Json& graph() const { return graph_; }
+    std::vector<Json> nodes(const std::string& kind) const;  // "source", "channel", "bus", "output"
+    std::optional<Json> node(uint32_t id) const;
+    Json stack(uint32_t node);   // {slots:[...], input}
+    Json meters();               // {"<id>": {input, level, output, slots}}
+    Json devices();
+    Json modifiers();
+    bool connected(uint32_t from, uint32_t to) const;
+    std::optional<uint32_t> keyOf(uint32_t node) const;
+    uint32_t nextId() const;
+
+    // ---- the selection the views share ----
+    uint32_t selected() const { return selected_; }
+    void select(uint32_t node);
+
+    // ---- changing: each returns empty, or why not (also kept in lastError) ----
+    std::string run(const Json& command);
+    std::string addNode(const std::string& kind, const std::string& name, uint32_t channels, const std::string& device = {});
+    std::string removeNode(uint32_t node);
+    // Connects from -> to, or disconnects them if they are.
+    std::string toggleRoute(uint32_t from, uint32_t to);
+    std::string setKey(uint32_t from, uint32_t to);  // replaces the node's key
+    std::string clearKey(uint32_t node);
+    std::string setFader(uint32_t node, float db);
+    std::string setMute(uint32_t node, bool muted);
+    std::string setParam(uint32_t node, uint32_t slot, uint32_t param, float value);
+    std::string setBypassed(uint32_t node, uint32_t slot, bool bypassed);
+    // Stack edits: the node's current slots (with their parameter values) changed and set again.
+    std::string addSection(uint32_t node, const std::string& modifier);
+    std::string removeSection(uint32_t node, uint32_t slot);
+    std::string moveSection(uint32_t node, uint32_t slot, int by);
+    std::string applyPreset(uint32_t node, const std::string& preset);  // BROADCAST, CALLS, CLEAN
+
+    std::string addPlugin(const hosts::PluginInfo& info);  // to the catalog: then it's a section like any
+
+    const std::string& lastError() const { return lastError_; }
+
+private:
+    void refresh();
+    Json slotsOf(uint32_t node);  // the setStack form of the current stack
+
+    control::Controller& controller_;
+    hosts::Catalog* catalog_;
+    Json graph_;
+    uint32_t selected_ = 0;
+    std::string lastError_;
+};
+
+}  // namespace faider::ui

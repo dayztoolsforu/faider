@@ -1,0 +1,117 @@
+// Faider Console: the engine on this machine's devices, with the console window, and the same
+// control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
+
+#include "Model.h"
+#include "Views.h"
+
+#include "faider/control/Osc.h"
+#include "faider/control/WebSocket.h"
+#include "faider/windows/Binder.h"
+#include "faider/windows/WindowsDevices.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+using namespace faider;
+using namespace juce;
+
+File sessionFile() {
+    return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("session.json");
+}
+
+class ConsoleApp : public JUCEApplication, private Timer {
+public:
+    const String getApplicationName() override { return "Faider Console"; }
+    const String getApplicationVersion() override { return "0.1.0"; }
+    bool moreThanOneInstanceAllowed() override { return false; }
+
+    void initialise(const String&) override {
+        LookAndFeel::setDefaultLookAndFeel(&look_);
+        std::string error, info;
+        if (host_.start("", error)) {
+            info = "On the default playback device, " + std::to_string(static_cast<int>(host_.engine().sampleRate())) + " Hz";
+        } else if (host_.startBuiltIn(48000.0, 480, error)) {
+            info = "No playback device: on the built-in clock (" + error + ")";
+        } else {
+            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", "The audio couldn't start: " + String(error));
+            quit();
+            return;
+        }
+        devices_ = std::make_unique<devices::DeviceControl>(backend_);
+        controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_);
+        binder_ = std::make_unique<windows::Binder>(host_);
+        controller_->onGraphChanged = [this] { binder_->sync(); };
+
+        const File session = sessionFile();
+        if (session.existsAsFile()) {
+            auto json = control::Json::parse(session.loadFileAsString().toStdString(), nullptr, false);
+            const std::string why = json.is_discarded() ? "not JSON" : controller_->loadSession(json);
+            if (!why.empty()) info += "  |  the last session wasn't loaded: " + why;
+        }
+        if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
+        if (osc_.start(7291, error)) info += "  |  OSC 7291";
+
+        model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
+        const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
+        auto* content = new ui::MainComponent(*model_, tool.toStdString(), info);
+        window_ = std::make_unique<Window>(content);
+        startTimer(5);
+    }
+
+    void shutdown() override {
+        stopTimer();
+        if (controller_) {
+            const File session = sessionFile();
+            session.getParentDirectory().createDirectory();
+            session.replaceWithText(String(controller_->session().dump(2)));
+        }
+        window_.reset();
+        model_.reset();
+        ws_.stop();
+        osc_.stop();
+        host_.stop();
+        LookAndFeel::setDefaultLookAndFeel(nullptr);
+    }
+
+    void systemRequestedQuit() override { quit(); }
+
+private:
+    struct Window : DocumentWindow {
+        explicit Window(Component* content)
+            : DocumentWindow("Faider Console", ui::colours::background, DocumentWindow::allButtons) {
+            setUsingNativeTitleBar(true);
+            setContentOwned(content, true);
+            setResizable(true, true);
+            setResizeLimits(900, 560, 4000, 3000);
+            centreWithSize(getWidth(), getHeight());
+            setVisible(true);
+        }
+        void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
+    };
+
+    void timerCallback() override {
+        controller_->serve(&ws_, &osc_);
+        if (++ticks_ % 100 == 0 && host_.maintain()) model_->sendChangeMessage();
+    }
+
+    ui::Look look_;
+    windows::AudioHost host_;
+    windows::WindowsDevices backend_;
+    hosts::Catalog catalog_;
+    std::unique_ptr<devices::DeviceControl> devices_;
+    std::unique_ptr<control::Controller> controller_;
+    std::unique_ptr<windows::Binder> binder_;
+    control::WebSocketServer ws_;
+    control::OscServer osc_;
+    std::unique_ptr<ui::Model> model_;
+    std::unique_ptr<Window> window_;
+    uint64_t ticks_ = 0;
+};
+
+}  // namespace
+
+START_JUCE_APPLICATION(ConsoleApp)

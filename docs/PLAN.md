@@ -1,0 +1,84 @@
+# Plan
+
+Decided 2026-11-24.
+
+## Decisions
+
+| Subject | Decision |
+|---|---|
+| Repo | New repo, started from scratch. Pieces of the old Faider are copied in only after review |
+| Platform | Windows only for now. `core/` stays free of Windows and JUCE headers |
+| Stack | C++20, CMake. JUCE comes in at the engine milestone |
+| Model | Strip + modifier stack |
+| Plugin formats | VST3, then CLAP, then LV2. No VST2 (Steinberg no longer licenses its SDK) |
+| Licence | AGPLv3 for the app; MIT for `sdk/` (the modifier API) |
+| Integrations | Plugin formats, Faider as a plugin, control of other apps, third-party extensions |
+
+## Model
+
+| Concept | Meaning |
+|---|---|
+| Source | Where sound comes from: device input, captured app, loopback, pads, tape, tone |
+| Channel | One source, one modifier stack, fader, pan and routes |
+| Modifier | One processing unit behind `sdk/include/faider/modifier.h`: built-in, hosted plugin or extension |
+| Stack | Modifiers in order; each can be moved, bypassed or removed |
+| Strip template | The console strip is a default stack (filters, gate, comp, EQ, de-ess, auto-level), not hard-wired |
+| Bus | A sub-mix with its own stack; feeds buses or outputs |
+| Output | A device (or virtual endpoint) Faider plays to, with its own stack |
+
+## The routing graph
+
+The rules, enforced in `core/graph/Graph`:
+
+- Source → Channel (one source per channel). Channel → Bus | Output. Bus → Bus | Output. Output → nothing.
+- No self-loops, duplicate edges or cycles. 1–8 channels. The two ends of an edge must have the same
+  channel count, or one of them must be mono; mono is spread and multichannel is averaged.
+- Edits come in batches, and a batch applies in full or not at all. A refusal names the edit and the
+  rule it broke. A saved graph is loaded through the same rules.
+- A valid graph is compiled into a **Plan**, which holds a deterministic run order, each input's mix
+  rule, and latency compensation, so every path into a node arrives together.
+- Plans reach the audio thread through `PlanExchange`: one atomic swap with no locks. An old plan is
+  freed only after the audio thread has moved past it.
+
+## Device control
+
+Faider controls the devices it sends audio to and takes it from: volume, mute, and Windows' default
+roles (console, multimedia, communications). `core/devices/DeviceControl` handles every request in
+four steps:
+
+1. Checks the request (range, finite number, the device exists and is present).
+2. Makes the change through a backend (Windows Core Audio; a fake in tests).
+3. Reads the device back and reports `NotApplied` if it didn't take the change.
+4. Remembers devices by id, falling back to the name within the same flow. Where two devices share a
+   name it doesn't guess.
+
+Later: exclusive-mode format and sample rate, enable/disable, and per-device events in the graph.
+
+## Layers
+
+1. **sdk**: the modifier C ABI.
+2. **core**: graph, plans, device control, stacks and DSP. Also builds into the plugin.
+3. **hosts**: VST3, CLAP and LV2 adapters. Each format is wrapped as a modifier.
+4. **engine**: devices and sources, one clock, executing plans, the Windows device backend.
+5. **control**: one command/state protocol (OSC, WebSocket, MIDI) used by the UI, macros and integrations.
+6. **integrations**: OBS and Stream Deck first, then Discord, DAWs and others.
+7. **plugin**: Faider's strip as VST3/CLAP.
+8. **app**: the console UI.
+
+## Carry over from the old Faider (copy, then review)
+
+`DriftFifo`, `BuiltInClock`, `AppCapture`, `MeterProcessor` / `Metering`, `Loudness`, the DSP in
+`VoiceChain` (split into one modifier per section), `PluginScan` (out-of-process testing),
+`MixHistory`, `EndpointWatcher`, and the i18n files.
+
+## Milestones
+
+1. **Skeleton**: CMake, CI, the modifier API, graph + plans + exchange, device control, stacks and
+   checks. *(done)*
+2. **Core DSP**: port the strip sections as modifiers, one check each.
+3. **Engine**: the Windows device backend (Core Audio), sources, one clock, running plans headless.
+4. **Hosts**: VST3, then CLAP, then LV2.
+5. **Control** protocol, then the OBS and Stream Deck integrations.
+6. **Plugin** build of the strip.
+7. **Console UI**.
+8. **Extension SDK** docs and examples.

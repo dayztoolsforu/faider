@@ -1,0 +1,90 @@
+#pragma once
+
+// A channel's modifier stack: modifiers (sdk/include/faider/modifier.h) run in order, each one
+// removable, reorderable and bypassable. The console strip is just a default stack.
+//
+// A Stack is edited on the control thread while no block is running on it; the engine swaps whole
+// stacks in through the plan (PlanExchange) rather than editing one the audio thread is using.
+
+#include "faider/modifier.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace faider::modifiers {
+
+inline constexpr uint32_t kMaxChannels = 8;
+
+enum class LoadError : uint8_t {
+    None,
+    Null,
+    ApiVersion,
+    StructSize,
+    MissingFunction,
+    EmptyId,
+    BadFormat,  // channel count or block size the host can't give
+    CreateFailed,
+};
+
+const char* toString(LoadError error);
+LoadError checkDescriptor(const faider_modifier_descriptor* descriptor);
+
+class Modifier {
+public:
+    static std::unique_ptr<Modifier> create(const faider_modifier_descriptor* descriptor, double sampleRate,
+                                            uint32_t maxFrames, uint32_t channels, LoadError* error = nullptr);
+    ~Modifier();
+    Modifier(const Modifier&) = delete;
+    Modifier& operator=(const Modifier&) = delete;
+
+    const char* id() const { return descriptor_->id; }
+    const char* name() const { return descriptor_->name; }
+    uint32_t latencyFrames() const { return vtable_->latency_frames(self_); }
+    uint32_t paramCount() const { return vtable_->param_count(self_); }
+    bool paramInfo(uint32_t index, faider_param_info& out) const;
+    float param(uint32_t id) const { return vtable_->get_param(self_, id); }
+    // Clamped to the parameter's range. False for an unknown id or a value that isn't a number.
+    bool setParam(uint32_t id, float value);
+    void reset() { vtable_->reset(self_); }
+    void process(float* const* channels, uint32_t numChannels, uint32_t numFrames) {
+        vtable_->process(self_, channels, numChannels, numFrames);
+    }
+
+    bool bypassed = false;
+
+private:
+    Modifier(const faider_modifier_descriptor* d, void* self) : descriptor_(d), vtable_(d->vtable), self_(self) {}
+
+    const faider_modifier_descriptor* descriptor_;
+    const faider_modifier_vtable* vtable_;
+    void* self_;
+};
+
+class Stack {
+public:
+    Stack(double sampleRate, uint32_t maxFrames, uint32_t channels)
+        : sampleRate_(sampleRate), maxFrames_(maxFrames), channels_(channels) {}
+
+    LoadError insert(size_t position, const faider_modifier_descriptor* descriptor);
+    bool remove(size_t position);
+    bool move(size_t from, size_t to);
+    bool setBypassed(size_t position, bool bypassed);
+
+    size_t size() const { return modifiers_.size(); }
+    Modifier& at(size_t position) { return *modifiers_.at(position); }
+    const Modifier& at(size_t position) const { return *modifiers_.at(position); }
+
+    // In place, in order, skipping bypassed modifiers. A block longer than maxFrames is split.
+    void process(float* const* channels, uint32_t numFrames);
+    // What the stack adds now (bypassed modifiers add nothing). Feeds the graph's SetLatency.
+    uint32_t latencyFrames() const;
+
+private:
+    double sampleRate_;
+    uint32_t maxFrames_;
+    uint32_t channels_;
+    std::vector<std::unique_ptr<Modifier>> modifiers_;
+};
+
+}  // namespace faider::modifiers

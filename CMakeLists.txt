@@ -56,19 +56,23 @@ add_library(faider_core STATIC
     core/src/modifiers/VoiceFx.cpp
     core/src/modifiers/Denoise.cpp
     core/src/modifiers/Strip.cpp
-    core/src/engine/Engine.cpp)
+    core/src/engine/Engine.cpp
+    core/src/engine/DriftFifo.cpp)
 target_include_directories(faider_core PUBLIC core/include)
 target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)
 
 # Windows: the platform's side (device control through Core Audio). Kept out of core.
-add_library(faider_windows STATIC platform/windows/src/WindowsDevices.cpp)
+add_library(faider_windows STATIC
+    platform/windows/src/WindowsDevices.cpp
+    platform/windows/src/WasapiStream.cpp
+    platform/windows/src/AudioHost.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt)
 faider_warnings(faider_windows)
 
 enable_testing()
-foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest WindowsDevicesTest)
+foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest DriftFifoTest WindowsDevicesTest AudioHostTest)
     add_executable(${test} tests/${test}.cpp)
     target_link_libraries(${test} PRIVATE faider_core)
     faider_warnings(${test})
@@ -77,3 +81,6 @@ endforeach()
 target_sources(ModifierTest PRIVATE tests/c_modifier.c)
 # Reads this machine's devices; its only writes set a device to what it already is.
 target_link_libraries(WindowsDevicesTest PRIVATE faider_windows)
+# Plays silence on the default playback device and loops it back into a counter for 2 s; skips
+# without a device.
+target_link_libraries(AudioHostTest PRIVATE faider_windows)

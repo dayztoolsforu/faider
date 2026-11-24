@@ -88,9 +88,15 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    - 3b. The engine: runs Programs (plan + buffers + stacks + ports + delay lines) swapped in whole;
      stacks and delays carry over edits; parameters and bypass queued to the audio thread;
      refreshLatency keeps compensation in step. *(done)*
-   - 3c. Real I/O: WASAPI capture and render as Source / Output ports, one master clock, drift
-     correction (the old DriftFifo), app capture.
+   - 3c. Real I/O: WASAPI render, capture and loopback as Output / Source ports; the master
+     device's thread runs the engine; every device through a DriftFifo (ported, JUCE-free), so
+     devices on other clocks and rates stay in step. *(done)*
    - 3d. Sidechain keys in the graph (a key edge from any node to a channel's stack).
+   - 3e. More sources and clocks: per-app capture (process loopback), the built-in clock (no
+     master device), ASIO, and a direct path for the master output (it goes through a FIFO now,
+     which adds about two buffers of latency there).
+   - 3f. Device events: endpoints coming and going (IMMNotificationClient), ports reopening by
+     DeviceKey when a device returns.
 4. **Hosts**: VST3, then CLAP, then LV2.
 5. **Control** protocol, then the OBS and Stream Deck integrations.
 6. **Plugin** build of the strip.

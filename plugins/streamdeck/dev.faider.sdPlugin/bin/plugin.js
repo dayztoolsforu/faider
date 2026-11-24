@@ -102,10 +102,25 @@ function connectFaider() {
   faider = connect(faiderPort, () => {}, (text) => {
     let reply;
     try { reply = JSON.parse(text); } catch { return; }
+    if (reply.event) { followEvent(reply); return; }
     const context = pending.get(reply.id);
     pending.delete(reply.id);
     if (context) toDeck({ event: reply.ok ? 'showOk' : 'showAlert', context });
   }, () => { faider = null; setTimeout(connectFaider, 2000); });
+}
+
+// Something else changed what a key shows (the console, MIDI, another key): follow it.
+function followEvent(e) {
+  for (const [context, s] of settings) {
+    if (e.event === 'bypass' && Number(s.node) === e.node && Number(s.slot) === e.slot && bypassed.has(context)) {
+      bypassed.set(context, e.bypassed);
+      toDeck({ event: 'setState', context, payload: { state: e.bypassed ? 1 : 0 } });
+    }
+    if (e.event === 'deviceMuted' && String(s.device) === e.device && muted.has(context)) {
+      muted.set(context, e.muted);
+      toDeck({ event: 'setState', context, payload: { state: e.muted ? 1 : 0 } });
+    }
+  }
 }
 
 function keyDown(action, context) {
@@ -133,6 +148,8 @@ if (args.port) {
     let m;
     try { m = JSON.parse(text); } catch { return; }
     if (m.payload && m.payload.settings) settings.set(m.context, m.payload.settings);
+    if (m.event === 'willAppear' && m.action === 'dev.faider.bypass' && !bypassed.has(m.context)) bypassed.set(m.context, false);
+    if (m.event === 'willAppear' && m.action === 'dev.faider.mute' && !muted.has(m.context)) muted.set(m.context, false);
     if (m.event === 'keyDown') keyDown(m.action, m.context);
     if (m.event === 'willDisappear') settings.delete(m.context);
   }, () => process.exit(0));  // Stream Deck went away: so does the plugin

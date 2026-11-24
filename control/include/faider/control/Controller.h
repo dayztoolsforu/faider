@@ -21,6 +21,17 @@
 //   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
 //       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
 //       / {"cmd":"midiCancelLearn"} / {"cmd":"midiDevices"}
+//   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P} / {"cmd":"oscTargetRemove","index":I}
+//       every event, as OSC, to each target (/faider/fader i:node f:db, /faider/mute i:node T|F,
+//       /faider/param i i i f, /faider/bypass i i T|F)
+//   {"cmd":"obsConnect","host"?,"port"?,"password"?} / {"cmd":"obsStatus"} / {"cmd":"obsRules"}
+//       / {"cmd":"obsRuleAdd","from":"obs","event":E,"match":{...},"command":{...}}
+//       / {"cmd":"obsRuleAdd","from":"faider","match":{...},"request":R,"data":{...}}
+//       / {"cmd":"obsRuleRemove","from":"obs"|"faider","index":I}
+//
+// Events: after each change the controller announces it ({"event":"fader","node","db"},
+// "mute", "param", "bypass", "deviceMuted", "graph") to onEvent, WebSocket clients, OSC targets
+// and OBS rules.
 //
 // Control thread only (it calls the engine's control side).
 
@@ -33,6 +44,7 @@
 #include <nlohmann/json.hpp>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -44,11 +56,16 @@ class Extensions;
 namespace faider::control {
 
 using Json = nlohmann::json;
+class ObsClient;
+class ObsBridge;
 
 class Controller {
 public:
     explicit Controller(engine::Engine& engine, devices::DeviceControl* devices = nullptr, hosts::Catalog* catalog = nullptr,
                         hosts::Extensions* extensions = nullptr);
+    ~Controller();
+
+    std::function<void(const Json&)> onEvent;
 
     Json handle(const Json& request);
     std::string handle(const std::string& request);  // (malformed JSON gets an error reply)
@@ -89,6 +106,18 @@ private:
     std::vector<MidiMapping> midi_;
     std::optional<MidiTarget> learning_;
     std::vector<std::string> midiDevices_;
+
+    void emit(Json event);
+    std::vector<Json> pending_;  // events not yet sent to WebSocket clients and OBS
+    struct OscTarget {
+        std::string host;
+        uint16_t port;
+    };
+    std::vector<OscTarget> oscTargets_;
+    std::unique_ptr<ObsClient> obs_;
+    std::unique_ptr<ObsBridge> obsBridge_;
+    std::string obsHost_ = "127.0.0.1";
+    uint16_t obsPort_ = 4455;
 };
 
 }  // namespace faider::control

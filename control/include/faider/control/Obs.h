@@ -47,10 +47,30 @@ struct ObsRule {
     Json command;            // the Faider command to run
 };
 
+// The other way: a Faider event (Controller events: fader, mute, param, bypass, deviceMuted)
+// matching match sends OBS a request. In data, a string "$name" stands for the event's field
+// (e.g. {"inputName": "Mic/Aux", "inputMuted": "$muted"}).
+struct ObsOutRule {
+    Json match;
+    std::string request;
+    Json data;
+};
+
 class ObsBridge {
 public:
     ObsBridge(ObsClient& obs, Controller& controller) : obs_(obs), controller_(controller) {}
     void add(ObsRule rule) { rules_.push_back(std::move(rule)); }
+    void add(ObsOutRule rule) { outRules_.push_back(std::move(rule)); }
+    // Sends OBS what the rules say for one Faider event; returns how many requests it made.
+    size_t forward(const Json& event, std::string& error);
+    const std::vector<ObsRule>& rules() const { return rules_; }
+    const std::vector<ObsOutRule>& outRules() const { return outRules_; }
+    void clear() {
+        rules_.clear();
+        outRules_.clear();
+    }
+    void removeRule(size_t i) { if (i < rules_.size()) rules_.erase(rules_.begin() + static_cast<std::ptrdiff_t>(i)); }
+    void removeOutRule(size_t i) { if (i < outRules_.size()) outRules_.erase(outRules_.begin() + static_cast<std::ptrdiff_t>(i)); }
     // Runs the rules for every event received since the last call; returns how many commands ran.
     // Control thread.
     size_t pump(int waitMs = 0);
@@ -60,6 +80,7 @@ private:
     ObsClient& obs_;
     Controller& controller_;
     std::vector<ObsRule> rules_;
+    std::vector<ObsOutRule> outRules_;
     std::vector<Json> replies_;
 };
 

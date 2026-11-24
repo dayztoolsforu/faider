@@ -127,6 +127,23 @@ std::vector<Json> ObsClient::takeEvents(int waitMs) {
     return out;
 }
 
+size_t ObsBridge::forward(const Json& event, std::string& error) {
+    size_t sent = 0;
+    for (const ObsOutRule& rule : outRules_) {
+        bool matches = true;
+        for (const auto& [key, value] : rule.match.items()) matches = matches && event.contains(key) && event[key] == value;
+        if (!matches) continue;
+        Json data = rule.data;
+        for (auto& [key, value] : data.items())
+            if (value.is_string() && value.get<std::string>().rfind("$", 0) == 0) {
+                const std::string field = value.get<std::string>().substr(1);
+                if (event.contains(field)) value = event[field];
+            }
+        if (obs_.request(rule.request, data, error, 500)) ++sent;
+    }
+    return sent;
+}
+
 size_t ObsBridge::pump(int waitMs) {
     replies_.clear();
     size_t ran = 0;

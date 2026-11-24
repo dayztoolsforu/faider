@@ -1,6 +1,7 @@
 #include "faider/control/Controller.h"
 
 #include "faider/control/Crypto.h"
+#include "faider/control/Obs.h"
 
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
@@ -106,7 +107,28 @@ Json paramsOf(const modifiers::Modifier& m) {
 
 Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, hosts::Catalog* catalog,
                        hosts::Extensions* extensions)
-    : engine_(engine), devices_(devices), catalog_(catalog), extensions_(extensions) {}
+    : engine_(engine), devices_(devices), catalog_(catalog), extensions_(extensions), obs_(std::make_unique<ObsClient>()),
+      obsBridge_(std::make_unique<ObsBridge>(*obs_, *this)) {}
+
+Controller::~Controller() = default;
+
+void Controller::emit(Json event) {
+    // OSC targets at once (UDP: nothing to wait for).
+    std::optional<OscMessage> osc;
+    const std::string kind = event.value("event", "");
+    if (kind == "fader") osc = OscMessage{"/faider/fader", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["db"].get<float>()}};
+    else if (kind == "mute") osc = OscMessage{"/faider/mute", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["muted"].get<bool>()}};
+    else if (kind == "param")
+        osc = OscMessage{"/faider/param", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
+                                          static_cast<int32_t>(event["param"].get<uint32_t>()), event["value"].get<float>()}};
+    else if (kind == "bypass")
+        osc = OscMessage{"/faider/bypass", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
+                                           event["bypassed"].get<bool>()}};
+    if (osc)
+        for (const auto& t : oscTargets_) sendOsc(t.host, t.port, *osc);
+    if (onEvent) onEvent(event);
+    pending_.push_back(std::move(event));
+}
 
 const faider_modifier_descriptor* Controller::findModifier(const std::string& id) const {
     if (auto* d = builtin::find(id.c_str())) return d;
@@ -194,6 +216,7 @@ Json Controller::handle(const Json& request) {
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
             if (onGraphChanged) onGraphChanged();
+            emit({{"event", "graph"}});
         } else if (cmd == "stack") {
             const uint32_t node = nodeIdField(request, "node");
             if (!engine_.graph().find(NodeId{node})) return fail("no such node");
@@ -207,6 +230,7 @@ Json Controller::handle(const Json& request) {
             std::shared_ptr<modifiers::Stack> stack;
             if (auto why = buildStack(*n, request.at("slots"), stack); !why.empty()) return fail(why);
             if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
+            emit({{"event", "stack"}, {"node", node}});
         } else if (cmd == "setParam" || cmd == "setBypassed") {
             const uint32_t node = nodeIdField(request, "node");
             const auto slot = field<uint32_t>(request, "slot");
@@ -225,8 +249,12 @@ Json Controller::handle(const Json& request) {
                 if (info.flags & FAIDER_PARAM_OUTPUT) return fail("that parameter is read-only");
                 if (!(value == value)) return fail("not a number");
                 e = engine_.setParam(NodeId{node}, slot, param, value);
+                if (e == engine::EngineError::None)
+                    emit({{"event", "param"}, {"node", node}, {"slot", slot}, {"param", param}, {"value", value}});
             } else {
-                e = engine_.setBypassed(NodeId{node}, slot, field<bool>(request, "bypassed"));
+                const bool bypassed = field<bool>(request, "bypassed");
+                e = engine_.setBypassed(NodeId{node}, slot, bypassed);
+                if (e == engine::EngineError::None) emit({{"event", "bypass"}, {"node", node}, {"slot", slot}, {"bypassed", bypassed}});
             }
             if (e == engine::EngineError::QueueFull) return fail("busy: try again");
             if (e != engine::EngineError::None) return fail("no such slot");
@@ -236,6 +264,8 @@ Json Controller::handle(const Json& request) {
                                                           : engine_.setMuted(NodeId{node}, field<bool>(request, "muted"));
             if (e == engine::EngineError::UnknownNode) return fail("no such node");
             if (e != engine::EngineError::None) return fail("a source has no fader");
+            if (cmd == "setFader") emit({{"event", "fader"}, {"node", node}, {"db", engine_.fader(NodeId{node})}});
+            else emit({{"event", "mute"}, {"node", node}, {"muted", engine_.muted(NodeId{node})}});
         } else if (cmd == "modifiers") {
             Json list = Json::array();
             for (const auto* d : builtin::all()) list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", true}});
@@ -285,6 +315,7 @@ Json Controller::handle(const Json& request) {
                     e = devices_->setDefault(id, static_cast<devices::Role>(r));
                 }
                 if (e != devices::DeviceError::None) return fail(devices::toString(e));
+                if (cmd == "setMuted") emit({{"event", "deviceMuted"}, {"device", id}, {"muted", field<bool>(request, "muted")}});
             }
         } else if (cmd == "midiMappings") {
             Json list = Json::array();
@@ -308,6 +339,54 @@ Json Controller::handle(const Json& request) {
             learning_.reset();
         } else if (cmd == "midiDevices") {
             reply["devices"] = midiDevices_;
+        } else if (cmd == "oscTargets") {
+            Json list = Json::array();
+            for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}});
+            reply["targets"] = list;
+        } else if (cmd == "oscTargetAdd") {
+            const auto host = field<std::string>(request, "host");
+            const auto port = field<int>(request, "port");
+            if (host.empty() || port <= 0 || port > 65535) return fail("a target is a host and a port (1..65535)");
+            oscTargets_.push_back({host, static_cast<uint16_t>(port)});
+        } else if (cmd == "oscTargetRemove") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= oscTargets_.size()) return fail("no such target");
+            oscTargets_.erase(oscTargets_.begin() + static_cast<std::ptrdiff_t>(index));
+        } else if (cmd == "obsConnect") {
+            obsHost_ = request.value("host", obsHost_);
+            obsPort_ = static_cast<uint16_t>(request.value("port", static_cast<int>(obsPort_)));
+            std::string why;
+            if (!obs_->connect(obsHost_, obsPort_, request.value("password", ""), why, 2000)) return fail(why);
+        } else if (cmd == "obsStatus") {
+            reply["connected"] = obs_->connected();
+            reply["host"] = obsHost_;
+            reply["port"] = obsPort_;
+        } else if (cmd == "obsRules") {
+            Json in = Json::array(), out = Json::array();
+            for (const auto& r : obsBridge_->rules()) in.push_back({{"event", r.event}, {"match", r.match}, {"command", r.command}});
+            for (const auto& r : obsBridge_->outRules()) out.push_back({{"match", r.match}, {"request", r.request}, {"data", r.data}});
+            reply["fromObs"] = in;
+            reply["fromFaider"] = out;
+        } else if (cmd == "obsRuleAdd") {
+            const auto from = field<std::string>(request, "from");
+            if (from == "obs") {
+                const Json match = request.value("match", Json::object()), command = request.at("command");
+                if (!match.is_object() || !command.is_object()) return fail("match and command are objects");
+                obsBridge_->add(ObsRule{field<std::string>(request, "event"), match, command});
+            } else if (from == "faider") {
+                const Json match = request.value("match", Json::object()), data = request.value("data", Json::object());
+                if (!match.is_object() || !data.is_object()) return fail("match and data are objects");
+                obsBridge_->add(ObsOutRule{match, field<std::string>(request, "request"), data});
+            } else {
+                return fail("\"from\" is obs or faider");
+            }
+        } else if (cmd == "obsRuleRemove") {
+            const auto from = field<std::string>(request, "from");
+            const auto index = field<size_t>(request, "index");
+            const size_t count = from == "obs" ? obsBridge_->rules().size() : obsBridge_->outRules().size();
+            if (index >= count) return fail("no such rule");
+            if (from == "obs") obsBridge_->removeRule(index);
+            else obsBridge_->removeOutRule(index);
         } else if (cmd == "session") {
             reply["session"] = session();
         } else if (cmd == "loadSession") {
@@ -363,6 +442,14 @@ void Controller::serve(WebSocketServer* ws, OscServer* osc) {
     if (osc)
         for (const auto& m : osc->take())
             if (auto command = fromOsc(m)) handle(*command);
+    if (obs_->connected()) obsBridge_->pump(0);  // OBS events -> Faider commands (which may add events)
+    std::vector<Json> events;
+    events.swap(pending_);
+    for (const Json& e : events) {
+        if (ws) ws->broadcast(e.dump());
+        std::string why;
+        if (obs_->connected()) obsBridge_->forward(e, why);
+    }
     tick();
 }
 
@@ -444,6 +531,13 @@ Json Controller::session() const {
     Json midi = Json::array();
     for (const auto& m : midi_) midi.push_back(toJson(m));
     s["midi"] = midi;
+    Json osc = Json::array();
+    for (const auto& t : oscTargets_) osc.push_back({{"host", t.host}, {"port", t.port}});
+    s["oscTargets"] = osc;
+    Json in = Json::array(), out = Json::array();
+    for (const auto& r : obsBridge_->rules()) in.push_back({{"event", r.event}, {"match", r.match}, {"command", r.command}});
+    for (const auto& r : obsBridge_->outRules()) out.push_back({{"match", r.match}, {"request", r.request}, {"data", r.data}});
+    s["obs"] = {{"host", obsHost_}, {"port", obsPort_}, {"fromObs", in}, {"fromFaider", out}};  // (never the password)
     return s;
 }
 
@@ -484,6 +578,19 @@ std::string Controller::loadSession(const Json& s) {
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
         midi_ = std::move(midi);
         learning_.reset();
+        oscTargets_.clear();
+        if (s.contains("oscTargets"))
+            for (const Json& t : s["oscTargets"]) oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0))});
+        obsBridge_->clear();
+        if (s.contains("obs")) {
+            const Json& o = s["obs"];
+            obsHost_ = o.value("host", obsHost_);
+            obsPort_ = static_cast<uint16_t>(o.value("port", static_cast<int>(obsPort_)));
+            for (const Json& r : o.value("fromObs", Json::array()))
+                obsBridge_->add(ObsRule{r.value("event", ""), r.value("match", Json::object()), r.value("command", Json::object())});
+            for (const Json& r : o.value("fromFaider", Json::array()))
+                obsBridge_->add(ObsOutRule{r.value("match", Json::object()), r.value("request", ""), r.value("data", Json::object())});
+        }
         for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
         for (const Json& n : s.at("nodes")) {
             const NodeId id{nodeIdField(n, "id")};

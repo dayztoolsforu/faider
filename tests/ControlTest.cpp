@@ -11,6 +11,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <mutex>
+#include <optional>
 #include <cmath>
 #include <thread>
 
@@ -220,6 +222,70 @@ void midi() {
     CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 3);
 }
 
+// The next reply (not an event) from a WebSocket.
+std::optional<std::string> reply(control::WebSocketClient& client, int timeoutMs = 2000) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < until) {
+        auto text = client.receive(100);
+        if (text && !Json::parse(*text).contains("event")) return text;
+    }
+    return std::nullopt;
+}
+
+void events() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    std::vector<Json> seen;
+    c.onEvent = [&](const Json& ev) { seen.push_back(ev); };
+    ok(c, kGraph);
+    CHECK(!seen.empty() && seen.back()["event"] == "graph");
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -3.0}});
+    CHECK(seen.back() == Json({{"event", "fader"}, {"node", 10}, {"db", -3.0}}));
+    c.handle(Json{{"cmd", "setFader"}, {"node", 1}, {"db", 0.0}});  // refused: no event
+    CHECK(seen.back()["event"] == "fader" && seen.back()["node"] == 10);
+
+    // To OSC targets: a mute arrives as /faider/mute.
+    control::OscServer listener;
+    std::string error;
+    CHECK(listener.start(0, error));
+    CHECK(ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", 70000}})["ok"] == false);
+    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
+    std::vector<control::OscMessage> got;
+    for (int i = 0; i < 100 && got.empty(); ++i) {
+        got = listener.take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(got.size() == 1 && got[0].address == "/faider/mute" && std::get<int32_t>(got[0].args[0]) == 30 && std::get<bool>(got[0].args[1]));
+    CHECK(ok(c, {{"cmd", "oscTargets"}})["targets"].size() == 1);
+
+    // To WebSocket clients: one client's change, the other hears it.
+    control::WebSocketServer server;
+    CHECK(server.start(0, error));
+    control::WebSocketClient a, b;
+    CHECK(a.connect("127.0.0.1", server.port(), "/", error) && b.connect("127.0.0.1", server.port(), "/", error));
+    for (int i = 0; i < 50 && server.clients() < 2; ++i) {
+        c.serve(&server, nullptr);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    a.send(Json{{"cmd", "setFader"}, {"node", 10}, {"db", -9.0}, {"id", 1}}.dump());
+    std::optional<Json> heard;
+    for (int i = 0; i < 200 && !heard; ++i) {
+        c.serve(&server, nullptr);
+        if (auto text = b.receive(10)) {
+            Json j = Json::parse(*text);
+            if (j.value("event", "") == "fader" && j["db"] == -9.0) heard = j;  // (earlier events may come first)
+        }
+    }
+    CHECK(heard && (*heard)["event"] == "fader" && (*heard)["db"] == -9.0);
+
+    // Kept in the session.
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(c.session()).empty());
+    CHECK(ok(c2, {{"cmd", "oscTargets"}})["targets"].size() == 1);
+}
+
 void webSocket() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -237,17 +303,17 @@ void webSocket() {
     control::WebSocketClient client;
     CHECK(client.connect("127.0.0.1", server.port(), "/", error));
     CHECK(client.send(kGraph.dump()));
-    auto reply = client.receive(2000);
-    CHECK(reply && Json::parse(*reply)["ok"] == true);
+    auto answer = reply(client);
+    CHECK(answer && Json::parse(*answer)["ok"] == true);
     CHECK(client.send(R"({"cmd":"graph","id":7})"));
-    reply = client.receive(2000);
-    CHECK(reply && Json::parse(*reply)["id"] == 7 && Json::parse(*reply)["nodes"].size() == 3);
+    answer = reply(client);
+    CHECK(answer && Json::parse(*answer)["id"] == 7 && Json::parse(*answer)["nodes"].size() == 3);
 
     // A big message (the 64-bit length form) both ways.
     Json big = {{"cmd", "nope"}, {"padding", std::string(200000, 'x')}};
     CHECK(client.send(big.dump()));
-    reply = client.receive(3000);
-    CHECK(reply && Json::parse(*reply)["ok"] == false);
+    answer = reply(client, 3000);
+    CHECK(answer && Json::parse(*answer)["ok"] == false);
 
     // A page on another site is turned away; a local one is let in.
     control::WebSocketClient evil, local;
@@ -306,6 +372,8 @@ void obs() {
     std::string error;
     CHECK(fake.start(0, error));
     std::atomic<bool> stop{false};
+    std::mutex lastMuteLock;
+    Json lastMute;
     std::thread obsThread([&] {
         const std::string salt = "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", challenge = "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=";
         while (!stop) {
@@ -329,6 +397,8 @@ void obs() {
                         response["responseData"] = {{"currentProgramSceneName", "Gaming"}};
                     } else if (type == "SetInputMute" && m["d"]["requestData"]["inputName"] == "Mic/Aux") {
                         response["requestStatus"] = {{"result", true}, {"code", 100}};
+                        std::lock_guard<std::mutex> lock(lastMuteLock);
+                        lastMute = m["d"]["requestData"];
                     } else {
                         response["requestStatus"] = {{"result", false}, {"code", 600}, {"comment", "No source was found"}};
                     }
@@ -363,6 +433,25 @@ void obs() {
     CHECK(bridge.replies().size() == 1 && bridge.replies()[0]["ok"] == true);
     e.process(256);
     CHECK(e.stack(graph::NodeId{10})->at(0).bypassed.load());
+
+    // Through the controller's commands: connect, and a rule from Faider to OBS.
+    CHECK(c.handle(Json{{"cmd", "obsConnect"}, {"port", fake.port()}, {"password", "guess"}})["ok"] == false);
+    CHECK(ok(c, {{"cmd", "obsConnect"}, {"port", fake.port()}, {"password", "secret"}})["ok"] == true);
+    CHECK(ok(c, {{"cmd", "obsStatus"}})["connected"] == true);
+    CHECK(ok(c, {{"cmd", "obsRuleAdd"}, {"from", "faider"}, {"match", {{"event", "mute"}, {"node", 30}}}, {"request", "SetInputMute"},
+                 {"data", {{"inputName", "Mic/Aux"}, {"inputMuted", "$muted"}}}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "obsRuleAdd"}, {"from", "elsewhere"}})["ok"] == false);
+    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
+    c.serve(nullptr, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(lastMuteLock);
+        CHECK(lastMute == Json({{"inputName", "Mic/Aux"}, {"inputMuted", true}}));
+    }
+    CHECK(ok(c, {{"cmd", "obsRules"}})["fromFaider"].size() == 1);
+    const std::string session = c.session().dump();
+    CHECK(session.find("SetInputMute") != std::string::npos);
+    CHECK(session.find("secret") == std::string::npos);  // the password is never kept
+    CHECK(ok(c, {{"cmd", "obsRuleRemove"}, {"from", "faider"}, {"index", 0}})["ok"] == true);
     stop = true;
     obsThread.join();
 }
@@ -423,6 +512,7 @@ int main() {
     crypto();
     commands();
     midi();
+    events();
     webSocket();
     osc();
     obs();

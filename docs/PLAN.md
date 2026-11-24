@@ -116,7 +116,10 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    the devices)*
    Follow-ups: 5a. MIDI mapping: CC/note -> fader, parameter, mute, section; learn; in sessions; the
    console's MIDI page *(done; this machine has no MIDI input, so winmm input is checked only to open
-   and close)*; 5b. more integrations (Discord, DAWs)
+   and close)*; 5b. events out: every change announced to WebSocket clients (the Stream Deck
+   keys follow them), to OSC targets (TouchOSC, a DAW's OSC) and to OBS rules (Faider -> OBS), OBS
+   connected and ruled through commands, kept in sessions without the password *(done)*. Discord
+   isn't possible: its voice-settings scope (rpc.voice.write) is granted only to apps Discord approves.
 6. **Plugin** build of the strip. *(done early, as test subjects for the hosts: every built-in as a
    CLAP (Faider.clap), a VST3 (Faider.vst3 bundle) and an LV2 plugin (Faider.lv2 bundle, .ttl
    generated from the modifiers' own tables))*

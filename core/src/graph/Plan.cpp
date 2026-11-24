@@ -22,11 +22,13 @@ Plan compile(const Graph& graph) {
     std::vector<std::vector<size_t>> outgoing(nodes.size());
     std::vector<std::vector<size_t>> incoming(nodes.size());
     std::vector<size_t> pending(nodes.size(), 0);
+    std::vector<int64_t> keyFrom(nodes.size(), -1);
     for (const Edge& e : edges) {
         size_t from = nodeIndex.at(e.from.value);
         size_t to = nodeIndex.at(e.to.value);
-        outgoing[from].push_back(to);
-        incoming[to].push_back(from);
+        outgoing[from].push_back(to);  // keys order the run too
+        if (e.key) keyFrom[to] = static_cast<int64_t>(from);
+        else incoming[to].push_back(from);
         ++pending[to];
     }
 
@@ -58,6 +60,7 @@ Plan compile(const Graph& graph) {
         step.kind = node.kind;
         step.channels = node.channels;
         step.latencyFrames = node.latencyFrames;
+        if (keyFrom[nodeAt] >= 0) step.keyStep = static_cast<int32_t>(stepOf[static_cast<size_t>(keyFrom[nodeAt])]);
 
         std::vector<size_t> inputs = incoming[nodeAt];
         std::sort(inputs.begin(), inputs.end(), [&](size_t a, size_t b) { return stepOf[a] < stepOf[b]; });

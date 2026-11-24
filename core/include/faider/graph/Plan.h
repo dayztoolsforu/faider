@@ -30,6 +30,7 @@ struct PlanStep {
     uint32_t latencyFrames = 0;
     uint32_t arrivalFrames = 0;  // latency from the sources to this node's input
     std::vector<PlanInput> inputs;
+    int32_t keyStep = -1;  // the step whose sound keys this node's stack (always earlier), or -1
 };
 
 struct Plan {

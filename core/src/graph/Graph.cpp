@@ -29,6 +29,7 @@ const char* toString(Error error) {
         case Error::ChannelHasSource: return "the channel already has a source";
         case Error::ChannelMismatch: return "channel counts differ and neither is mono";
         case Error::Cycle: return "the connection would make a loop";
+        case Error::KeyInUse: return "the node already has a key";
     }
     return "?";
 }
@@ -42,6 +43,8 @@ bool canConnect(NodeKind from, NodeKind to) {
     }
     return false;
 }
+
+bool canKey(NodeKind from, NodeKind to) { return from != NodeKind::Output && to != NodeKind::Source; }
 
 bool channelsCompatible(uint32_t from, uint32_t to) {
     return from == to || from == 1 || to == 1;
@@ -57,7 +60,13 @@ Node* Graph::findMutable(NodeId id) {
 }
 
 bool Graph::hasEdge(NodeId from, NodeId to) const {
-    return std::find(edges_.begin(), edges_.end(), Edge{from, to}) != edges_.end();
+    return std::find(edges_.begin(), edges_.end(), Edge{from, to, false}) != edges_.end();
+}
+
+std::optional<NodeId> Graph::keyOf(NodeId to) const {
+    for (const Edge& e : edges_)
+        if (e.key && e.to == to) return e.from;
+    return std::nullopt;
 }
 
 bool Graph::reaches(NodeId from, NodeId target) const {
@@ -100,7 +109,7 @@ std::optional<Error> Graph::applyOne(const Edit& edit) {
         if (!canConnect(from->kind, to->kind)) return Error::NotAllowed;
         if (hasEdge(from->id, to->id)) return Error::DuplicateEdge;
         if (to->kind == NodeKind::Channel &&
-            std::any_of(edges_.begin(), edges_.end(), [&](const Edge& e) { return e.to == to->id; }))
+            std::any_of(edges_.begin(), edges_.end(), [&](const Edge& e) { return e.to == to->id && !e.key; }))
             return Error::ChannelHasSource;
         if (!channelsCompatible(from->channels, to->channels)) return Error::ChannelMismatch;
         if (reaches(to->id, from->id)) return Error::Cycle;
@@ -108,7 +117,24 @@ std::optional<Error> Graph::applyOne(const Edit& edit) {
         return std::nullopt;
     }
     if (auto* disconnect = std::get_if<Disconnect>(&edit)) {
-        auto it = std::find(edges_.begin(), edges_.end(), Edge{disconnect->from, disconnect->to});
+        auto it = std::find(edges_.begin(), edges_.end(), Edge{disconnect->from, disconnect->to, false});
+        if (it == edges_.end()) return Error::UnknownEdge;
+        edges_.erase(it);
+        return std::nullopt;
+    }
+    if (auto* key = std::get_if<ConnectKey>(&edit)) {
+        const Node* from = find(key->from);
+        const Node* to = find(key->to);
+        if (!from || !to) return Error::UnknownNode;
+        if (from->id == to->id) return Error::SelfLoop;
+        if (!canKey(from->kind, to->kind)) return Error::NotAllowed;
+        if (keyOf(to->id)) return Error::KeyInUse;
+        if (reaches(to->id, from->id)) return Error::Cycle;
+        edges_.push_back({from->id, to->id, true});
+        return std::nullopt;
+    }
+    if (auto* unkey = std::get_if<DisconnectKey>(&edit)) {
+        auto it = std::find(edges_.begin(), edges_.end(), Edge{unkey->from, unkey->to, true});
         if (it == edges_.end()) return Error::UnknownEdge;
         edges_.erase(it);
         return std::nullopt;
@@ -134,7 +160,10 @@ Result<Graph> Graph::build(const std::vector<Node>& nodes, const std::vector<Edg
     std::vector<Edit> edits;
     edits.reserve(nodes.size() + edges.size());
     for (const Node& n : nodes) edits.push_back(AddNode{n});
-    for (const Edge& e : edges) edits.push_back(Connect{e.from, e.to});
+    for (const Edge& e : edges) {
+        if (e.key) edits.push_back(ConnectKey{e.from, e.to});
+        else edits.push_back(Connect{e.from, e.to});
+    }
     return Graph{}.apply(edits);
 }
 

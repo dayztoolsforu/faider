@@ -237,6 +237,33 @@ void editsKeepState() {
     CHECK(e.collect() > 0);
 }
 
+void keyedGate() {
+    // Channel 11 (a quiet source, -60 dB) has a gate keyed from channel 10 (a loud one): open while
+    // the key is there, shut when it's taken away.
+    Engine e(kRate, kBlock);
+    CHECK(!e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(2, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)},
+                    AddNode{node(11, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)}, Connect{NodeId{1}, NodeId{10}},
+                    Connect{NodeId{2}, NodeId{11}}, Connect{NodeId{11}, NodeId{30}}, graph::ConnectKey{NodeId{10}, NodeId{11}}}));
+    auto loud = std::make_shared<ScriptSource>();
+    loud->constant = 0.5f;
+    auto quiet = std::make_shared<ScriptSource>();
+    quiet->constant = 0.001f;
+    auto out = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, loud);
+    e.attachSource(NodeId{2}, quiet);
+    e.attachOutput(NodeId{30}, out);
+    auto gate = stackOf({builtin::gate()});
+    gate->at(0).setParam(7, 1.0f);  // Key from another channel
+    CHECK(e.setStack(NodeId{11}, gate) == EngineError::None);
+    for (int i = 0; i < 200; ++i) e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.001f));
+
+    CHECK(!e.apply({graph::DisconnectKey{NodeId{10}, NodeId{11}}}));
+    out->channels.clear();
+    for (int i = 0; i < 400; ++i) e.process(kBlock);  // the gate's own sound (-60 dB) is under its threshold
+    CHECK(out->channels[0].back() == 0.0f);
+}
+
 void liveEditsUnderLoad() {
     // An audio thread runs blocks flat out while the control thread rewires, swaps stacks and
     // queues parameters. Nothing may crash, every sample must be finite, and once things settle
@@ -298,6 +325,7 @@ int main() {
     latencyCompensation();
     queuedParams();
     editsKeepState();
+    keyedGate();
     liveEditsUnderLoad();
     return finish("EngineTest");
 }

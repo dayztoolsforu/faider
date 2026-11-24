@@ -9,6 +9,8 @@
 //   Channel -> Bus | Output
 //   Bus     -> Bus | Output       (no cycles)
 //   Output  -> nothing
+//   Keys (sidechains): any node but an Output -> any node but a Source, one per node; they count
+//   for the run order and for cycles.
 //   No self-loops, no duplicate edges, 1..kMaxChannels channels, and the two ends of an edge have
 //   the same channel count or one of them is mono.
 
@@ -43,6 +45,7 @@ struct Node {
 struct Edge {
     NodeId from;
     NodeId to;
+    bool key = false;  // a sidechain key: orders the run and feeds to's detectors; not mixed in
     bool operator==(const Edge&) const = default;
 };
 
@@ -51,7 +54,10 @@ struct RemoveNode { NodeId id; };  // also removes the node's edges
 struct Connect { NodeId from; NodeId to; };
 struct Disconnect { NodeId from; NodeId to; };
 struct SetLatency { NodeId id; uint32_t frames = 0; };
-using Edit = std::variant<AddNode, RemoveNode, Connect, Disconnect, SetLatency>;
+// A sidechain key: from's sound (after its stack) to to's stack's detectors. One key per node.
+struct ConnectKey { NodeId from; NodeId to; };
+struct DisconnectKey { NodeId from; NodeId to; };
+using Edit = std::variant<AddNode, RemoveNode, Connect, Disconnect, SetLatency, ConnectKey, DisconnectKey>;
 
 enum class Error : uint8_t {
     BadId,
@@ -67,6 +73,7 @@ enum class Error : uint8_t {
     ChannelHasSource,
     ChannelMismatch,
     Cycle,
+    KeyInUse,
 };
 
 struct Rejection {
@@ -77,6 +84,8 @@ struct Rejection {
 const char* toString(NodeKind kind);
 const char* toString(Error error);
 bool canConnect(NodeKind from, NodeKind to);
+// Keys: from anything but an Output, to anything with a stack (not a Source).
+bool canKey(NodeKind from, NodeKind to);
 bool channelsCompatible(uint32_t from, uint32_t to);
 
 template <class T>
@@ -106,7 +115,8 @@ public:
     const std::vector<Node>& nodes() const { return nodes_; }
     const std::vector<Edge>& edges() const { return edges_; }
     const Node* find(NodeId id) const;
-    bool hasEdge(NodeId from, NodeId to) const;
+    bool hasEdge(NodeId from, NodeId to) const;  // an audio edge
+    std::optional<NodeId> keyOf(NodeId to) const;
 
 private:
     std::optional<Error> applyOne(const Edit& edit);

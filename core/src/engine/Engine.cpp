@@ -229,7 +229,14 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
                 }
             }
         }
-        if (step.stack) step.stack->process(step.channels.data(), frames);
+        if (step.stack) {
+            if (ps.keyStep >= 0) {
+                const auto k = static_cast<size_t>(ps.keyStep);
+                step.stack->process(step.channels.data(), frames, program.steps[k].channels.data(), program.plan.steps[k].channels);
+            } else {
+                step.stack->process(step.channels.data(), frames);
+            }
+        }
         if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);
     }
 }

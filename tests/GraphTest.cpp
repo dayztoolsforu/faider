@@ -186,6 +186,45 @@ void deterministic() {
                        Error::NotAllowed, 2));
 }
 
+void keys() {
+    constexpr NodeId kOther{11}, kOtherSource{2};
+    auto r = basic().apply({AddNode{node(2, NodeKind::Source)}, AddNode{node(11, NodeKind::Channel)}, Connect{kOtherSource, kOther},
+                            ConnectKey{kVoice, kOther}});
+    CHECK(r.succeeded());
+    Graph g = r.value();
+    CHECK(g.keyOf(kOther) == kVoice);
+    CHECK(!g.keyOf(kVoice));
+    CHECK(rejectedWith(g.apply({ConnectKey{kStream, kOther}}), Error::KeyInUse));
+    CHECK(rejectedWith(g.apply({ConnectKey{kHeadphones, kVoice}}), Error::NotAllowed));  // from an Output
+    CHECK(rejectedWith(g.apply({ConnectKey{kVoice, kMic}}), Error::NotAllowed));         // to a Source
+    CHECK(rejectedWith(g.apply({ConnectKey{kVoice, kVoice}}), Error::SelfLoop));
+    CHECK(rejectedWith(g.apply({ConnectKey{kOther, kVoice}}), Error::Cycle));            // keys count for loops
+    CHECK(rejectedWith(g.apply({DisconnectKey{kStream, kOther}}), Error::UnknownEdge));
+    CHECK(!g.hasEdge(kVoice, kOther));  // a key isn't an audio edge
+
+    // A key into a channel doesn't count as its source.
+    auto unsourced = basic().apply({AddNode{node(12, NodeKind::Channel)}, ConnectKey{kVoice, NodeId{12}}, Connect{kMic, NodeId{12}}});
+    CHECK(unsourced.succeeded());
+
+    // The plan runs the key's node first and doesn't mix it in or count it for latency.
+    auto slow = g.apply({SetLatency{kVoice, 500}});
+    Plan p = compile(slow.value());
+    const PlanStep* other = p.find(kOther);
+    CHECK(other->keyStep >= 0 && p.steps[static_cast<size_t>(other->keyStep)].id == kVoice);
+    CHECK(static_cast<size_t>(other->keyStep) < static_cast<size_t>(other - p.steps.data()));
+    CHECK(other->inputs.size() == 1 && other->arrivalFrames == 0);
+    CHECK(p.find(kVoice)->keyStep == -1);
+
+    auto unkeyed = g.apply({DisconnectKey{kVoice, kOther}});
+    CHECK(unkeyed.succeeded() && !unkeyed.value().keyOf(kOther));
+    auto removed = g.apply({RemoveNode{kVoice}});
+    CHECK(removed.succeeded() && !removed.value().keyOf(kOther));
+
+    // Saved and loaded: the key survives.
+    auto loaded = Graph::build(g.nodes(), g.edges());
+    CHECK(loaded.succeeded() && loaded.value().keyOf(kOther) == kVoice);
+}
+
 void exchangeFreesOnlyFinishedPlans() {
     PlanExchange ex;
     CHECK(ex.acquire() == nullptr);
@@ -243,6 +282,7 @@ int main() {
     removingNodeRemovesEdges();
     latencyCompensation();
     deterministic();
+    keys();
     exchangeFreesOnlyFinishedPlans();
     exchangeUnderLoad();
     return finish("GraphTest");

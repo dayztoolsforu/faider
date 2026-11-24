@@ -1,57 +1,117 @@
 #pragma once
 
-// Runs the engine on real devices. One device is the master clock: its render thread runs the
-// engine a block at a time. Every device, the master too, is reached through a DriftFifo, so any
-// number of devices on their own clocks (and rates) stay in step with the engine.
+// Runs the engine on real devices. What drives it (its clock) is one of:
+//   - a WASAPI playback device (the master): its render thread runs the engine a block at a time,
+//     and the master output writes straight into that device's buffer;
+//   - the built-in clock (no device): a high-resolution timer;
+//   - an ASIO driver: its buffer switch runs the engine, its channels are direct ports.
+// Every other device is reached through a DriftFifo, so devices on their own clocks and rates stay
+// in step.
 //
-// Control thread: start / stop / openInput / openOutput. The ports go to the engine
-// (attachSource / attachOutput); a port closes its device when the last reference to it goes.
+// Control thread: everything here. Ports go to the engine (attachSource / attachOutput); a port
+// closes its device when the last reference to it goes. Call maintain() regularly: it reopens
+// devices that went away and came back, and if the master device goes, the built-in clock takes
+// over (same engine, same rate) until it's back.
 
+#include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
+#include "faider/windows/AsioDevice.h"
 #include "faider/windows/WasapiStream.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace faider::windows {
 
 class AudioHost {
 public:
+    enum class Clock { None, Device, BuiltIn, Asio };
+
     ~AudioHost() { stop(); }
 
     // masterId empty: Windows' default playback device. The engine runs at its rate.
     bool start(const std::string& masterId, std::string& error);
+    // No device: the built-in clock at this rate and block size.
+    bool startBuiltIn(double rate, uint32_t block, std::string& error);
+    // An ASIO driver (asioDrivers() lists them).
+    bool startAsio(const std::string& driverName, std::string& error);
     void stop();
-    bool running() const { return engine_ != nullptr; }
 
+    bool running() const { return engine_ != nullptr; }
+    Clock clock() const { return clock_; }
     engine::Engine& engine() { return *engine_; }
-    // The master device as an output (its channels).
+    uint64_t blocks() const { return blocks_.load(); }
+
+    // The master device as an output (direct into its buffer). Null for the built-in clock.
     std::shared_ptr<engine::OutputPort> masterOutput() const;
-    const WasapiStream::Format& masterFormat() const { return masterStream_.format(); }
-    uint64_t blocks() const { return masterStream_.callbacks(); }
+    uint32_t masterChannels() const { return masterChannels_; }
 
     // A device's input (loopback: what a playback device is playing) as a source of `channels`.
     std::shared_ptr<engine::SourcePort> openInput(const std::string& deviceId, bool loopback, uint32_t channels,
                                                   std::string& error);
     // Another playback device as an output of `channels`.
     std::shared_ptr<engine::OutputPort> openOutput(const std::string& deviceId, uint32_t channels, std::string& error);
+    // One app's sound (and its children's), stereo.
+    std::shared_ptr<engine::SourcePort> openApp(uint32_t processId, std::string& error);
+    // ASIO channels [first, first + channels) as a source / an output (the ASIO clock only).
+    std::shared_ptr<engine::SourcePort> asioInput(uint32_t first, uint32_t channels, std::string& error);
+    std::shared_ptr<engine::OutputPort> asioOutput(uint32_t first, uint32_t channels, std::string& error);
 
-    // Port diagnostics.
+    // Reopens what went away and came back (devices by id, or by name if the id changed); moves the
+    // engine to the built-in clock while the master device is gone and back when it returns.
+    // Returns how many things it reopened or switched.
+    size_t maintain();
+    // As if the master device went away: the built-in clock takes over. (maintain() does this
+    // itself; it's public so the hand-over can be checked.)
+    void fallBackToBuiltIn();
+
     struct Health {
         uint32_t underruns = 0, overruns = 0, resyncs = 0;
         double correctionPpm = 0.0;
         uint64_t deviceFrames = 0;
+        bool lost = false;
     };
     static Health health(const engine::SourcePort& port);
     static Health health(const engine::OutputPort& port);
 
 private:
+    class MasterOutput;
     class DeviceOutput;
     class DeviceInput;
+    class AsioPorts;
+    struct AsioFrame;
 
+    void runEngine(uint32_t frames) noexcept;
+    bool openMaster(std::string& error);
+    void startClockThread();
+    void stopClockThread();
+
+    Clock clock_ = Clock::None;
     std::unique_ptr<engine::Engine> engine_;
+    std::atomic<uint64_t> blocks_{0};
+
+    // Device clock
+    std::string masterId_;
+    devices::DeviceKey masterKey_;
     WasapiStream masterStream_;
-    std::shared_ptr<DeviceOutput> master_;
+    std::shared_ptr<MasterOutput> master_;
+    uint32_t masterChannels_ = 0;
+
+    // Built-in clock
+    double clockRate_ = 0.0;
+    uint32_t clockBlock_ = 0;
+    std::thread clockThread_;
+    std::atomic<bool> clockStop_{false};
+
+    // ASIO
+    AsioDevice asio_;
+    std::shared_ptr<AsioFrame> asioFrame_;
+
+    std::vector<std::weak_ptr<DeviceInput>> inputs_;
+    std::vector<std::weak_ptr<DeviceOutput>> outputs_;
 };
 
 }  // namespace faider::windows

@@ -91,12 +91,13 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    - 3c. Real I/O: WASAPI render, capture and loopback as Output / Source ports; the master
      device's thread runs the engine; every device through a DriftFifo (ported, JUCE-free), so
      devices on other clocks and rates stay in step. *(done)*
-   - 3d. Sidechain keys in the graph (a key edge from any node to a channel's stack).
-   - 3e. More sources and clocks: per-app capture (process loopback), the built-in clock (no
-     master device), ASIO, and a direct path for the master output (it goes through a FIFO now,
-     which adds about two buffers of latency there).
-   - 3f. Device events: endpoints coming and going (IMMNotificationClient), ports reopening by
-     DeviceKey when a device returns.
+   - 3d. Sidechain keys in the graph (a key edge from any node to a channel's stack). *(done)*
+   - 3e. Per-app capture (process loopback), the built-in clock, ASIO (when the SDK is present
+     locally; it isn't redistributed), and the master output written straight into the device's
+     buffer. *(done; ASIO's hardware run is opt-in: FAIDER_TEST_ASIO=1)*
+   - 3f. Devices going and coming back: AudioHost::maintain() reopens ports by DeviceKey (id, else
+     name) and moves the engine to the built-in clock while the master is gone. *(done; it checks
+     when called rather than on Windows' notifications)*
 4. **Hosts**: VST3, then CLAP, then LV2.
 5. **Control** protocol, then the OBS and Stream Deck integrations.
 6. **Plugin** build of the strip.

@@ -1,15 +1,24 @@
-// The engine on this machine's real default playback device, for 2 seconds. Nothing audible
-// changes: the engine plays silence (Windows mixes it with whatever else is playing), and the
-// loopback input (what that device is playing) only goes to a counter here, never back out. No
-// microphone is opened. A machine without a playback device skips.
+// The engine on this machine's real devices. Nothing audible changes and no microphone opens:
+//   - the default playback device plays silence (Windows mixes it with whatever else is playing);
+//   - its loopback (what it's playing) and an app capture of this test's own (silent) process only
+//     go to counters here, never back out;
+//   - ASIO drivers are only listed, unless FAIDER_TEST_ASIO=1 (opening one can change the
+//     interface's rate or buffer under whatever else is using it).
+// A machine without a playback device skips the device parts.
 
 #include "Check.h"
+#include "faider/windows/AppCapture.h"
+#include "faider/windows/AsioDevice.h"
 #include "faider/windows/AudioHost.h"
 
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <thread>
+
+#define NOMINMAX
+#include <windows.h>
 
 using namespace faider;
 using graph::AddNode;
@@ -33,21 +42,55 @@ struct Counter : engine::OutputPort {
 
 Node node(uint32_t id, NodeKind kind, uint32_t channels = 2) { return Node{NodeId{id}, kind, "n" + std::to_string(id), channels, 0, {}}; }
 
-}  // namespace
+void wait(windows::AudioHost& host, int ms) {
+    for (int i = 0; i < ms / 50; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        host.engine().collect();
+    }
+}
 
-int main() {
+// Source (silence) -> channel -> counter, so the engine's pace can be measured.
+std::shared_ptr<Counter> countFrames(windows::AudioHost& host) {
+    auto& e = host.engine();
+    e.apply({AddNode{node(90, NodeKind::Source)}, AddNode{node(91, NodeKind::Channel)}, AddNode{node(92, NodeKind::Output)},
+             Connect{NodeId{90}, NodeId{91}}, Connect{NodeId{91}, NodeId{92}}});
+    auto counter = std::make_shared<Counter>();
+    e.attachOutput(NodeId{92}, counter);
+    return counter;
+}
+
+double pace(windows::AudioHost& host, Counter& counter, int ms) {
+    const uint64_t before = counter.frames.load();
+    const auto start = std::chrono::steady_clock::now();
+    wait(host, ms);
+    return (counter.frames.load() - before) / std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+void builtInClock() {
+    windows::AudioHost host;
+    std::string error;
+    CHECK(host.startBuiltIn(48000.0, 480, error));
+    CHECK(host.clock() == windows::AudioHost::Clock::BuiltIn);
+    CHECK(host.masterOutput() == nullptr);
+    auto counter = countFrames(host);
+    const double rate = pace(host, *counter, 1000);
+    std::printf("built-in clock: %.0f frames/s\n", rate);
+    CHECK(std::fabs(rate - 48000.0) < 48000.0 * 0.03);
+    CHECK(!host.startBuiltIn(1.0, 480, error));
+}
+
+void deviceClock() {
     windows::AudioHost host;
     std::string error;
     if (!host.start("", error)) {
         std::printf("no default playback device (%s): skipped\n", error.c_str());
-        return finish("AudioHostTest");
+        return;
     }
-    const auto& f = host.masterFormat();
-    std::printf("master: %.0f Hz, %u channels, buffer %u frames\n", f.rate, f.channels, f.bufferFrames);
-    CHECK(f.rate >= 8000.0 && f.channels >= 1 && f.bufferFrames > 0);
-
+    CHECK(host.clock() == windows::AudioHost::Clock::Device);
     auto& e = host.engine();
-    // Silence -> channel -> the master. Loopback of the master -> channel -> a counter.
+    std::printf("master: %.0f Hz, %u channels, buffer %u frames\n", e.sampleRate(), host.masterChannels(), e.maxFrames());
+
+    // Silence -> the master (direct). Loopback of the master -> a counter.
     CHECK(!e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
                     Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}, AddNode{node(2, NodeKind::Source)},
                     AddNode{node(11, NodeKind::Channel)}, AddNode{node(31, NodeKind::Output)}, Connect{NodeId{2}, NodeId{11}},
@@ -55,37 +98,78 @@ int main() {
     CHECK(e.attachOutput(NodeId{30}, host.masterOutput()) == engine::EngineError::None);
     auto loop = host.openInput("", true, 2, error);
     CHECK(loop != nullptr);
-    if (!loop) std::printf("loopback: %s\n", error.c_str());
     if (loop) CHECK(e.attachSource(NodeId{2}, loop) == engine::EngineError::None);
     auto counter = std::make_shared<Counter>();
     CHECK(e.attachOutput(NodeId{31}, counter) == engine::EngineError::None);
 
-    const auto started = std::chrono::steady_clock::now();
-    const uint64_t blocksBefore = host.blocks();
-    for (int i = 0; i < 20; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        e.collect();
-    }
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    const double rate = counter->frames.load() / seconds;
-    std::printf("engine ran %llu blocks, %.0f frames/s (device rate %.0f)\n",
-                static_cast<unsigned long long>(host.blocks() - blocksBefore), rate, f.rate);
-    CHECK(host.blocks() > blocksBefore);
-    CHECK(std::fabs(rate - f.rate) < f.rate * 0.05);  // the engine keeps the master's time
+    const double rate = pace(host, *counter, 2000);
+    std::printf("on the device: %.0f frames/s\n", rate);
+    CHECK(std::fabs(rate - e.sampleRate()) < e.sampleRate() * 0.05);
     CHECK(counter->finite.load());
-
     if (loop) {
         const auto h = windows::AudioHost::health(*loop);
-        std::printf("loopback: %llu device frames, %u underruns, %u overruns, %.1f ppm\n",
-                    static_cast<unsigned long long>(h.deviceFrames), h.underruns, h.overruns, h.correctionPpm);
-        CHECK(h.deviceFrames > 0);
-        CHECK(h.overruns == 0);
+        std::printf("loopback: %llu device frames, %u underruns, %u overruns\n", static_cast<unsigned long long>(h.deviceFrames),
+                    h.underruns, h.overruns);
+        CHECK(h.deviceFrames > 0 && h.overruns == 0 && !h.lost);
     }
-    const auto m = windows::AudioHost::health(*host.masterOutput());
-    std::printf("master fifo: %u underruns, %u overruns\n", m.underruns, m.overruns);
-    CHECK(m.overruns == 0);
+    CHECK(host.maintain() == 0);  // nothing lost
+
+    // The master goes away: the built-in clock carries on at the same pace; it comes back.
+    host.fallBackToBuiltIn();
+    CHECK(host.clock() == windows::AudioHost::Clock::BuiltIn);
+    const double fallback = pace(host, *counter, 1000);
+    std::printf("on the built-in clock: %.0f frames/s\n", fallback);
+    CHECK(std::fabs(fallback - e.sampleRate()) < e.sampleRate() * 0.05);
+    CHECK(host.maintain() == 1);
+    CHECK(host.clock() == windows::AudioHost::Clock::Device);
+    const double back = pace(host, *counter, 1000);
+    std::printf("back on the device: %.0f frames/s\n", back);
+    CHECK(std::fabs(back - e.sampleRate()) < e.sampleRate() * 0.05);
+
+    // An app: this test's own process (silent), as an app capture would hear Spotify.
+    auto app = host.openApp(GetCurrentProcessId(), error);
+    if (!app) std::printf("app capture: %s\n", error.c_str());
+    CHECK(app != nullptr);
+    CHECK(windows::processIsRunning(GetCurrentProcessId()));
+    const auto apps = windows::listAudioApps();
+    std::printf("%zu apps with audio sessions\n", apps.size());
+    for (const auto& a : apps) CHECK(a.processId != 0 && !a.exe.empty());
 
     host.stop();
     CHECK(!host.running());
+}
+
+void asio() {
+    const auto drivers = windows::asioDrivers();
+    std::printf("ASIO: %zu drivers, SDK %s\n", drivers.size(), windows::AsioDevice::available() ? "built in" : "not built in");
+    for (const auto& d : drivers) CHECK(!d.name.empty() && d.clsid.size() == 38);
+    char opt[8] = {};
+    const bool optedIn = GetEnvironmentVariableA("FAIDER_TEST_ASIO", opt, sizeof opt) > 0 && std::string(opt) == "1";
+    if (!optedIn || drivers.empty() || !windows::AsioDevice::available()) {
+        std::printf("ASIO run skipped (set FAIDER_TEST_ASIO=1 to open %s for 2 s of silence)\n",
+                    drivers.empty() ? "a driver" : drivers.front().name.c_str());
+        return;
+    }
+    windows::AudioHost host;
+    std::string error;
+    const bool ok = host.startAsio(drivers.front().name, error);
+    if (!ok) std::printf("ASIO %s: %s\n", drivers.front().name.c_str(), error.c_str());
+    CHECK(ok);
+    if (!ok) return;
+    auto counter = countFrames(host);
+    const double rate = pace(host, *counter, 2000);
+    std::printf("ASIO %s: %.0f Hz, block %u, %.0f frames/s\n", drivers.front().name.c_str(), host.engine().sampleRate(),
+                host.engine().maxFrames(), rate);
+    CHECK(std::fabs(rate - host.engine().sampleRate()) < host.engine().sampleRate() * 0.05);
+    CHECK(host.asioOutput(0, 2, error) != nullptr);
+    CHECK(host.asioInput(1000, 2, error) == nullptr);
+}
+
+}  // namespace
+
+int main() {
+    builtInClock();
+    deviceClock();
+    asio();
     return finish("AudioHostTest");
 }

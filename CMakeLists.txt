@@ -66,9 +66,30 @@ faider_warnings(faider_core)
 add_library(faider_windows STATIC
     platform/windows/src/WindowsDevices.cpp
     platform/windows/src/WasapiStream.cpp
+    platform/windows/src/AppCapture.cpp
+    platform/windows/src/AsioDevice.cpp
     platform/windows/src/AudioHost.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi)
+
+# Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
+# ignored). Optional: without it, ASIO drivers are listed but not opened.
+file(GLOB _asio_candidates "${CMAKE_SOURCE_DIR}/third_party/asiosdk*")
+set(_asio "")
+foreach(dir ${_asio_candidates})
+    if(EXISTS "${dir}/common/iasiodrv.h")
+        set(_asio "${dir}")
+    endif()
+endforeach()
+set(ASIO_SDK_DIR "${_asio}" CACHE PATH "The extracted Steinberg ASIO SDK (the folder holding 'common')")
+if(ASIO_SDK_DIR AND EXISTS "${ASIO_SDK_DIR}/common/iasiodrv.h")
+    target_include_directories(faider_windows PRIVATE "${ASIO_SDK_DIR}/common" "${ASIO_SDK_DIR}/host" "${ASIO_SDK_DIR}/host/pc")
+    target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=1)
+    message(STATUS "ASIO: ${ASIO_SDK_DIR}")
+else()
+    target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=0)
+    message(STATUS "ASIO: SDK not found, built without")
+endif()
 faider_warnings(faider_windows)
 
 enable_testing()

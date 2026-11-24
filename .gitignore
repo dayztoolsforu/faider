@@ -2,3 +2,6 @@ build/
 out/
 .vs/
 *.user
+
+# The Steinberg ASIO SDK is licensed separately and is not redistributed
+/third_party/asiosdk*/

@@ -3,6 +3,8 @@
 #include "faider/control/Crypto.h"
 #include "faider/control/Obs.h"
 
+#include <chrono>
+
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 #include "faider/modifiers/Builtins.h"
@@ -339,6 +341,25 @@ Json Controller::handle(const Json& request) {
             learning_.reset();
         } else if (cmd == "midiDevices") {
             reply["devices"] = midiDevices_;
+        } else if (cmd == "scenes") {
+            Json names = Json::array();
+            for (const auto& [name, scene] : scenes_) names.push_back(name);
+            reply["scenes"] = names;
+            reply["gliding"] = !glides_.empty();
+        } else if (cmd == "sceneSave") {
+            const auto name = field<std::string>(request, "name");
+            if (name.empty()) return fail("a scene needs a name");
+            scenes_[name] = snapshot();
+        } else if (cmd == "sceneRecall") {
+            const auto name = field<std::string>(request, "name");
+            auto it = scenes_.find(name);
+            if (it == scenes_.end()) return fail("no scene called " + name);
+            const double glide = request.value("glide", 0.0);
+            if (!(glide >= 0.0 && glide <= 60.0)) return fail("glide is 0..60 seconds");
+            if (auto why = recall(it->second, glide); !why.empty()) return fail(why);
+            emit({{"event", "scene"}, {"name", name}});
+        } else if (cmd == "sceneDelete") {
+            if (!scenes_.erase(field<std::string>(request, "name"))) return fail("no such scene");
         } else if (cmd == "oscTargets") {
             Json list = Json::array();
             for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}});
@@ -454,6 +475,7 @@ void Controller::serve(WebSocketServer* ws, OscServer* osc) {
 }
 
 void Controller::tick() {
+    glideStep();
     engine_.refreshLatency();
     engine_.collect();
 }
@@ -500,6 +522,74 @@ void Controller::midi(const MidiMessage& m) {
     }
 }
 
+namespace {
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}  // namespace
+
+Json Controller::snapshot() const {
+    Json nodes = Json::object();
+    for (const auto& n : engine_.graph().nodes()) {
+        if (n.kind == NodeKind::Source) continue;
+        Json slots = Json::array();
+        if (auto stack = engine_.stack(n.id))
+            for (size_t i = 0; i < stack->size(); ++i) {
+                const auto& m = stack->at(i);
+                Json params = Json::object();
+                for (uint32_t k = 0; k < m.paramCount(); ++k) {
+                    faider_param_info p{};
+                    if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
+                }
+                slots.push_back({{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}});
+            }
+        nodes[std::to_string(n.id.value)] = {{"fader", engine_.fader(n.id)}, {"muted", engine_.muted(n.id)}, {"slots", slots}};
+    }
+    return nodes;
+}
+
+std::string Controller::recall(const Json& scene, double glideSeconds) {
+    glides_.clear();
+    for (const auto& [key, s] : scene.items()) {
+        const NodeId id{static_cast<uint32_t>(std::stoul(key))};
+        if (!engine_.graph().find(id)) continue;  // (gone since: left out)
+        engine_.setMuted(id, s.value("muted", false));
+        glides_.push_back({id.value, 0, 0, true, engine_.fader(id), s.value("fader", 0.0f)});
+        auto stack = engine_.stack(id);
+        if (!stack) continue;
+        const Json slots = s.value("slots", Json::array());
+        for (size_t i = 0; i < slots.size() && i < stack->size(); ++i) {
+            const auto& m = stack->at(i);
+            if (slots[i].value("modifier", "") != m.id()) continue;  // a different section there now: left alone
+            engine_.setBypassed(id, static_cast<uint32_t>(i), slots[i].value("bypassed", false));
+            const Json params = slots[i].value("params", Json::object());  // (items() needs it to outlive the loop)
+            for (const auto& [pk, value] : params.items()) {
+                const auto param = static_cast<uint32_t>(std::stoul(pk));
+                faider_param_info p{};
+                bool found = false;
+                for (uint32_t k = 0; k < m.paramCount() && !found; ++k) found = m.paramInfo(k, p) && p.id == param;
+                if (!found || (p.flags & FAIDER_PARAM_OUTPUT)) continue;
+                if (p.flags & (FAIDER_PARAM_BOOLEAN | FAIDER_PARAM_STEPPED)) engine_.setParam(id, static_cast<uint32_t>(i), param, value.get<float>());
+                else glides_.push_back({id.value, static_cast<uint32_t>(i), param, false, m.param(param), value.get<float>()});
+            }
+        }
+    }
+    glideStart_ = now();
+    glideLength_ = glideSeconds;
+    glideStep();
+    return {};
+}
+
+// A step of the glide in progress (straight lines; faders in dB). Control thread.
+void Controller::glideStep() {
+    if (glides_.empty()) return;
+    const double t = glideLength_ <= 0.0 ? 1.0 : std::min(1.0, (now() - glideStart_) / glideLength_);
+    for (const Glide& g : glides_) {
+        const float v = g.from + (g.to - g.from) * static_cast<float>(t);
+        if (g.fader) engine_.setFader(NodeId{g.node}, v);
+        else engine_.setParam(NodeId{g.node}, g.slot, g.param, v);
+    }
+    if (t >= 1.0) glides_.clear();
+}
+
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
     auto stack = engine_.stackForControl(NodeId{node});
     return stack && slot < stack->size() ? &stack->at(slot) : nullptr;
@@ -538,6 +628,9 @@ Json Controller::session() const {
     for (const auto& r : obsBridge_->rules()) in.push_back({{"event", r.event}, {"match", r.match}, {"command", r.command}});
     for (const auto& r : obsBridge_->outRules()) out.push_back({{"match", r.match}, {"request", r.request}, {"data", r.data}});
     s["obs"] = {{"host", obsHost_}, {"port", obsPort_}, {"fromObs", in}, {"fromFaider", out}};  // (never the password)
+    Json scenes = Json::object();
+    for (const auto& [name, scene] : scenes_) scenes[name] = scene;
+    s["scenes"] = scenes;
     return s;
 }
 
@@ -578,6 +671,10 @@ std::string Controller::loadSession(const Json& s) {
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
         midi_ = std::move(midi);
         learning_.reset();
+        scenes_.clear();
+        glides_.clear();
+        if (s.contains("scenes"))
+            for (const auto& [name, scene] : s["scenes"].items()) scenes_[name] = scene;
         oscTargets_.clear();
         if (s.contains("oscTargets"))
             for (const Json& t : s["oscTargets"]) oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0))});

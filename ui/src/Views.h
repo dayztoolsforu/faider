@@ -50,6 +50,11 @@ public:
     juce::Slider* fader(uint32_t node);
     juce::Button* mute(uint32_t node);
     LedMeter* meter(uint32_t node);
+    juce::ComboBox& sceneBox() { return scene_; }
+    juce::ComboBox& glideBox() { return glide_; }
+    juce::Button& recallButton() { return recall_; }
+    void saveScene(const std::string& name);
+    void refreshScenes();
 
 private:
     struct Strip;
@@ -58,6 +63,8 @@ private:
     Model& model_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::string shape_;  // what the strips were built from
+    juce::ComboBox scene_, glide_;
+    juce::TextButton save_{"Save scene as..."}, recall_{"Recall"};
 };
 
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {

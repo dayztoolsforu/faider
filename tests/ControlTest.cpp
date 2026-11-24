@@ -286,6 +286,66 @@ void events() {
     CHECK(ok(c2, {{"cmd", "oscTargets"}})["targets"].size() == 1);
 }
 
+void scenes() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gain"}}, {{"modifier", "dev.faider.denoise"}}}}});
+    // "Talk": voice at 0 dB, gain +6, spectral; speakers unmuted.
+    ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 0}, {"param", 0}, {"value", 6.0}});
+    ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 1}, {"param", 1}, {"value", 1.0}});
+    e.process(256);
+    CHECK(ok(c, {{"cmd", "sceneSave"}, {"name", "Talk"}})["ok"] == true);
+    // "Quiet": voice down 20, gain 0, neural, speakers muted, the gain section out.
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -20.0}});
+    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
+    ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 0}, {"param", 0}, {"value", 0.0}});
+    ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 1}, {"param", 1}, {"value", 0.0}});
+    ok(c, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}});
+    e.process(256);
+    ok(c, {{"cmd", "sceneSave"}, {"name", "Quiet"}});
+    CHECK(ok(c, {{"cmd", "scenes"}})["scenes"] == Json({"Quiet", "Talk"}));
+
+    // At once.
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Talk"}});
+    e.process(256);
+    auto st = e.stack(graph::NodeId{10});
+    CHECK(e.fader(graph::NodeId{10}) == 0.0f && !e.muted(graph::NodeId{30}));
+    CHECK(st->at(0).param(0) == 6.0f && !st->at(0).bypassed.load() && st->at(1).param(1) == 1.0f);
+
+    // A glide: the choice and the mute switch now; the fader and the gain move over 0.4 s.
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Quiet"}, {"glide", 0.4}});
+    e.process(256);
+    CHECK(e.muted(graph::NodeId{30}) && st->at(1).param(1) == 0.0f && st->at(0).bypassed.load());
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    c.tick();
+    e.process(256);
+    const float halfway = e.fader(graph::NodeId{10});
+    std::printf("glide halfway: fader %.1f dB, gain %.2f dB\n", halfway, st->at(0).param(0));
+    CHECK(halfway < -3.0f && halfway > -17.0f);
+    CHECK(st->at(0).param(0) > 0.5f && st->at(0).param(0) < 5.5f);
+    CHECK(ok(c, {{"cmd", "scenes"}})["gliding"] == true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    c.tick();
+    e.process(256);
+    CHECK(e.fader(graph::NodeId{10}) == -20.0f && st->at(0).param(0) == 0.0f);
+    CHECK(ok(c, {{"cmd", "scenes"}})["gliding"] == false);
+
+    // A section replaced since: left alone. Refusals. Kept in the session.
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.eq"}}}}});
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Talk"}});
+    e.process(256);
+    CHECK(std::string(e.stack(graph::NodeId{10})->at(0).id()) == "dev.faider.eq" && e.stack(graph::NodeId{10})->at(0).param(0) == 0.0f);
+    CHECK(c.handle(Json{{"cmd", "sceneRecall"}, {"name", "Nope"}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "sceneRecall"}, {"name", "Talk"}, {"glide", -1}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "sceneSave"}, {"name", ""}})["ok"] == false);
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(c.session()).empty());
+    CHECK(ok(c2, {{"cmd", "scenes"}})["scenes"].size() == 2);
+    CHECK(ok(c, {{"cmd", "sceneDelete"}, {"name", "Quiet"}})["ok"] == true);
+}
+
 void webSocket() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -513,6 +573,7 @@ int main() {
     commands();
     midi();
     events();
+    scenes();
     webSocket();
     osc();
     obs();

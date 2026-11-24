@@ -83,6 +83,14 @@ void console() {
     CHECK(engine.muted(graph::NodeId{speakers}));
     CHECK(drawn(main.mixer().createComponentSnapshot(main.mixer().getLocalBounds())) > 0.05f);
 
+    // Scenes from the mixer's bar: save, change, recall.
+    main.mixer().saveScene("Show");
+    CHECK(main.mixer().sceneBox().getNumItems() == 1 && main.mixer().sceneBox().getText() == "Show");
+    main.mixer().fader(voice)->setValue(-30.0, sendNotificationSync);
+    CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 30.0f) < 0.05f);
+    main.mixer().recallButton().onClick();
+    CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
+
     // The stack: add a section, apply a preset, turn a knob, switch a section out.
     model.select(voice);
     model.dispatchPendingMessages();

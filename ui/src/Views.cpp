@@ -116,8 +116,46 @@ struct MixerView::Strip : Component {
 
 MixerView::MixerView(Model& model) : model_(model) {
     model_.addChangeListener(this);
+    scene_.setTextWhenNothingSelected("Scene...");
+    glide_.addItemList({"At once", "Glide 1 s", "Glide 3 s", "Glide 5 s"}, 1);
+    glide_.setSelectedId(1, dontSendNotification);
+    recall_.onClick = [this] {
+        if (scene_.getSelectedId() <= 0) return model_.report("choose a scene to recall");
+        static const double seconds[] = {0.0, 1.0, 3.0, 5.0};
+        model_.run(Json{{"cmd", "sceneRecall"}, {"name", scene_.getText().toStdString()},
+                        {"glide", seconds[std::max(0, glide_.getSelectedItemIndex())]}});
+    };
+    save_.onClick = [this] {
+        auto* w = new AlertWindow("Save the mix as a scene", "Faders, mutes, sections and their settings.", MessageBoxIconType::NoIcon);
+        w->addTextEditor("name", "Scene " + String(scene_.getNumItems() + 1));
+        w->addButton("Save", 1);
+        w->addButton("Cancel", 0);
+        w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
+            if (ok) saveScene(w->getTextEditorContents("name").toStdString());
+        }), true);
+    };
+    for (Component* c : std::initializer_list<Component*>{&scene_, &glide_, &save_, &recall_}) addAndMakeVisible(c);
+    refreshScenes();
     rebuild();
     startTimerHz(30);
+}
+
+void MixerView::saveScene(const std::string& name) {
+    if (model_.run(Json{{"cmd", "sceneSave"}, {"name", name}}).empty()) {
+        refreshScenes();
+        for (int i = 0; i < scene_.getNumItems(); ++i)
+            if (scene_.getItemText(i) == String::fromUTF8(name.c_str())) scene_.setSelectedItemIndex(i, dontSendNotification);
+    }
+}
+
+void MixerView::refreshScenes() {
+    const String was = scene_.getText();
+    scene_.clear(dontSendNotification);
+    int id = 1;
+    for (const Json& n : model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()))
+        scene_.addItem(String::fromUTF8(n.get<std::string>().c_str()), id++);
+    for (int i = 0; i < scene_.getNumItems(); ++i)
+        if (scene_.getItemText(i) == was) scene_.setSelectedItemIndex(i, dontSendNotification);
 }
 
 MixerView::~MixerView() { model_.removeChangeListener(this); }
@@ -176,6 +214,12 @@ void MixerView::rebuild() {
 
 void MixerView::resized() {
     auto b = getLocalBounds().reduced(6);
+    auto bar = b.removeFromTop(30).reduced(0, 2);
+    recall_.setBounds(bar.removeFromRight(80));
+    glide_.setBounds(bar.removeFromRight(110).reduced(4, 0));
+    save_.setBounds(bar.removeFromRight(150).reduced(4, 0));
+    scene_.setBounds(bar.removeFromRight(200));
+    b.removeFromTop(4);
     for (auto& s : strips_) s->setBounds(b.removeFromLeft(86));
 }
 
@@ -190,6 +234,8 @@ void MixerView::paint(Graphics& g) {
 void MixerView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
 
 void MixerView::timerCallback() {
+    // A scene gliding moves faders the model hasn't seen: read them again while it does.
+    if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
     const Json meters = model_.meters();
     for (auto& s : strips_) {
         const std::string key = std::to_string(s->id);

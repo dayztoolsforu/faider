@@ -21,6 +21,9 @@
 //   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
 //       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
 //       / {"cmd":"midiCancelLearn"} / {"cmd":"midiDevices"}
+//   {"cmd":"scenes"} / {"cmd":"sceneSave","name":N} / {"cmd":"sceneRecall","name":N,"glide":seconds?}
+//       / {"cmd":"sceneDelete","name":N}: faders, mutes, sections in or out and parameters; a recall
+//       switches mutes, sections, switches and choices at once and glides the rest
 //   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P} / {"cmd":"oscTargetRemove","index":I}
 //       every event, as OSC, to each target (/faider/fader i:node f:db, /faider/mute i:node T|F,
 //       /faider/param i i i f, /faider/bypass i i T|F)
@@ -44,6 +47,7 @@
 #include <nlohmann/json.hpp>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -108,6 +112,17 @@ private:
     std::vector<std::string> midiDevices_;
 
     void emit(Json event);
+    Json snapshot() const;
+    std::string recall(const Json& scene, double glideSeconds);
+    void glideStep();
+    std::map<std::string, Json> scenes_;
+    struct Glide {
+        uint32_t node = 0, slot = 0, param = 0;
+        bool fader = false;
+        float from = 0.0f, to = 0.0f;
+    };
+    std::vector<Glide> glides_;
+    double glideStart_ = 0.0, glideLength_ = 0.0;
     std::vector<Json> pending_;  // events not yet sent to WebSocket clients and OBS
     struct OscTarget {
         std::string host;

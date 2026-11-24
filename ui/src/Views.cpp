@@ -94,7 +94,7 @@ struct MixerView::Strip : Component {
     Label name;
     LedMeter meter;
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
-    TextButton mute{"M"};
+    TextButton mute{"M"}, rec{"R"};
     bool selected = false;
 
     void paint(Graphics& g) override {
@@ -107,7 +107,9 @@ struct MixerView::Strip : Component {
         auto b = getLocalBounds().reduced(6);
         b.removeFromTop(4);
         name.setBounds(b.removeFromTop(22));
-        mute.setBounds(b.removeFromBottom(24).reduced(10, 0));
+        auto buttons = b.removeFromBottom(24);
+        mute.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(3, 0));
+        rec.setBounds(buttons.reduced(3, 0));
         b.removeFromBottom(4);
         meter.setBounds(b.removeFromLeft(18));
         fader.setBounds(b);
@@ -200,6 +202,21 @@ void MixerView::rebuild() {
         s->mute.setToggleState(n.value("muted", false), dontSendNotification);
         s->mute.setColour(TextButton::buttonOnColourId, colours::hot);
         s->mute.onClick = [this, id, m = &s->mute] { model_.setMute(id, m->getToggleState()); };
+        s->rec.setClickingTogglesState(true);
+        s->rec.setColour(TextButton::buttonOnColourId, colours::hot);
+        s->rec.onClick = [this, id, name = str(n, "name"), r = &s->rec] {
+            if (!r->getToggleState()) {
+                model_.run(Json{{"cmd", "recordStop"}, {"node", id}});
+                return;
+            }
+            // Music\Faider\<strip> <date time>.wav
+            const File folder = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
+            folder.createDirectory();
+            const String file = File::createLegalFileName(name + " " + Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S") + ".wav");
+            if (!model_.run(Json{{"cmd", "record"}, {"node", id}, {"path", folder.getChildFile(file).getFullPathName().toStdString()}}).empty())
+                r->setToggleState(false, dontSendNotification);
+        };
+        s->addAndMakeVisible(s->rec);
         s->selected = model_.selected() == id;
         s->addAndMakeVisible(s->name);
         s->addAndMakeVisible(s->meter);

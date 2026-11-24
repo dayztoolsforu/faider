@@ -360,6 +360,34 @@ Json Controller::handle(const Json& request) {
             emit({{"event", "scene"}, {"name", name}});
         } else if (cmd == "sceneDelete") {
             if (!scenes_.erase(field<std::string>(request, "name"))) return fail("no such scene");
+        } else if (cmd == "record") {
+            const uint32_t node = nodeIdField(request, "node");
+            const graph::Node* n = engine_.graph().find(NodeId{node});
+            if (!n) return fail("no such node");
+            if (recordings_.count(node) && recordings_[node]->recording()) return fail("already recording that");
+            auto recorder = std::make_shared<engine::Recorder>();
+            std::string why;
+            if (!recorder->start(field<std::string>(request, "path"), n->channels, engine_.sampleRate(), why)) return fail(why);
+            engine_.setTap(NodeId{node}, recorder);
+            recordings_[node] = recorder;
+            emit({{"event", "recording"}, {"node", node}, {"recording", true}});
+        } else if (cmd == "recordStop") {
+            const uint32_t node = nodeIdField(request, "node");
+            auto it = recordings_.find(node);
+            if (it == recordings_.end()) return fail("not recording that");
+            engine_.setTap(NodeId{node}, nullptr);
+            it->second->stop();  // (the audio thread may still hold it a block longer: its writes are ignored)
+            reply["path"] = it->second->path();
+            reply["seconds"] = it->second->seconds();
+            reply["dropped"] = it->second->framesDropped();
+            recordings_.erase(it);
+            emit({{"event", "recording"}, {"node", node}, {"recording", false}});
+        } else if (cmd == "recordings") {
+            Json list = Json::array();
+            for (const auto& [node, r] : recordings_)
+                list.push_back({{"node", node}, {"path", r->path()}, {"seconds", r->seconds()}, {"dropped", r->framesDropped()},
+                                {"recording", r->recording()}});
+            reply["recordings"] = list;
         } else if (cmd == "oscTargets") {
             Json list = Json::array();
             for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}});

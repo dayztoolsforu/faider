@@ -9,8 +9,11 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <optional>
 #include <cmath>
@@ -346,6 +349,50 @@ void scenes() {
     CHECK(ok(c, {{"cmd", "sceneDelete"}, {"name", "Quiet"}})["ok"] == true);
 }
 
+void recording() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    struct Constant : engine::SourcePort {
+        void read(float* const* ch, uint32_t channels, uint32_t frames) noexcept override {
+            for (uint32_t c = 0; c < channels; ++c) std::fill_n(ch[c], frames, 0.25f);
+        }
+    };
+    e.attachSource(graph::NodeId{1}, std::make_shared<Constant>());  // (a mono mic into a stereo channel: both sides 0.25)
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    const std::string path = std::string(temp) + "faider-record-test.wav";
+    CHECK(ok(c, {{"cmd", "record"}, {"node", 10}, {"path", path}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "record"}, {"node", 10}, {"path", path}})["error"] == "already recording that");
+    CHECK(c.handle(Json{{"cmd", "record"}, {"node", 10}, {"path", "Z:\\no\\such\\folder\\x.wav"}})["ok"] == false);
+    for (int i = 0; i < 10; ++i) e.process(256);
+    CHECK(ok(c, {{"cmd", "recordings"}})["recordings"].size() == 1);
+    Json stopped = ok(c, {{"cmd", "recordStop"}, {"node", 10}});
+    CHECK(std::fabs(stopped["seconds"].get<double>() - 2560.0 / 48000.0) < 1e-9 && stopped["dropped"] == 0);
+    e.process(256);  // (an old program may still hold the recorder: its write is ignored)
+    CHECK(c.handle(Json{{"cmd", "recordStop"}, {"node", 10}})["ok"] == false);
+
+    // The file: a float WAV header and the samples.
+    std::FILE* f = nullptr;
+    fopen_s(&f, path.c_str(), "rb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::vector<uint8_t> bytes;
+    for (int ch; (ch = std::fgetc(f)) != EOF;) bytes.push_back(static_cast<uint8_t>(ch));
+    std::fclose(f);
+    auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, &bytes[at], 4); return v; };
+    auto u16 = [&](size_t at) { uint16_t v; std::memcpy(&v, &bytes[at], 2); return v; };
+    CHECK(bytes.size() == 58 + 2560 * 8);
+    CHECK(std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(&bytes[8], "WAVEfmt ", 8) == 0);
+    CHECK(u32(4) == bytes.size() - 8 && u16(20) == 3 && u16(22) == 2 && u32(24) == 48000 && u16(34) == 32);
+    CHECK(std::memcmp(&bytes[50], "data", 4) == 0 && u32(54) == 2560 * 8);
+    float first, last;
+    std::memcpy(&first, &bytes[58], 4);
+    std::memcpy(&last, &bytes[bytes.size() - 4], 4);
+    CHECK(first == 0.25f && last == 0.25f);
+    std::remove(path.c_str());
+}
+
 void webSocket() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -574,6 +621,7 @@ int main() {
     midi();
     events();
     scenes();
+    recording();
     webSocket();
     osc();
     obs();

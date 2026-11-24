@@ -55,6 +55,7 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     std::erase_if(states_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(sources_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(outputs_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(taps_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(delays_, [&](const auto& e) { return !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second}); });
     // New nodes that process: an empty stack.
     for (const graph::Node& n : graph_.nodes())
@@ -80,6 +81,14 @@ EngineError Engine::attachOutput(NodeId node, std::shared_ptr<OutputPort> port) 
     if (!n) return EngineError::UnknownNode;
     if (n->kind != graph::NodeKind::Output) return EngineError::WrongKind;
     outputs_[node.value] = std::move(port);
+    publish();
+    return EngineError::None;
+}
+
+EngineError Engine::setTap(NodeId node, std::shared_ptr<OutputPort> tap) {
+    if (!graph_.find(node)) return EngineError::UnknownNode;
+    if (tap) taps_[node.value] = std::move(tap);
+    else taps_.erase(node.value);
     publish();
     return EngineError::None;
 }
@@ -184,6 +193,7 @@ void Engine::publish() {
         if (auto it = sources_.find(ps.id.value); it != sources_.end()) step.source = it->second;
         if (auto it = outputs_.find(ps.id.value); it != outputs_.end()) step.output = it->second;
         if (auto it = states_.find(ps.id.value); it != states_.end()) step.state = it->second;
+        if (auto it = taps_.find(ps.id.value); it != taps_.end()) step.tap = it->second;
         for (const graph::PlanInput& in : ps.inputs) {
             const graph::PlanStep& from = program->plan.steps[in.step];
             const auto key = std::make_pair(from.id.value, ps.id.value);
@@ -239,6 +249,7 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
 
         if (ps.kind == graph::NodeKind::Source) {
             if (step.source) step.source->read(step.channels.data(), channels, frames);
+            if (step.tap) step.tap->write(step.channels.data(), channels, frames);
             continue;
         }
 
@@ -292,6 +303,7 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
             const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
             st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
         }
+        if (step.tap) step.tap->write(step.channels.data(), channels, frames);
         if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);
     }
 }

@@ -24,6 +24,8 @@
 //   {"cmd":"scenes"} / {"cmd":"sceneSave","name":N} / {"cmd":"sceneRecall","name":N,"glide":seconds?}
 //       / {"cmd":"sceneDelete","name":N}: faders, mutes, sections in or out and parameters; a recall
 //       switches mutes, sections, switches and choices at once and glides the rest
+//   {"cmd":"record","node":N,"path":P} / {"cmd":"recordStop","node":N} / {"cmd":"recordings"}
+//       a node's sound (after its fader) to a 32-bit float WAV
 //   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P} / {"cmd":"oscTargetRemove","index":I}
 //       every event, as OSC, to each target (/faider/fader i:node f:db, /faider/mute i:node T|F,
 //       /faider/param i i i f, /faider/bypass i i T|F)
@@ -43,6 +45,7 @@
 #include "faider/control/WebSocket.h"
 #include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
+#include "faider/engine/Recorder.h"
 
 #include <nlohmann/json.hpp>
 
@@ -116,6 +119,7 @@ private:
     std::string recall(const Json& scene, double glideSeconds);
     void glideStep();
     std::map<std::string, Json> scenes_;
+    std::map<uint32_t, std::shared_ptr<engine::Recorder>> recordings_;
     struct Glide {
         uint32_t node = 0, slot = 0, param = 0;
         bool fader = false;

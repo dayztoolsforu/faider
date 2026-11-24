@@ -57,7 +57,8 @@ add_library(faider_core STATIC
     core/src/modifiers/Denoise.cpp
     core/src/modifiers/Strip.cpp
     core/src/engine/Engine.cpp
-    core/src/engine/DriftFifo.cpp)
+    core/src/engine/DriftFifo.cpp
+    core/src/engine/Recorder.cpp)
 target_include_directories(faider_core PUBLIC core/include)
 target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)

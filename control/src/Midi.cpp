@@ -20,7 +20,7 @@ nlohmann::json toJson(const MidiMapping& m) {
     if (!m.source.device.empty()) source["device"] = m.source.device;
     nlohmann::json target = {{"action", m.target.action}, {"node", m.target.node}};
     if (m.target.action == "param" || m.target.action == "bypass") target["slot"] = m.target.slot;
-    if (m.target.action == "param") target["param"] = m.target.param;
+    if (m.target.action == "param" || m.target.action == "pad") target["param"] = m.target.param;  // (pad: which pad)
     return {{"source", source}, {"target", target}};
 }
 
@@ -28,8 +28,8 @@ MidiTarget targetFromJson(const nlohmann::json& j) {
     if (!j.is_object()) throw std::runtime_error("the target isn't an object");
     MidiTarget t;
     t.action = j.value("action", "");
-    if (t.action != "fader" && t.action != "param" && t.action != "mute" && t.action != "bypass")
-        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, param, mute or bypass)");
+    if (t.action != "fader" && t.action != "param" && t.action != "mute" && t.action != "bypass" && t.action != "pad")
+        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, param, mute, bypass or pad)");
     t.node = j.value("node", 0u);
     if (t.node == 0) throw std::runtime_error("the target has no node");
     t.slot = j.value("slot", 0u);

@@ -7,7 +7,7 @@ namespace faider::windows {
 void Binder::sync() {
     auto& e = host_.engine();
     for (const auto& n : e.graph().nodes()) {
-        if (n.deviceKey.empty()) continue;
+        if (n.deviceKey.empty() || n.deviceKey == "pads" || n.deviceKey == "tape") continue;  // (the controller's own players)
         if (auto it = bound_.find(n.id.value); it != bound_.end() && it->second == n.deviceKey) continue;
         std::string error;
         bool ok = false;

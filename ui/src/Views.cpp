@@ -723,6 +723,8 @@ void RoutingView::showAddMenu(const std::string& kind) {
     std::vector<std::pair<std::string, std::string>> choices;  // (name, device)
     if (kind == "source") {
         choices.push_back({"Microphone", "default"});
+        choices.push_back({"Pads", "pads"});
+        choices.push_back({"Tape", "tape"});
         for (const Json& d : model_.devices())
             if (d.value("present", false)) {
                 if (d["flow"] == "recording") choices.push_back({d["name"], d["id"]});
@@ -1066,11 +1068,188 @@ void MidiView::resized() {
 
 void MidiView::paint(Graphics& g) { g.fillAll(colours::background); }
 
+// ---------------------------------------------------------------- PadsView / TapeView
+
+namespace {
+// The nodes whose device is device into a box; their ids into ids. Keeps the selection.
+void fillSources(Model& model, ComboBox& box, std::vector<uint32_t>& ids, const char* device) {
+    const int was = box.getSelectedItemIndex();
+    std::vector<uint32_t> now;
+    StringArray names;
+    for (const Json& n : model.nodes("source"))
+        if (n.value("device", "") == device) {
+            now.push_back(n["id"]);
+            names.add(str(n, "name"));
+        }
+    if (now == ids) return;
+    ids = now;
+    box.clear(dontSendNotification);
+    box.addItemList(names, 1);
+    box.setSelectedItemIndex(was >= 0 && was < names.size() ? was : 0, dontSendNotification);
+}
+}  // namespace
+
+PadsView::PadsView(Model& model) : model_(model) {
+    node_.setTextWhenNothingSelected("Add a Pads source on the Routing page");
+    node_.onChange = [this] { refresh(); };
+    addAndMakeVisible(node_);
+    for (int b = 0; b < 4; ++b) {
+        banks_[static_cast<size_t>(b)] = std::make_unique<TextButton>(String::charToString(static_cast<juce_wchar>('A' + b)));
+        banks_[static_cast<size_t>(b)]->setClickingTogglesState(false);
+        banks_[static_cast<size_t>(b)]->onClick = [this, b] { setBank(b); };
+        addAndMakeVisible(*banks_[static_cast<size_t>(b)]);
+    }
+    for (int i = 0; i < 16; ++i) {
+        auto& p = pads_[static_cast<size_t>(i)];
+        p = std::make_unique<TextButton>();
+        p->setTriggeredOnMouseDown(true);
+        p->onClick = [this, i] {
+            const uint32_t pad = static_cast<uint32_t>(bank_ * 16 + i);
+            if (ModifierKeys::getCurrentModifiers().isPopupMenu()) {
+                PopupMenu menu;
+                menu.addItem(1, "Load a file...");
+                menu.addItem(2, "Stop");
+                menu.showMenuAsync(PopupMenu::Options(), [this, pad](int r) {
+                    if (r == 2) model_.run(Json{{"cmd", "padStop"}, {"node", node()}, {"pad", pad}});
+                    if (r != 1) return;
+                    chooser_ = std::make_unique<FileChooser>("A sound for pad " + String(pad + 1), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+                    chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad](const FileChooser& fc) {
+                        if (fc.getResult() != File())
+                            model_.run(Json{{"cmd", "padLoad"}, {"node", node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
+                        refresh();
+                    });
+                });
+                return;
+            }
+            model_.run(Json{{"cmd", "padTrigger"}, {"node", node()}, {"pad", pad}});
+        };
+        addAndMakeVisible(*p);
+    }
+    model_.addChangeListener(this);
+    setBank(0);
+    startTimer(1000);
+}
+
+PadsView::~PadsView() { model_.removeChangeListener(this); }
+
+uint32_t PadsView::node() const {
+    const int i = node_.getSelectedItemIndex();
+    return i >= 0 && i < static_cast<int>(nodeIds_.size()) ? nodeIds_[static_cast<size_t>(i)] : 0;
+}
+
+void PadsView::setBank(int bank) {
+    bank_ = bank;
+    for (int b = 0; b < 4; ++b) banks_[static_cast<size_t>(b)]->setColour(TextButton::buttonColourId, b == bank ? colours::accent.darker(0.4f) : colours::raised);
+    refresh();
+}
+
+void PadsView::refresh() {
+    fillSources(model_, node_, nodeIds_, "pads");
+    std::map<uint32_t, std::string> names;
+    if (node())
+        for (const Json& p : model_.controller().handle(Json{{"cmd", "pads"}, {"node", node()}}).value("pads", Json::array()))
+            names[p["pad"].get<uint32_t>()] = File(String::fromUTF8(p["path"].get<std::string>().c_str())).getFileNameWithoutExtension().toStdString();
+    for (int i = 0; i < 16; ++i) {
+        const uint32_t pad = static_cast<uint32_t>(bank_ * 16 + i);
+        auto it = names.find(pad);
+        pads_[static_cast<size_t>(i)]->setButtonText(String(pad + 1) + (it != names.end() ? "\n" + String::fromUTF8(it->second.c_str()) : String()));
+        pads_[static_cast<size_t>(i)]->setColour(TextButton::buttonColourId, it != names.end() ? colours::raised.brighter(0.2f) : colours::panel);
+        pads_[static_cast<size_t>(i)]->setEnabled(node() != 0);
+    }
+}
+
+void PadsView::resized() {
+    auto b = getLocalBounds().reduced(8);
+    auto top = b.removeFromTop(30);
+    for (int i = 3; i >= 0; --i) banks_[static_cast<size_t>(i)]->setBounds(top.removeFromRight(40).reduced(2, 0));
+    node_.setBounds(top.removeFromLeft(300));
+    b.removeFromTop(8);
+    const int size = std::min(b.getWidth(), b.getHeight()) / 4;
+    for (int i = 0; i < 16; ++i)
+        pads_[static_cast<size_t>(i)]->setBounds(b.getX() + (i % 4) * size, b.getY() + (i / 4) * size, size - 6, size - 6);
+}
+
+void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
+
+TapeView::TapeView(Model& model) : model_(model) {
+    node_.setTextWhenNothingSelected("Add a Tape source on the Routing page");
+    node_.onChange = [this] { refresh(); };
+    auto send = [this](const char* cmd) { model_.run(Json{{"cmd", cmd}, {"node", node()}}); refresh(); };
+    play_.onClick = [send] { send("tapePlay"); };
+    pause_.onClick = [send] { send("tapePause"); };
+    next_.onClick = [send] { send("tapeNext"); };
+    clear_.onClick = [send] { send("tapeClear"); };
+    add_.onClick = [this] {
+        chooser_ = std::make_unique<FileChooser>("Add to the tape", File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+        chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
+                              [this](const FileChooser& fc) {
+                                  for (const File& f : fc.getResults())
+                                      model_.run(Json{{"cmd", "tapeAdd"}, {"node", node()}, {"path", f.getFullPathName().toStdString()}});
+                                  refresh();
+                              });
+    };
+    position_.setColour(Label::textColourId, colours::accent);
+    for (Component* c : std::initializer_list<Component*>{&node_, &add_, &play_, &pause_, &next_, &clear_, &position_}) addAndMakeVisible(c);
+    model_.addChangeListener(this);
+    refresh();
+    startTimer(250);
+}
+
+TapeView::~TapeView() { model_.removeChangeListener(this); }
+
+uint32_t TapeView::node() const {
+    const int i = node_.getSelectedItemIndex();
+    return i >= 0 && i < static_cast<int>(nodeIds_.size()) ? nodeIds_[static_cast<size_t>(i)] : 0;
+}
+
+void TapeView::refresh() {
+    fillSources(model_, node_, nodeIds_, "tape");
+    for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setEnabled(node() != 0);
+    if (!node()) {
+        items_.clear();
+        shape_.clear();
+        position_.setText({}, dontSendNotification);
+        return;
+    }
+    const Json t = model_.controller().handle(Json{{"cmd", "tape"}, {"node", node()}});
+    const Json list = t.value("playlist", Json::array());
+    const int current = t.value("current", -1);
+    const std::string shape = list.dump() + std::to_string(current);
+    if (shape != shape_) {
+        shape_ = shape;
+        items_.clear();
+        for (size_t i = 0; i < list.size(); ++i) {
+            auto label = std::make_unique<Label>();
+            label->setText(String(static_cast<int>(i) + 1) + ".  " + File(String::fromUTF8(list[i].get<std::string>().c_str())).getFileName(),
+                           dontSendNotification);
+            label->setColour(Label::textColourId, static_cast<int>(i) == current ? colours::accent : colours::text);
+            addAndMakeVisible(*label);
+            items_.push_back(std::move(label));
+        }
+        resized();
+    }
+    const double pos = t.value("position", 0.0);
+    position_.setText((t.value("playing", false) ? "Playing  " : "Stopped  ") + String(static_cast<int>(pos) / 60) + ":" +
+                          String(static_cast<int>(pos) % 60).paddedLeft('0', 2) + (t.contains("warning") ? "   " + str(t, "warning") : String()),
+                      dontSendNotification);
+}
+
+void TapeView::resized() {
+    auto b = getLocalBounds().reduced(8);
+    auto top = b.removeFromTop(30);
+    node_.setBounds(top.removeFromLeft(260));
+    for (Button* x : {&add_, &play_, &pause_, &next_, &clear_}) x->setBounds(top.removeFromLeft(100).reduced(3, 0));
+    position_.setBounds(b.removeFromTop(28));
+    for (auto& l : items_) l->setBounds(b.removeFromTop(24));
+}
+
+void TapeView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- MainComponent
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), mixer_(model), stack_(model), routing_(model), devices_(model), plugins_(model, std::move(scanTool)),
-      midi_(model) {
+      midi_(model), pads_(model), tape_(model) {
     mixerPage_.addAndMakeVisible(mixer_);
     mixerPage_.addAndMakeVisible(stack_);
     mixerPage_.layout = [this] {
@@ -1083,6 +1262,8 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     tabs_.addTab("Devices", colours::background, &devices_, false);
     tabs_.addTab("Plugins", colours::background, &plugins_, false);
     tabs_.addTab("MIDI", colours::background, &midi_, false);
+    tabs_.addTab("Pads", colours::background, &pads_, false);
+    tabs_.addTab("Tape", colours::background, &tape_, false);
     tabs_.setTabBarDepth(32);
     addAndMakeVisible(tabs_);
     status_.setColour(Label::textColourId, colours::dim);

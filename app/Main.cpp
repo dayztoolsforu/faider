@@ -16,6 +16,7 @@
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 #include "faider/windows/Binder.h"
+#include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/AudioHost.h"
 #include "faider/windows/WindowsDevices.h"
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
         extensions.loadFolder(hosts::Extensions::folder(), tool, [](const std::string& s) { std::printf("extension %s\n", s.c_str()); });
     }
     control::Controller controller(host.engine(), &devices, &catalog, &extensions);
+    controller.setAudioOpener(windows::openAudioFile);
     windows::Binder binder(host);
     binder.log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
     controller.onGraphChanged = [&] { binder.sync(); };

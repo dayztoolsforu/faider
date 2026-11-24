@@ -114,6 +114,34 @@ Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, 
 
 Controller::~Controller() = default;
 
+void Controller::bindPlayers() {
+    for (const auto& n : engine_.graph().nodes()) {
+        if (n.kind != NodeKind::Source) continue;
+        if (n.deviceKey == "pads" && !pads_.count(n.id.value)) {
+            pads_[n.id.value] = std::make_shared<engine::PadPlayer>(opener_, engine_.sampleRate());
+            engine_.attachSource(n.id, pads_[n.id.value]);
+        }
+        if (n.deviceKey == "tape" && !tapes_.count(n.id.value)) {
+            tapes_[n.id.value] = std::make_shared<engine::TapePlayer>(opener_, engine_.sampleRate());
+            engine_.attachSource(n.id, tapes_[n.id.value]);
+        }
+    }
+    std::erase_if(pads_, [&](const auto& p) { return !engine_.graph().find(NodeId{p.first}); });
+    std::erase_if(tapes_, [&](const auto& p) { return !engine_.graph().find(NodeId{p.first}); });
+}
+
+engine::PadPlayer* Controller::padsOf(const Json& request) {
+    auto it = pads_.find(nodeIdField(request, "node"));
+    if (it == pads_.end()) throw std::runtime_error("that node isn't pads (a source whose device is \"pads\")");
+    return it->second.get();
+}
+
+engine::TapePlayer* Controller::tapeOf(const Json& request) {
+    auto it = tapes_.find(nodeIdField(request, "node"));
+    if (it == tapes_.end()) throw std::runtime_error("that node isn't a tape (a source whose device is \"tape\")");
+    return it->second.get();
+}
+
 void Controller::emit(Json event) {
     // OSC targets at once (UDP: nothing to wait for).
     std::optional<OscMessage> osc;
@@ -217,6 +245,7 @@ Json Controller::handle(const Json& request) {
             for (const Json& e : list) edits.push_back(editOf(e));
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});
         } else if (cmd == "stack") {
@@ -388,6 +417,41 @@ Json Controller::handle(const Json& request) {
                 list.push_back({{"node", node}, {"path", r->path()}, {"seconds", r->seconds()}, {"dropped", r->framesDropped()},
                                 {"recording", r->recording()}});
             reply["recordings"] = list;
+        } else if (cmd == "padLoad") {
+            auto* p = padsOf(request);
+            if (!opener_) return fail("there's no file decoder here");
+            std::string why;
+            if (!p->load(field<uint32_t>(request, "pad"), field<std::string>(request, "path"), why)) return fail(why);
+        } else if (cmd == "padTrigger") {
+            const auto pad = field<uint32_t>(request, "pad");
+            if (!padsOf(request)->trigger(pad, request.value("gain", 1.0f))) return fail("pad " + std::to_string(pad) + " is empty");
+            emit({{"event", "pad"}, {"node", request["node"]}, {"pad", pad}});
+        } else if (cmd == "padStop") {
+            padsOf(request)->stop(request.value("pad", engine::PadPlayer::kPads));
+        } else if (cmd == "pads") {
+            auto* p = padsOf(request);
+            Json list = Json::array();
+            for (uint32_t i = 0; i < engine::PadPlayer::kPads; ++i)
+                if (!p->path(i).empty()) list.push_back({{"pad", i}, {"path", p->path(i)}, {"seconds", p->seconds(i)}});
+            reply["pads"] = list;
+            reply["voices"] = p->voices();
+        } else if (cmd == "tapeAdd") {
+            if (!opener_) return fail("there's no file decoder here");
+            tapeOf(request)->add(field<std::string>(request, "path"));
+        } else if (cmd == "tapeClear") {
+            tapeOf(request)->clear();
+        } else if (cmd == "tapePlay" || cmd == "tapePause") {
+            tapeOf(request)->play(cmd == "tapePlay");
+            emit({{"event", "tape"}, {"node", request["node"]}, {"playing", cmd == "tapePlay"}});
+        } else if (cmd == "tapeNext") {
+            tapeOf(request)->next();
+        } else if (cmd == "tape") {
+            auto* t = tapeOf(request);
+            reply["playlist"] = t->playlist();
+            reply["playing"] = t->playing();
+            reply["current"] = t->current();
+            reply["position"] = t->position();
+            if (auto e = t->lastError(); !e.empty()) reply["warning"] = e;
         } else if (cmd == "oscTargets") {
             Json list = Json::array();
             for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}});
@@ -535,6 +599,8 @@ void Controller::midi(const MidiMessage& m) {
             if (!stack || t.slot >= stack->size()) continue;
             const bool bypassed = isNote ? !stack->at(t.slot).bypassed.load() : v >= 64;
             handle(Json{{"cmd", "setBypassed"}, {"node", t.node}, {"slot", t.slot}, {"bypassed", bypassed}});
+        } else if (t.action == "pad") {
+            if (v > 0) handle(Json{{"cmd", "padTrigger"}, {"node", t.node}, {"pad", t.param}, {"gain", static_cast<float>(v) / 127.0f}});
         } else if (t.action == "param") {
             auto stack = engine_.stack(NodeId{t.node});
             if (!stack || t.slot >= stack->size()) continue;
@@ -659,6 +725,15 @@ Json Controller::session() const {
     Json scenes = Json::object();
     for (const auto& [name, scene] : scenes_) scenes[name] = scene;
     s["scenes"] = scenes;
+    Json players = Json::object();
+    for (const auto& [node, p] : pads_) {
+        Json list = Json::object();
+        for (uint32_t i = 0; i < engine::PadPlayer::kPads; ++i)
+            if (!p->path(i).empty()) list[std::to_string(i)] = p->path(i);
+        players[std::to_string(node)]["pads"] = list;
+    }
+    for (const auto& [node, t] : tapes_) players[std::to_string(node)]["tape"] = t->playlist();
+    s["players"] = players;
     return s;
 }
 
@@ -722,6 +797,16 @@ std::string Controller::loadSession(const Json& s) {
             if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
             if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
         }
+        bindPlayers();
+        if (s.contains("players"))
+            for (const auto& [key, p] : s["players"].items()) {
+                const uint32_t node = static_cast<uint32_t>(std::stoul(key));
+                std::string why;  // (a file gone since is left out, not a reason to refuse the session)
+                if (auto it = pads_.find(node); it != pads_.end() && p.contains("pads"))
+                    for (const auto& [pad, path] : p["pads"].items()) it->second->load(static_cast<uint32_t>(std::stoul(pad)), path.get<std::string>(), why);
+                if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
+                    for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
+            }
         if (onGraphChanged) onGraphChanged();
         return {};
     } catch (const std::exception& e) {

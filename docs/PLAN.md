@@ -128,6 +128,8 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    with every parameter, presets, keys), Routing (click a block, then another), Devices, Plugins
    (out-of-process scan). Checked headlessly: ConsoleTest drives the views offscreen)*
    Follow-ups: 7a. choice parameters as drop-downs with names *(done)*; 7b. plugin editor windows (4b) *(done)*;
-   7c. the old console's look in full (large-format strips, scenes, pads, tape, recorder)
+   7c. scenes (save, recall at once or gliding), the recorder (any strip to WAV), pads (64, from files,
+   MIDI-triggerable) and tape (gapless playlist), files through Media Foundation *(done)*; still open:
+   the old console's large-format look
 8. **Extension SDK** docs and examples. *(done: docs/SDK.md; examples/tremolo (plain C); extensions load from
    %APPDATA%\Faider-next\Extensions, each checked out of process first, whole or not at all)*

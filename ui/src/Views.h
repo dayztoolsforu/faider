@@ -6,6 +6,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -202,6 +203,57 @@ private:
     std::string shape_;
 };
 
+// Pads: a 4x4 grid per bank (four banks, all 64 pads); click plays, right-click loads or stops.
+class PadsView : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit PadsView(Model& model);
+    ~PadsView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh();
+    juce::ComboBox& nodeBox() { return node_; }
+    juce::Button& pad(int i) { return *pads_[static_cast<size_t>(i)]; }
+    void setBank(int bank);
+
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void timerCallback() override { refresh(); }
+    uint32_t node() const;
+    Model& model_;
+    juce::ComboBox node_;
+    std::array<std::unique_ptr<juce::TextButton>, 4> banks_;
+    std::array<std::unique_ptr<juce::TextButton>, 16> pads_;
+    std::vector<uint32_t> nodeIds_;
+    int bank_ = 0;
+    std::unique_ptr<juce::FileChooser> chooser_;
+};
+
+// Tape: the playlist and its transport.
+class TapeView : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit TapeView(Model& model);
+    ~TapeView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh();
+    juce::ComboBox& nodeBox() { return node_; }
+    juce::Button& playButton() { return play_; }
+    size_t items() const { return items_.size(); }
+
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void timerCallback() override { refresh(); }
+    uint32_t node() const;
+    Model& model_;
+    juce::ComboBox node_;
+    juce::TextButton add_{"Add files..."}, play_{"Play"}, pause_{"Pause"}, next_{"Next"}, clear_{"Clear"};
+    juce::Label position_;
+    std::vector<std::unique_ptr<juce::Label>> items_;
+    std::vector<uint32_t> nodeIds_;
+    std::string shape_;
+    std::unique_ptr<juce::FileChooser> chooser_;
+};
+
 // A plain page whose layout is a function.
 struct Page : juce::Component {
     std::function<void()> layout;
@@ -222,6 +274,8 @@ public:
     DevicesView& devices() { return devices_; }
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
+    PadsView& pads() { return pads_; }
+    TapeView& tape() { return tape_; }
     juce::TabbedComponent& tabs() { return tabs_; }
 
 private:
@@ -236,6 +290,8 @@ private:
     DevicesView devices_;
     PluginsView plugins_;
     MidiView midi_;
+    PadsView pads_;
+    TapeView tape_;
     juce::Label status_;
 };
 

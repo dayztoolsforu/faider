@@ -26,6 +26,10 @@
 //       switches mutes, sections, switches and choices at once and glides the rest
 //   {"cmd":"record","node":N,"path":P} / {"cmd":"recordStop","node":N} / {"cmd":"recordings"}
 //       a node's sound (after its fader) to a 32-bit float WAV
+//   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
+//       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
+//   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
+//       / {"cmd":"tape","node"} (playlist, playing, current, position)
 //   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P} / {"cmd":"oscTargetRemove","index":I}
 //       every event, as OSC, to each target (/faider/fader i:node f:db, /faider/mute i:node T|F,
 //       /faider/param i i i f, /faider/bypass i i T|F)
@@ -45,6 +49,7 @@
 #include "faider/control/WebSocket.h"
 #include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
+#include "faider/engine/Players.h"
 #include "faider/engine/Recorder.h"
 
 #include <nlohmann/json.hpp>
@@ -91,6 +96,8 @@ public:
     // A MIDI message from an input: learnt (if learning), else every mapping it matches is applied.
     void midi(const MidiMessage& message);
     void setMidiDevices(std::vector<std::string> names) { midiDevices_ = std::move(names); }
+    // How pads and tape open files (the platform's decoder). Without it they can't load.
+    void setAudioOpener(engine::AudioOpener opener) { opener_ = std::move(opener); }
     bool learning() const { return learning_.has_value(); }
 
     // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
@@ -120,6 +127,12 @@ private:
     void glideStep();
     std::map<std::string, Json> scenes_;
     std::map<uint32_t, std::shared_ptr<engine::Recorder>> recordings_;
+    engine::AudioOpener opener_;
+    std::map<uint32_t, std::shared_ptr<engine::PadPlayer>> pads_;
+    std::map<uint32_t, std::shared_ptr<engine::TapePlayer>> tapes_;
+    void bindPlayers();
+    engine::PadPlayer* padsOf(const Json& request);
+    engine::TapePlayer* tapeOf(const Json& request);
     struct Glide {
         uint32_t node = 0, slot = 0, param = 0;
         bool fader = false;

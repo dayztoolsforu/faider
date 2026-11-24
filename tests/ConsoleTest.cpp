@@ -170,6 +170,24 @@ void console() {
     main.midi().refresh();
     CHECK(main.midi().rows() == 1);
 
+    // Pads and tape pages: a pads source and a tape source appear in their pages.
+    CHECK(model.addNode("source", "Pads", 2, "pads").empty());
+    CHECK(model.addNode("source", "Tape", 2, "tape").empty());
+    model.dispatchPendingMessages();
+    main.pads().setSize(800, 600);
+    main.pads().refresh();
+    CHECK(main.pads().nodeBox().getNumItems() == 1);
+    main.pads().pad(0).onClick();  // empty: refused, said why
+    CHECK(model.lastError().find("empty") != std::string::npos);
+    main.pads().setBank(2);
+    CHECK(main.pads().pad(0).getButtonText().startsWith("33"));
+    CHECK(drawn(main.pads().createComponentSnapshot(main.pads().getLocalBounds())) > 0.05f);
+    main.tape().setSize(800, 600);
+    main.tape().refresh();
+    CHECK(main.tape().nodeBox().getNumItems() == 1 && main.tape().items() == 0);
+    main.tape().playButton().onClick();
+    CHECK(model.lastError().empty());
+
     // Keys: the voice keyed from the mic.
     CHECK(model.setKey(mic, voice).empty() && model.keyOf(voice) == mic);
     CHECK(model.clearKey(voice).empty() && !model.keyOf(voice));
@@ -182,6 +200,7 @@ void console() {
     CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.001f);
 
     // Removing the selected node clears the selection.
+    model.select(voice);
     CHECK(model.removeNode(voice).empty());
     CHECK(model.selected() == 0);
     CHECK(!model.node(voice));

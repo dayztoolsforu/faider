@@ -7,6 +7,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/windows/Binder.h"
+#include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 #include "faider/hosts/Extensions.h"
@@ -48,6 +49,7 @@ public:
         const size_t extensions = extensions_.loadFolder(hosts::Extensions::folder(), scanTool.toStdString());
         if (extensions) info += "  |  " + std::to_string(extensions) + " extensions";
         controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_, &extensions_);
+        controller_->setAudioOpener(windows::openAudioFile);
         binder_ = std::make_unique<windows::Binder>(host_);
         controller_->onGraphChanged = [this] { binder_->sync(); };
 

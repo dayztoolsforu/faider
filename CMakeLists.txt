@@ -58,7 +58,8 @@ add_library(faider_core STATIC
     core/src/modifiers/Strip.cpp
     core/src/engine/Engine.cpp
     core/src/engine/DriftFifo.cpp
-    core/src/engine/Recorder.cpp)
+    core/src/engine/Recorder.cpp
+    core/src/engine/Players.cpp)
 target_include_directories(faider_core PUBLIC core/include)
 target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)
@@ -71,9 +72,10 @@ add_library(faider_windows STATIC
     platform/windows/src/AsioDevice.cpp
     platform/windows/src/AudioHost.cpp
     platform/windows/src/Binder.cpp
-    platform/windows/src/MidiInputs.cpp)
+    platform/windows/src/MidiInputs.cpp
+    platform/windows/src/MediaFile.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid)
 
 # Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
 # ignored). Optional: without it, ASIO drivers are listed but not opened.
@@ -228,7 +230,7 @@ target_link_libraries(faider PRIVATE faider_control faider_windows shell32)
 faider_warnings(faider)
 
 enable_testing()
-foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest DriftFifoTest WindowsDevicesTest AudioHostTest)
+foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest DriftFifoTest PlayersTest WindowsDevicesTest AudioHostTest)
     add_executable(${test} tests/${test}.cpp)
     target_link_libraries(${test} PRIVATE faider_core)
     faider_warnings(${test})
@@ -270,6 +272,12 @@ target_compile_definitions(ControlTest PRIVATE
     FAIDER_STREAMDECK_PLUGIN="${CMAKE_SOURCE_DIR}/plugins/streamdeck/dev.faider.sdPlugin/bin/plugin.js")
 faider_warnings(ControlTest)
 add_test(NAME ControlTest COMMAND ControlTest)
+
+# Real files through Media Foundation, and pads and tape through the controller.
+add_executable(MediaTest tests/MediaTest.cpp)
+target_link_libraries(MediaTest PRIVATE faider_control faider_windows)
+faider_warnings(MediaTest)
+add_test(NAME MediaTest COMMAND MediaTest)
 
 # The console, headless (offscreen components; no window is shown).
 juce_add_console_app(ConsoleTest)

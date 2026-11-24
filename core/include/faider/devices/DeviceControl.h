@@ -61,6 +61,7 @@ public:
 class DeviceControl {
 public:
     explicit DeviceControl(DeviceBackend& backend) : backend_(backend) {}
+    DeviceBackend& backend() const { return backend_; }
 
     // The device a key means now: the present device with its id, otherwise the one present
     // device of that flow with its name. None if absent or the name is ambiguous.

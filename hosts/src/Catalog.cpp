@@ -54,6 +54,12 @@ const faider_modifier_descriptor* Catalog::find(const std::string& modifierId) c
 
 size_t Catalog::size() const { return entries_.size(); }
 
+std::vector<const faider_modifier_descriptor*> Catalog::all() const {
+    std::vector<const faider_modifier_descriptor*> out;
+    for (const auto& e : entries_) out.push_back(&e->descriptor);
+    return out;
+}
+
 const PluginInfo* infoOf(const faider_modifier_descriptor* descriptor) {
     if (!descriptor || !descriptor->context) return nullptr;
     const faider_modifier_vtable* v = descriptor->vtable;

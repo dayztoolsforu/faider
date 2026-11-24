@@ -1,0 +1,371 @@
+#include "faider/control/Controller.h"
+
+#include "faider/hosts/Catalog.h"
+#include "faider/modifiers/Builtins.h"
+
+namespace faider::control {
+
+namespace {
+
+using graph::NodeId;
+using graph::NodeKind;
+
+const char* kindName(NodeKind k) {
+    switch (k) {
+        case NodeKind::Source: return "source";
+        case NodeKind::Channel: return "channel";
+        case NodeKind::Bus: return "bus";
+        case NodeKind::Output: return "output";
+    }
+    return "?";
+}
+
+std::optional<NodeKind> kindOf(const std::string& s) {
+    if (s == "source") return NodeKind::Source;
+    if (s == "channel") return NodeKind::Channel;
+    if (s == "bus") return NodeKind::Bus;
+    if (s == "output") return NodeKind::Output;
+    return std::nullopt;
+}
+
+Json fail(const std::string& why) { return {{"ok", false}, {"error", why}}; }
+
+// A JSON field, checked: throws with a readable message (caught by handle).
+template <class T>
+T field(const Json& j, const char* name) {
+    if (!j.is_object() || !j.contains(name)) throw std::runtime_error(std::string("missing \"") + name + "\"");
+    try {
+        return j.at(name).get<T>();
+    } catch (const Json::exception&) {
+        throw std::runtime_error(std::string("\"") + name + "\" has the wrong type");
+    }
+}
+
+uint32_t nodeIdField(const Json& j, const char* name) {
+    const auto v = field<int64_t>(j, name);
+    if (v <= 0 || v > 0xFFFFFFFFLL) throw std::runtime_error(std::string("\"") + name + "\" isn't a node id");
+    return static_cast<uint32_t>(v);
+}
+
+graph::Edit editOf(const Json& e) {
+    const auto op = field<std::string>(e, "op");
+    if (op == "addNode") {
+        graph::Node n;
+        n.id = NodeId{nodeIdField(e, "id")};
+        auto kind = kindOf(field<std::string>(e, "kind"));
+        if (!kind) throw std::runtime_error("unknown node kind");
+        n.kind = *kind;
+        n.name = field<std::string>(e, "name");
+        n.channels = e.contains("channels") ? field<uint32_t>(e, "channels") : 2;
+        if (e.contains("device")) n.deviceKey = field<std::string>(e, "device");
+        return graph::AddNode{n};
+    }
+    if (op == "removeNode") return graph::RemoveNode{NodeId{nodeIdField(e, "id")}};
+    const NodeId from{nodeIdField(e, "from")}, to{nodeIdField(e, "to")};
+    if (op == "connect") return graph::Connect{from, to};
+    if (op == "disconnect") return graph::Disconnect{from, to};
+    if (op == "connectKey") return graph::ConnectKey{from, to};
+    if (op == "disconnectKey") return graph::DisconnectKey{from, to};
+    throw std::runtime_error("unknown edit \"" + op + "\"");
+}
+
+Json paramsOf(const modifiers::Modifier& m) {
+    Json params = Json::array();
+    for (uint32_t i = 0; i < m.paramCount(); ++i) {
+        faider_param_info p{};
+        if (!m.paramInfo(i, p)) continue;
+        params.push_back({{"id", p.id}, {"name", p.name}, {"unit", p.unit}, {"min", p.min_value}, {"max", p.max_value},
+                          {"default", p.default_value}, {"value", m.param(p.id)},
+                          {"switch", (p.flags & FAIDER_PARAM_BOOLEAN) != 0}, {"stepped", (p.flags & FAIDER_PARAM_STEPPED) != 0},
+                          {"readOnly", (p.flags & FAIDER_PARAM_OUTPUT) != 0}});
+    }
+    return params;
+}
+
+}  // namespace
+
+Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, hosts::Catalog* catalog)
+    : engine_(engine), devices_(devices), catalog_(catalog) {}
+
+const faider_modifier_descriptor* Controller::findModifier(const std::string& id) const {
+    if (auto* d = builtin::find(id.c_str())) return d;
+    return catalog_ ? catalog_->find(id) : nullptr;
+}
+
+Json Controller::graphJson() const {
+    Json nodes = Json::array(), edges = Json::array();
+    for (const auto& n : engine_.graph().nodes()) {
+        Json j = {{"id", n.id.value}, {"kind", kindName(n.kind)}, {"name", n.name}, {"channels", n.channels}, {"latency", n.latencyFrames}};
+        if (!n.deviceKey.empty()) j["device"] = n.deviceKey;
+        nodes.push_back(j);
+    }
+    for (const auto& e : engine_.graph().edges()) edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
+    return {{"nodes", nodes}, {"edges", edges}};
+}
+
+Json Controller::stackJson(uint32_t node) const {
+    auto stack = engine_.stack(NodeId{node});
+    Json slots = Json::array();
+    if (!stack) return slots;
+    for (size_t i = 0; i < stack->size(); ++i) {
+        const auto& m = stack->at(i);
+        slots.push_back({{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"latency", m.latencyFrames()},
+                         {"level", m.level()}, {"params", paramsOf(m)}});
+    }
+    return slots;
+}
+
+std::string Controller::buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out) const {
+    if (!slots.is_array()) return "\"slots\" isn't a list";
+    auto stack = std::make_shared<modifiers::Stack>(engine_.sampleRate(), engine_.maxFrames(), node.channels);
+    for (size_t i = 0; i < slots.size(); ++i) {
+        const Json& s = slots[i];
+        const std::string id = field<std::string>(s, "modifier");
+        const auto* d = findModifier(id);
+        if (!d) return "slot " + std::to_string(i) + ": no modifier \"" + id + "\"";
+        if (auto e = stack->insert(stack->size(), d); e != modifiers::LoadError::None)
+            return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
+        auto& m = stack->at(stack->size() - 1);
+        if (s.contains("params")) {
+            if (!s["params"].is_object()) return "slot " + std::to_string(i) + ": \"params\" isn't an object";
+            for (const auto& [key, value] : s["params"].items()) {
+                uint32_t param = 0;
+                try {
+                    param = static_cast<uint32_t>(std::stoul(key));
+                } catch (...) {
+                    return "slot " + std::to_string(i) + ": parameter \"" + key + "\" isn't a number";
+                }
+                if (!value.is_number() || !m.setParam(param, value.get<float>()))
+                    return "slot " + std::to_string(i) + ": parameter " + key + " can't be set to " + value.dump();
+            }
+        }
+        if (s.contains("bypassed")) stack->setBypassed(stack->size() - 1, field<bool>(s, "bypassed"));
+    }
+    out = std::move(stack);
+    return {};
+}
+
+Json Controller::handle(const Json& request) {
+    Json reply;
+    try {
+        const auto cmd = field<std::string>(request, "cmd");
+        if (cmd == "graph") {
+            reply = graphJson();
+        } else if (cmd == "apply") {
+            const Json& list = request.at("edits");
+            if (!list.is_array()) throw std::runtime_error("\"edits\" isn't a list");
+            std::vector<graph::Edit> edits;
+            for (const Json& e : list) edits.push_back(editOf(e));
+            if (auto rejection = engine_.apply(edits))
+                return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            if (onGraphChanged) onGraphChanged();
+        } else if (cmd == "stack") {
+            const uint32_t node = nodeIdField(request, "node");
+            if (!engine_.graph().find(NodeId{node})) return fail("no such node");
+            auto stack = engine_.stack(NodeId{node});
+            reply = {{"node", node}, {"slots", stackJson(node)}, {"input", stack ? stack->inputLevel() : 0.0f}};
+        } else if (cmd == "setStack") {
+            const uint32_t node = nodeIdField(request, "node");
+            const graph::Node* n = engine_.graph().find(NodeId{node});
+            if (!n) return fail("no such node");
+            if (n->kind == NodeKind::Source) return fail("a source has no stack");
+            std::shared_ptr<modifiers::Stack> stack;
+            if (auto why = buildStack(*n, request.at("slots"), stack); !why.empty()) return fail(why);
+            if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
+        } else if (cmd == "setParam" || cmd == "setBypassed") {
+            const uint32_t node = nodeIdField(request, "node");
+            const auto slot = field<uint32_t>(request, "slot");
+            auto stack = engine_.stack(NodeId{node});
+            if (!stack || slot >= stack->size()) return fail("no such slot");
+            engine::EngineError e;
+            if (cmd == "setParam") {
+                const auto param = field<uint32_t>(request, "param");
+                const auto value = field<float>(request, "value");
+                // Checked here so a bad request is refused now, not dropped on the audio thread.
+                faider_param_info info{};
+                bool found = false;
+                for (uint32_t i = 0; i < stack->at(slot).paramCount() && !found; ++i)
+                    found = stack->at(slot).paramInfo(i, info) && info.id == param;
+                if (!found) return fail("no such parameter");
+                if (info.flags & FAIDER_PARAM_OUTPUT) return fail("that parameter is read-only");
+                if (!(value == value)) return fail("not a number");
+                e = engine_.setParam(NodeId{node}, slot, param, value);
+            } else {
+                e = engine_.setBypassed(NodeId{node}, slot, field<bool>(request, "bypassed"));
+            }
+            if (e == engine::EngineError::QueueFull) return fail("busy: try again");
+            if (e != engine::EngineError::None) return fail("no such slot");
+        } else if (cmd == "modifiers") {
+            Json list = Json::array();
+            for (const auto* d : builtin::all()) list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", true}});
+            if (catalog_)
+                for (const auto* d : catalog_->all())
+                    list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", false},
+                                    {"format", hosts::toString(hosts::infoOf(d)->format)}});
+            reply["modifiers"] = list;
+        } else if (cmd == "meters") {
+            Json nodes = Json::object();
+            for (const auto& n : engine_.graph().nodes()) {
+                auto stack = engine_.stack(n.id);
+                if (!stack) continue;
+                Json slots = Json::array();
+                for (size_t i = 0; i < stack->size(); ++i) slots.push_back(stack->at(i).level());
+                nodes[std::to_string(n.id.value)] = {{"input", stack->inputLevel()},
+                                                     {"output", stack->size() ? stack->at(stack->size() - 1).level() : stack->inputLevel()},
+                                                     {"slots", slots}};
+            }
+            reply["meters"] = nodes;
+        } else if (cmd == "devices" || cmd == "setVolume" || cmd == "setMuted" || cmd == "setDefault") {
+            if (!devices_) return fail("device control isn't available");
+            if (cmd == "devices") {
+                Json list = Json::array();
+                for (const auto& d : devices_->backend().list()) {
+                    Json j = {{"id", d.id}, {"name", d.name}, {"flow", d.flow == devices::Flow::Render ? "playback" : "recording"}, {"present", d.present}};
+                    if (auto s = devices_->backend().state(d.id)) {
+                        j["volume"] = s->volume;
+                        j["muted"] = s->muted;
+                        j["default"] = {{"console", s->defaultFor[0]}, {"multimedia", s->defaultFor[1]}, {"communications", s->defaultFor[2]}};
+                    }
+                    list.push_back(j);
+                }
+                reply["devices"] = list;
+            } else {
+                const auto id = field<std::string>(request, "device");
+                devices::DeviceError e = devices::DeviceError::None;
+                if (cmd == "setVolume") e = devices_->setVolume(id, field<float>(request, "value"));
+                else if (cmd == "setMuted") e = devices_->setMuted(id, field<bool>(request, "muted"));
+                else {
+                    const auto role = field<std::string>(request, "role");
+                    const int r = role == "console" ? 0 : role == "multimedia" ? 1 : role == "communications" ? 2 : -1;
+                    if (r < 0) return fail("unknown role");
+                    e = devices_->setDefault(id, static_cast<devices::Role>(r));
+                }
+                if (e != devices::DeviceError::None) return fail(devices::toString(e));
+            }
+        } else if (cmd == "session") {
+            reply["session"] = session();
+        } else if (cmd == "loadSession") {
+            if (auto why = loadSession(request.at("session")); !why.empty()) return fail(why);
+        } else {
+            return fail("unknown command \"" + cmd + "\"");
+        }
+    } catch (const std::exception& e) {
+        return fail(e.what());
+    }
+    reply["ok"] = true;
+    return reply;
+}
+
+std::string Controller::handle(const std::string& request) {
+    Json parsed = Json::parse(request, nullptr, false);
+    Json reply = parsed.is_discarded() ? fail("not JSON") : handle(parsed);
+    if (!parsed.is_discarded() && parsed.is_object() && parsed.contains("id")) reply["id"] = parsed["id"];
+    return reply.dump();
+}
+
+std::optional<Json> Controller::fromOsc(const OscMessage& m) {
+    auto num = [&](size_t i) -> std::optional<double> {
+        if (i >= m.args.size()) return std::nullopt;
+        if (auto* v = std::get_if<int32_t>(&m.args[i])) return *v;
+        if (auto* v = std::get_if<float>(&m.args[i])) return *v;
+        return std::nullopt;
+    };
+    auto flag = [&](size_t i) -> std::optional<bool> {
+        if (i >= m.args.size()) return std::nullopt;
+        if (auto* v = std::get_if<bool>(&m.args[i])) return *v;
+        if (auto n = num(i)) return *n >= 0.5;
+        return std::nullopt;
+    };
+    auto text = [&](size_t i) -> std::optional<std::string> {
+        if (i < m.args.size())
+            if (auto* v = std::get_if<std::string>(&m.args[i])) return *v;
+        return std::nullopt;
+    };
+    if (m.address == "/faider/param" && num(0) && num(1) && num(2) && num(3))
+        return Json{{"cmd", "setParam"}, {"node", static_cast<int64_t>(*num(0))}, {"slot", static_cast<int64_t>(*num(1))},
+                    {"param", static_cast<int64_t>(*num(2))}, {"value", *num(3)}};
+    if (m.address == "/faider/bypass" && num(0) && num(1) && flag(2))
+        return Json{{"cmd", "setBypassed"}, {"node", static_cast<int64_t>(*num(0))}, {"slot", static_cast<int64_t>(*num(1))}, {"bypassed", *flag(2)}};
+    if (m.address == "/faider/volume" && text(0) && num(1)) return Json{{"cmd", "setVolume"}, {"device", *text(0)}, {"value", *num(1)}};
+    if (m.address == "/faider/mute" && text(0) && flag(1)) return Json{{"cmd", "setMuted"}, {"device", *text(0)}, {"muted", *flag(1)}};
+    return std::nullopt;
+}
+
+void Controller::serve(WebSocketServer* ws, OscServer* osc) {
+    if (ws)
+        for (const auto& m : ws->take()) ws->send(m.client, handle(m.text));
+    if (osc)
+        for (const auto& m : osc->take())
+            if (auto command = fromOsc(m)) handle(*command);
+    tick();
+}
+
+void Controller::tick() {
+    engine_.refreshLatency();
+    engine_.collect();
+}
+
+Json Controller::session() const {
+    Json s = graphJson();
+    s["version"] = 1;
+    Json stacks = Json::object();
+    for (const auto& n : engine_.graph().nodes()) {
+        auto stack = engine_.stack(n.id);
+        if (!stack || stack->size() == 0) continue;
+        Json slots = Json::array();
+        for (size_t i = 0; i < stack->size(); ++i) {
+            const auto& m = stack->at(i);
+            Json params = Json::object();
+            for (uint32_t k = 0; k < m.paramCount(); ++k) {
+                faider_param_info p{};
+                if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
+            }
+            slots.push_back({{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}});
+        }
+        stacks[std::to_string(n.id.value)] = slots;
+    }
+    s["stacks"] = stacks;
+    return s;
+}
+
+std::string Controller::loadSession(const Json& s) {
+    try {
+        if (!s.is_object() || field<int>(s, "version") != 1) return "not a version 1 session";
+        // Everything is checked and built before anything changes.
+        std::vector<graph::Edit> edits;
+        for (const auto& n : engine_.graph().nodes()) edits.push_back(graph::RemoveNode{n.id});
+        std::vector<graph::Node> nodes;
+        for (const Json& n : s.at("nodes")) {
+            Json add = n;
+            add["op"] = "addNode";
+            auto e = editOf(add);
+            nodes.push_back(std::get<graph::AddNode>(e).node);
+            edits.push_back(e);
+        }
+        for (const Json& e : s.at("edges")) {
+            Json edge = e;
+            edge["op"] = e.value("key", false) ? "connectKey" : "connect";
+            edits.push_back(editOf(edge));
+        }
+        auto check = graph::Graph{}.apply(std::vector<graph::Edit>(edits.begin() + static_cast<std::ptrdiff_t>(engine_.graph().nodes().size()), edits.end()));
+        if (!check.succeeded()) return std::string("the session's graph is invalid: ") + graph::toString(check.rejection().error);
+        std::vector<std::pair<NodeId, std::shared_ptr<modifiers::Stack>>> stacks;
+        if (s.contains("stacks"))
+            for (const auto& [key, slots] : s["stacks"].items()) {
+                const NodeId id{static_cast<uint32_t>(std::stoul(key))};
+                const graph::Node* node = check.value().find(id);
+                if (!node || node->kind == NodeKind::Source) return "a stack for node " + key + ", which can't have one";
+                std::shared_ptr<modifiers::Stack> stack;
+                if (auto why = buildStack(*node, slots, stack); !why.empty()) return "node " + key + ": " + why;
+                stacks.emplace_back(id, std::move(stack));
+            }
+        if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
+        for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
+        if (onGraphChanged) onGraphChanged();
+        return {};
+    } catch (const std::exception& e) {
+        return std::string("the session is malformed: ") + e.what();
+    }
+}
+
+}  // namespace faider::control

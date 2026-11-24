@@ -107,7 +107,12 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    - 4a. Plugin state in sessions (CLAP state, VST3 get/setState, LV2 state extension)
    - 4b. Plugin editors (their own windows): with the console UI, milestone 7
    - 4c. VST3 parameters as plain values (now VST3's own 0..1), and LV2 features beyond URID
-5. **Control** protocol, then the OBS and Stream Deck integrations.
+5. **Control** protocol, then the OBS and Stream Deck integrations. *(done: control/ — one JSON command set
+   (graph, stacks, parameters, devices, meters, sessions) over WebSocket (127.0.0.1, foreign web pages
+   refused) and OSC; an obs-websocket 5 client with rules (OBS events -> Faider commands); a Stream
+   Deck plugin (plugins/streamdeck, no dependencies); and the `faider` program that runs it all on
+   the devices)*
+   Follow-ups: 5a. MIDI mapping (the old Faider had it); 5b. more integrations (Discord, DAWs)
 6. **Plugin** build of the strip. *(done early, as test subjects for the hosts: every built-in as a
    CLAP (Faider.clap), a VST3 (Faider.vst3 bundle) and an LV2 plugin (Faider.lv2 bundle, .ttl
    generated from the modifiers' own tables))*

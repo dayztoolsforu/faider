@@ -1,0 +1,345 @@
+// The control protocol: crypto against published vectors, the JSON commands, sessions, the
+// WebSocket (and refusing a foreign web page), OSC, OBS (against a stand-in OBS with a password),
+// and the Stream Deck plugin end to end through Node (skipped without Node).
+
+#include "Check.h"
+#include "faider/control/Controller.h"
+#include "faider/control/Crypto.h"
+#include "faider/control/Obs.h"
+#include "faider/control/Osc.h"
+#include "faider/control/WebSocket.h"
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <thread>
+
+#define NOMINMAX
+#include <windows.h>
+
+using namespace faider;
+using control::Json;
+
+namespace {
+
+std::string hexOf(const auto& a) { return control::hex(a.data(), a.size()); }
+std::string b64(const std::string& s) { return control::base64(reinterpret_cast<const uint8_t*>(s.data()), s.size()); }
+
+void crypto() {
+    CHECK(hexOf(control::sha1("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    CHECK(hexOf(control::sha1("")) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    CHECK(hexOf(control::sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(hexOf(control::sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    // 56 bytes: the padding crosses into a second block.
+    CHECK(hexOf(control::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) ==
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    CHECK(b64("Man") == "TWFu" && b64("Ma") == "TWE=" && b64("M") == "TQ==" && b64("") == "");
+    CHECK(control::acceptKeyFor("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // RFC 6455's example
+
+    CHECK(control::originAllowed(""));
+    CHECK(control::originAllowed("null"));
+    CHECK(control::originAllowed("http://localhost:3000"));
+    CHECK(control::originAllowed("http://127.0.0.1"));
+    CHECK(control::originAllowed("file://"));
+    CHECK(!control::originAllowed("https://evil.example"));
+    CHECK(!control::originAllowed("http://localhost.evil.example"));  // not localhost
+    CHECK(!control::originAllowed("http://127.0.0.1.evil.example"));
+}
+
+Json ok(control::Controller& c, const Json& request) {
+    Json r = c.handle(request);
+    if (!r.value("ok", false)) std::printf("  refused: %s -> %s\n", request.dump().c_str(), r.dump().c_str());
+    return r;
+}
+
+const Json kGraph = {{"cmd", "apply"},
+                     {"edits",
+                      {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "Mic"}, {"channels", 1}},
+                       {{"op", "addNode"}, {"id", 10}, {"kind", "channel"}, {"name", "Voice"}},
+                       {{"op", "addNode"}, {"id", 30}, {"kind", "output"}, {"name", "Speakers"}, {"device", "master"}},
+                       {{"op", "connect"}, {"from", 1}, {"to", 10}},
+                       {{"op", "connect"}, {"from", 10}, {"to", 30}}}}};
+
+void commands() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    int changes = 0;
+    c.onGraphChanged = [&] { ++changes; };
+    CHECK(ok(c, kGraph)["ok"] == true);
+    CHECK(changes == 1);
+    Json g = ok(c, {{"cmd", "graph"}});
+    CHECK(g["nodes"].size() == 3 && g["edges"].size() == 2);
+    CHECK(g["nodes"][2]["device"] == "master");
+
+    // Refusals say why, and change nothing.
+    Json bad = c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "connect"}, {"from", 1}, {"to", 30}}}}});
+    CHECK(bad["ok"] == false && bad["error"].get<std::string>().find("edit 0") != std::string::npos);
+    CHECK(c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "explode"}}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", -3}, {"kind", "bus"}, {"name", "x"}}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "nope"}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", 5}})["ok"] == false);
+    CHECK(changes == 1);
+    CHECK(c.handle(std::string("{not json")).find("not JSON") != std::string::npos);
+    CHECK(Json::parse(c.handle(std::string(R"({"cmd":"graph","id":"abc"})")))["id"] == "abc");
+
+    // A stack: gate (out) then gain at -6 dB.
+    CHECK(ok(c, {{"cmd", "setStack"}, {"node", 10},
+                 {"slots", {{{"modifier", "dev.faider.gate"}, {"bypassed", true}},
+                            {{"modifier", "dev.faider.gain"}, {"params", {{"0", -6.0}}}}}}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.nothing"}}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gain"}, {"params", {{"0", 99.0}}}}}}})["ok"] ==
+          true);  // (clamped to +24, as every host set is)
+    CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 1}, {"slots", Json::array()}})["ok"] == false);
+    ok(c, {{"cmd", "setStack"}, {"node", 10},
+           {"slots", {{{"modifier", "dev.faider.gate"}, {"bypassed", true}}, {{"modifier", "dev.faider.gain"}, {"params", {{"0", -6.0}}}}}}});
+    Json s = ok(c, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s["slots"].size() == 2 && s["slots"][0]["bypassed"] == true);
+    CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
+
+    // Parameters are checked now and applied by the audio thread's next block.
+    CHECK(ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 1}, {"param", 0}, {"value", 3.0}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "setParam"}, {"node", 10}, {"slot", 1}, {"param", 9}, {"value", 3.0}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "setParam"}, {"node", 10}, {"slot", 7}, {"param", 0}, {"value", 3.0}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "setParam"}, {"node", 10}, {"slot", 0}, {"param", 11}, {"value", 1.0}})["error"] ==
+          "that parameter is read-only");  // the gate's "Open" reading
+    e.process(256);
+    CHECK(std::fabs(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"][1]["params"][0]["value"].get<float>() - 3.0f) < 1e-4f);
+    CHECK(ok(c, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", false}})["ok"] == true);
+    e.process(256);
+    CHECK(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"][0]["bypassed"] == false);
+
+    Json m = ok(c, {{"cmd", "modifiers"}});
+    CHECK(m["modifiers"].size() == 16);
+    CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
+    CHECK(c.handle(Json{{"cmd", "devices"}})["error"] == "device control isn't available");
+
+    // A session: out and back in, into a fresh engine.
+    Json session = ok(c, {{"cmd", "session"}})["session"];
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(session).empty());
+    Json s2 = ok(c2, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s2["slots"].size() == 2 && s2["slots"][0]["modifier"] == "dev.faider.gate" && s2["slots"][0]["bypassed"] == false);
+    CHECK(std::fabs(s2["slots"][1]["params"][0]["value"].get<float>() - 3.0f) < 1e-4f);
+    CHECK(ok(c2, {{"cmd", "graph"}})["edges"].size() == 2);
+
+    // A broken session changes nothing.
+    Json broken = session;
+    broken["edges"].push_back({{"from", 1}, {"to", 30}});  // a source straight to an output
+    CHECK(!c2.loadSession(broken).empty());
+    Json wrongStack = session;
+    wrongStack["stacks"]["10"][0]["modifier"] = "dev.faider.missing";
+    CHECK(!c2.loadSession(wrongStack).empty());
+    CHECK(!c2.loadSession(Json{{"version", 99}}).empty());
+    CHECK(ok(c2, {{"cmd", "graph"}})["nodes"].size() == 3);
+    CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
+}
+
+void webSocket() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    control::WebSocketServer server;
+    std::string error;
+    CHECK(server.start(0, error));
+    std::atomic<bool> stop{false};
+    std::thread control([&] {
+        while (!stop) {
+            c.serve(&server, nullptr);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
+
+    control::WebSocketClient client;
+    CHECK(client.connect("127.0.0.1", server.port(), "/", error));
+    CHECK(client.send(kGraph.dump()));
+    auto reply = client.receive(2000);
+    CHECK(reply && Json::parse(*reply)["ok"] == true);
+    CHECK(client.send(R"({"cmd":"graph","id":7})"));
+    reply = client.receive(2000);
+    CHECK(reply && Json::parse(*reply)["id"] == 7 && Json::parse(*reply)["nodes"].size() == 3);
+
+    // A big message (the 64-bit length form) both ways.
+    Json big = {{"cmd", "nope"}, {"padding", std::string(200000, 'x')}};
+    CHECK(client.send(big.dump()));
+    reply = client.receive(3000);
+    CHECK(reply && Json::parse(*reply)["ok"] == false);
+
+    // A page on another site is turned away; a local one is let in.
+    control::WebSocketClient evil, local;
+    const uint32_t refusedBefore = server.refused();
+    CHECK(!evil.connect("127.0.0.1", server.port(), "/", error, 2000, "https://evil.example"));
+    CHECK(server.refused() == refusedBefore + 1);
+    CHECK(local.connect("127.0.0.1", server.port(), "/", error, 2000, "http://localhost:8080"));
+    stop = true;
+    control.join();
+}
+
+void osc() {
+    control::OscMessage m{"/faider/param", {int32_t{10}, int32_t{1}, int32_t{0}, -12.5f}};
+    const std::string packet = control::buildOsc(m);
+    CHECK(packet.size() % 4 == 0);
+    auto back = control::parseOsc(reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
+    CHECK(back.size() == 1 && back[0].address == "/faider/param" && back[0].args.size() == 4);
+    CHECK(std::get<float>(back[0].args[3]) == -12.5f);
+    // A bundle of two.
+    std::string bundle = std::string("#bundle\0", 8) + std::string(8, '\0');
+    for (const auto& msg : {m, control::OscMessage{"/faider/mute", {std::string("dev"), true}}}) {
+        const std::string p = control::buildOsc(msg);
+        const auto n = static_cast<uint32_t>(p.size());
+        bundle += static_cast<char>(n >> 24) + std::string() + static_cast<char>(n >> 16) + static_cast<char>(n >> 8) + static_cast<char>(n);
+        bundle += p;
+    }
+    auto two = control::parseOsc(reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size());
+    CHECK(two.size() == 2 && two[1].address == "/faider/mute" && std::get<bool>(two[1].args[1]));
+    CHECK(control::parseOsc(reinterpret_cast<const uint8_t*>("junk"), 4).empty());
+
+    auto cmd = control::Controller::fromOsc(m);
+    CHECK(cmd && (*cmd)["cmd"] == "setParam" && (*cmd)["node"] == 10 && (*cmd)["value"] == -12.5);
+    CHECK(!control::Controller::fromOsc({"/faider/param", {int32_t{1}}}));
+    CHECK(!control::Controller::fromOsc({"/elsewhere", {}}));
+
+    // Over UDP into a running controller.
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.gain"}}}}});
+    control::OscServer server;
+    std::string error;
+    CHECK(server.start(0, error));
+    CHECK(control::sendOsc("127.0.0.1", server.port(), m));
+    for (int i = 0; i < 100 && std::fabs(e.stack(graph::NodeId{10})->at(1).param(0) + 12.5f) > 1e-4f; ++i) {
+        c.serve(nullptr, &server);
+        e.process(256);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(std::fabs(e.stack(graph::NodeId{10})->at(1).param(0) + 12.5f) < 1e-4f);
+}
+
+// A stand-in for obs-websocket 5: password "secret"; scene "Gaming"; an event after identifying.
+void obs() {
+    control::WebSocketServer fake;
+    std::string error;
+    CHECK(fake.start(0, error));
+    std::atomic<bool> stop{false};
+    std::thread obsThread([&] {
+        const std::string salt = "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", challenge = "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=";
+        while (!stop) {
+            for (uint64_t client : fake.takeJoined())
+                fake.send(client, Json{{"op", 0}, {"d", {{"obsWebSocketVersion", "5.5.0"}, {"rpcVersion", 1},
+                                                         {"authentication", {{"challenge", challenge}, {"salt", salt}}}}}}.dump());
+            for (const auto& msg : fake.take()) {
+                Json m = Json::parse(msg.text);
+                const int op = m["op"];
+                if (op == 1) {
+                    if (m["d"].value("authentication", "") == control::ObsClient::authFor("secret", salt, challenge)) {
+                        fake.send(msg.client, Json{{"op", 2}, {"d", {{"negotiatedRpcVersion", 1}}}}.dump());
+                        fake.send(msg.client, Json{{"op", 5}, {"d", {{"eventType", "CurrentProgramSceneChanged"}, {"eventIntent", 4},
+                                                                     {"eventData", {{"sceneName", "Gaming"}}}}}}.dump());
+                    }
+                } else if (op == 6) {
+                    const std::string type = m["d"]["requestType"];
+                    Json response = {{"requestType", type}, {"requestId", m["d"]["requestId"]}};
+                    if (type == "GetCurrentProgramScene") {
+                        response["requestStatus"] = {{"result", true}, {"code", 100}};
+                        response["responseData"] = {{"currentProgramSceneName", "Gaming"}};
+                    } else if (type == "SetInputMute" && m["d"]["requestData"]["inputName"] == "Mic/Aux") {
+                        response["requestStatus"] = {{"result", true}, {"code", 100}};
+                    } else {
+                        response["requestStatus"] = {{"result", false}, {"code", 600}, {"comment", "No source was found"}};
+                    }
+                    fake.send(msg.client, Json{{"op", 7}, {"d", response}}.dump());
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
+
+    control::ObsClient wrong;
+    CHECK(!wrong.connect("127.0.0.1", fake.port(), "guess", error, 1000));
+    control::ObsClient none;
+    CHECK(!none.connect("127.0.0.1", fake.port(), "", error, 1000) && error.find("password") != std::string::npos);
+
+    control::ObsClient obs;
+    CHECK(obs.connect("127.0.0.1", fake.port(), "secret", error));
+    auto scene = obs.currentScene(error);
+    CHECK(scene && *scene == "Gaming");
+    CHECK(obs.setInputMute("Mic/Aux", true, error));
+    CHECK(!obs.setInputMute("Nothing", true, error) && error.find("No source") != std::string::npos);
+
+    // A rule: OBS switches to Gaming -> Faider bypasses the voice channel's gate.
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
+    control::ObsBridge bridge(obs, c);
+    bridge.add({"CurrentProgramSceneChanged", {{"sceneName", "Gaming"}}, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}}});
+    bridge.add({"CurrentProgramSceneChanged", {{"sceneName", "Chatting"}}, {{"cmd", "nope"}}});
+    CHECK(bridge.pump(1000) == 1);
+    CHECK(bridge.replies().size() == 1 && bridge.replies()[0]["ok"] == true);
+    e.process(256);
+    CHECK(e.stack(graph::NodeId{10})->at(0).bypassed.load());
+    stop = true;
+    obsThread.join();
+}
+
+// The Stream Deck plugin under Node, between a stand-in Stream Deck and a running controller.
+void streamDeck() {
+    char node[MAX_PATH] = {};
+    if (!SearchPathA(nullptr, "node.exe", nullptr, MAX_PATH, node, nullptr)) {
+        std::printf("Stream Deck plugin: skipped (no Node.js)\n");
+        return;
+    }
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gain"}}}}});
+    control::WebSocketServer faider, deck;
+    std::string error;
+    CHECK(faider.start(0, error) && deck.start(0, error));
+
+    SetEnvironmentVariableA("FAIDER_PORT", std::to_string(faider.port()).c_str());
+    std::string command = std::string("\"") + node + "\" \"" FAIDER_STREAMDECK_PLUGIN "\" -port " + std::to_string(deck.port()) +
+                          " -pluginUUID test-uuid -registerEvent registerPlugin -info {}";
+    STARTUPINFOA si{sizeof si};
+    PROCESS_INFORMATION pi{};
+    CHECK(CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+
+    bool registered = false, okShown = false;
+    uint64_t deckClient = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < until && !okShown) {
+        c.serve(&faider, nullptr);
+        e.process(256);
+        for (const auto& m : deck.take()) {
+            Json j = Json::parse(m.text);
+            if (j.value("event", "") == "registerPlugin" && j.value("uuid", "") == "test-uuid") {
+                registered = true;
+                deckClient = m.client;
+                deck.send(deckClient, Json{{"event", "keyDown"}, {"action", "dev.faider.param"}, {"context", "key1"},
+                                           {"payload", {{"settings", {{"node", 10}, {"slot", 0}, {"param", 0}, {"value", "-9"}}}}}}.dump());
+            }
+            if (j.value("event", "") == "showOk" && j.value("context", "") == "key1") okShown = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    e.process(256);
+    std::printf("Stream Deck plugin: registered %d, key answered %d\n", registered, okShown);
+    CHECK(registered);
+    CHECK(okShown);
+    CHECK(std::fabs(e.stack(graph::NodeId{10})->at(0).param(0) + 9.0f) < 1e-4f);
+    TerminateProcess(pi.hProcess, 0);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
+}  // namespace
+
+int main() {
+    crypto();
+    commands();
+    webSocket();
+    osc();
+    obs();
+    streamDeck();
+    return finish("ControlTest");
+}

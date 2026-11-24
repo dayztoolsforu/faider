@@ -1,0 +1,75 @@
+#pragma once
+
+// The control protocol: one set of JSON commands for everything outside the engine (the console,
+// the WebSocket, OSC, OBS rules, Stream Deck). Every command is checked before anything changes;
+// a reply is {"ok": true, ...} or {"ok": false, "error": "..."}, with the request's "id" echoed.
+//
+//   {"cmd":"graph"}                                   nodes, edges, keys, latencies
+//   {"cmd":"apply","edits":[{"op":"addNode",...},...]} all or nothing (the graph's rules)
+//       ops: addNode {id,kind,name,channels?,device?} removeNode {id} connect/disconnect {from,to}
+//            connectKey/disconnectKey {from,to}
+//   {"cmd":"stack","node":N}                           slots, parameters, levels
+//   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
+//   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
+//   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
+//   {"cmd":"modifiers"}                                built-ins and catalogued plugins
+//   {"cmd":"meters"}                                   every node's levels
+//   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}
+//       / {"cmd":"setDefault","device":ID,"role":"console|multimedia|communications"}
+//   {"cmd":"session"} / {"cmd":"loadSession","session":{...}}
+//
+// Control thread only (it calls the engine's control side).
+
+#include "faider/control/Osc.h"
+#include "faider/control/WebSocket.h"
+#include "faider/devices/DeviceControl.h"
+#include "faider/engine/Engine.h"
+
+#include <nlohmann/json.hpp>
+
+#include <functional>
+#include <optional>
+#include <string>
+
+namespace faider::hosts {
+class Catalog;
+}
+
+namespace faider::control {
+
+using Json = nlohmann::json;
+
+class Controller {
+public:
+    explicit Controller(engine::Engine& engine, devices::DeviceControl* devices = nullptr, hosts::Catalog* catalog = nullptr);
+
+    Json handle(const Json& request);
+    std::string handle(const std::string& request);  // (malformed JSON gets an error reply)
+
+    // The command an OSC message stands for, if it's one Faider knows.
+    static std::optional<Json> fromOsc(const OscMessage& message);
+
+    // Answers everything waiting on the servers (either may be null), then housekeeping.
+    void serve(WebSocketServer* ws, OscServer* osc);
+    // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step.
+    void tick();
+
+    // Called after the graph changes (apply, loadSession): the program binds devices to new nodes.
+    std::function<void()> onGraphChanged;
+
+    Json session() const;
+    // Replaces the whole graph and its stacks (all or nothing). Empty string: done.
+    std::string loadSession(const Json& session);
+
+private:
+    Json graphJson() const;
+    Json stackJson(uint32_t node) const;
+    const faider_modifier_descriptor* findModifier(const std::string& id) const;
+    std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out) const;
+
+    engine::Engine& engine_;
+    devices::DeviceControl* devices_;
+    hosts::Catalog* catalog_;
+};
+
+}  // namespace faider::control

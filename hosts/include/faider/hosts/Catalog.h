@@ -54,6 +54,7 @@ public:
     const faider_modifier_descriptor* add(const PluginInfo& info);
     const faider_modifier_descriptor* find(const std::string& modifierId) const;
     size_t size() const;
+    std::vector<const faider_modifier_descriptor*> all() const;
 
 private:
     struct Entry;

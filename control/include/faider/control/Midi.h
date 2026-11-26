@@ -28,7 +28,7 @@ struct MidiSource {
 };
 
 struct MidiTarget {
-    std::string action;  // "fader", "param", "mute", "bypass"
+    std::string action;  // "fader", "pan", "param", "mute", "bypass", "pad"
     uint32_t node = 0, slot = 0, param = 0;
 };
 

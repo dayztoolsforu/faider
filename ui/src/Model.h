@@ -46,7 +46,17 @@ public:
     std::string setKey(uint32_t from, uint32_t to);  // replaces the node's key
     std::string clearKey(uint32_t node);
     std::string setFader(uint32_t node, float db);
+    std::string setPan(uint32_t node, float pan);
     std::string setMute(uint32_t node, bool muted);
+    std::string rename(uint32_t node, const std::string& name);
+    std::string setColour(uint32_t node, const std::string& colour);  // "#rrggbb", or "" for the kind's own
+    std::string setOrder(const std::vector<uint32_t>& nodes);
+    std::vector<uint32_t> order() const;  // the strips, as the mixer shows them
+    // Undo and redo (the controller keeps the history); what each would do next, or empty.
+    std::string undo();
+    std::string redo();
+    std::string nextUndo();
+    std::string nextRedo();
     std::string setParam(uint32_t node, uint32_t slot, uint32_t param, float value);
     std::string setBypassed(uint32_t node, uint32_t slot, bool bypassed);
     // Stack edits: the node's current slots (with their parameter values) changed and set again.
@@ -72,6 +82,12 @@ public:
         lastError_ = error;
         sendChangeMessage();
     }
+    // Windows' devices changed: the device list is read again by whoever shows it.
+    void devicesChanged() {
+        ++deviceChanges_;
+        sendChangeMessage();
+    }
+    uint64_t deviceChanges() const { return deviceChanges_; }
 
 private:
     void refresh();
@@ -82,6 +98,7 @@ private:
     Json graph_;
     uint32_t selected_ = 0;
     std::string lastError_;
+    uint64_t deviceChanges_ = 0;
 };
 
 }  // namespace faider::ui

@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <map>
+#include <optional>
 
 using namespace faider::devices;
 
@@ -39,7 +40,57 @@ public:
         for (auto& [other, s] : states) s.defaultFor[static_cast<size_t>(role)] = other == id;
         return true;
     }
+    std::map<std::string, DeviceFormat> formatNow;
+    std::vector<DeviceFormat> offered{{48000, 24, 2, false}, {96000, 24, 2, false}, {48000, 32, 2, true}};
+    std::optional<DeviceFormat> format(const std::string& id) const override {
+        auto it = formatNow.find(id);
+        if (it == formatNow.end()) return std::nullopt;
+        return it->second;
+    }
+    std::vector<DeviceFormat> formats(const std::string&) const override { return offered; }
+    bool setFormat(const std::string& id, const DeviceFormat& f) override {
+        if (refuse) return false;
+        if (!ignoreWrites) formatNow[id] = f;
+        return true;
+    }
+    int enableWrites = 0;
+    bool setEnabled(const std::string& id, bool enabled) override {
+        if (refuse) return false;
+        ++enableWrites;
+        if (ignoreWrites) return true;
+        for (auto& d : devices)
+            if (d.id == id) d.enabled = enabled, d.present = enabled;
+        return true;
+    }
 };
+
+FakeBackend backend();
+
+void formatsAndSwitching() {
+    FakeBackend b = backend();
+    b.formatNow["{speakers}"] = {48000, 24, 2, false};
+    DeviceControl dc(b);
+    // Only a format the device offers; read back.
+    CHECK(dc.setFormat("{speakers}", {96000, 24, 2, false}) == DeviceError::None);
+    CHECK(b.formatNow["{speakers}"].sampleRate == 96000);
+    CHECK(dc.setFormat("{speakers}", {44100, 16, 2, false}) == DeviceError::Unsupported);
+    CHECK(b.formatNow["{speakers}"].sampleRate == 96000);  // (nothing reached the device)
+    CHECK(dc.setFormat("{headset}", {48000, 24, 2, false}) == DeviceError::NotPresent);
+    b.ignoreWrites = true;
+    CHECK(dc.setFormat("{speakers}", {48000, 32, 2, true}) == DeviceError::NotApplied);
+    b.ignoreWrites = false;
+    // Off and on again; what it already is changes nothing (no write at all).
+    CHECK(dc.setEnabled("{speakers}", true) == DeviceError::None && b.enableWrites == 0);
+    CHECK(dc.setEnabled("{speakers}", false) == DeviceError::None && !b.devices[0].enabled);
+    CHECK(dc.setVolume("{speakers}", 0.5f) == DeviceError::NotPresent);  // (off: not present)
+    CHECK(dc.setEnabled("{speakers}", true) == DeviceError::None && b.devices[0].enabled);
+    CHECK(dc.setEnabled("{nowhere}", true) == DeviceError::NotFound);
+    b.ignoreWrites = true;
+    CHECK(dc.setEnabled("{speakers}", false) == DeviceError::NotApplied);
+    b.ignoreWrites = false;
+    b.refuse = true;
+    CHECK(dc.setEnabled("{speakers}", false) == DeviceError::Refused);
+}
 
 FakeBackend backend() {
     FakeBackend b;
@@ -119,5 +170,6 @@ int main() {
     refusesBadRequests();
     reportsWhatTheDeviceDid();
     resolvesByIdThenName();
+    formatsAndSwitching();
     return finish("DeviceControlTest");
 }

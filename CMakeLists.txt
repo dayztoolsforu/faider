@@ -57,6 +57,7 @@ add_library(faider_core STATIC
     core/src/modifiers/Denoise.cpp
     core/src/modifiers/Strip.cpp
     core/src/engine/Engine.cpp
+    core/src/engine/Loudness.cpp
     core/src/engine/DriftFifo.cpp
     core/src/engine/Recorder.cpp
     core/src/engine/Players.cpp)

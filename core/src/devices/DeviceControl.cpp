@@ -1,5 +1,6 @@
 #include "faider/devices/DeviceControl.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace faider::devices {
@@ -16,8 +17,34 @@ const char* toString(DeviceError error) {
         case DeviceError::InvalidValue: return "value out of range";
         case DeviceError::Refused: return "the system refused";
         case DeviceError::NotApplied: return "the device didn't take the change";
+        case DeviceError::Unsupported: return "the device doesn't take that format";
     }
     return "?";
+}
+
+DeviceError DeviceControl::setFormat(const std::string& id, const DeviceFormat& format) {
+    if (DeviceError e = checkPresent(id); e != DeviceError::None) return e;
+    const auto offered = backend_.formats(id);
+    if (std::find(offered.begin(), offered.end(), format) == offered.end()) return DeviceError::Unsupported;
+    if (!backend_.setFormat(id, format)) return DeviceError::Refused;
+    auto now = backend_.format(id);
+    if (!now || !(*now == format)) return DeviceError::NotApplied;
+    return DeviceError::None;
+}
+
+DeviceError DeviceControl::setEnabled(const std::string& id, bool enabled) {
+    auto find = [&]() -> std::optional<DeviceInfo> {
+        for (const DeviceInfo& d : backend_.list())
+            if (d.id == id) return d;
+        return std::nullopt;
+    };
+    const auto before = find();
+    if (!before) return DeviceError::NotFound;
+    if (before->enabled == enabled) return DeviceError::None;
+    if (!backend_.setEnabled(id, enabled)) return DeviceError::Refused;
+    const auto after = find();
+    if (!after || after->enabled != enabled) return DeviceError::NotApplied;
+    return DeviceError::None;
 }
 
 std::optional<DeviceInfo> DeviceControl::resolve(const DeviceKey& key) const {

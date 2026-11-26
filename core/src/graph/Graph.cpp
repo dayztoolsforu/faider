@@ -139,6 +139,13 @@ std::optional<Error> Graph::applyOne(const Edit& edit) {
         edges_.erase(it);
         return std::nullopt;
     }
+    if (auto* rename = std::get_if<Rename>(&edit)) {
+        Node* n = findMutable(rename->id);
+        if (!n) return Error::UnknownNode;
+        if (rename->name.empty()) return Error::EmptyName;
+        n->name = rename->name;
+        return std::nullopt;
+    }
     if (auto* latency = std::get_if<SetLatency>(&edit)) {
         Node* n = findMutable(latency->id);
         if (!n) return Error::UnknownNode;

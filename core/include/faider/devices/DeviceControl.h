@@ -22,6 +22,17 @@ struct DeviceInfo {
     std::string name;  // the friendly name, used when the id is no longer found
     Flow flow = Flow::Render;
     bool present = true;
+    bool enabled = true;  // false: switched off in Windows (Sound settings' "Disable")
+};
+
+// The format a device runs at (Windows' "Default Format": what shared mode mixes to, and what
+// exclusive mode is offered first).
+struct DeviceFormat {
+    uint32_t sampleRate = 0;
+    uint32_t bits = 0;
+    uint32_t channels = 0;
+    bool floating = false;  // 32-bit float rather than integer samples
+    bool operator==(const DeviceFormat&) const = default;
 };
 
 struct DeviceState {
@@ -44,6 +55,7 @@ enum class DeviceError : uint8_t {
     InvalidValue,  // the request itself is out of range
     Refused,       // the system said no
     NotApplied,    // the system said yes but reading back shows otherwise
+    Unsupported,   // the device doesn't take that format
 };
 
 const char* toString(DeviceError error);
@@ -56,6 +68,11 @@ public:
     virtual bool setVolume(const std::string& id, float volume) = 0;
     virtual bool setMuted(const std::string& id, bool muted) = 0;
     virtual bool setDefault(const std::string& id, Role role) = 0;
+    // Formats and switching on and off (a backend without them refuses).
+    virtual std::optional<DeviceFormat> format(const std::string&) const { return std::nullopt; }
+    virtual std::vector<DeviceFormat> formats(const std::string&) const { return {}; }
+    virtual bool setFormat(const std::string&, const DeviceFormat&) { return false; }
+    virtual bool setEnabled(const std::string&, bool) { return false; }
 };
 
 class DeviceControl {
@@ -70,6 +87,11 @@ public:
     DeviceError setVolume(const std::string& id, float volume);
     DeviceError setMuted(const std::string& id, bool muted);
     DeviceError setDefault(const std::string& id, Role role);
+    // Only a format the device lists (formats()); read back after.
+    DeviceError setFormat(const std::string& id, const DeviceFormat& format);
+    // Any device Windows knows (a disabled one isn't present); asking for what it is already
+    // changes nothing.
+    DeviceError setEnabled(const std::string& id, bool enabled);
 
 private:
     DeviceError checkPresent(const std::string& id) const;

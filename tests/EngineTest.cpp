@@ -310,6 +310,98 @@ void fadersAndMutes() {
     CHECK(near(out->channels[0].back(), 0.25f));
 }
 
+void panning() {
+    Engine e(kRate, kBlock);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+             AddNode{node(2, NodeKind::Source, 1)}, AddNode{node(11, NodeKind::Channel, 1)}, AddNode{node(31, NodeKind::Output, 1)},
+             Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}, Connect{NodeId{2}, NodeId{11}}, Connect{NodeId{11}, NodeId{31}}});
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.25f;  // left 0.25, right 0.5
+    auto mono = std::make_shared<ScriptSource>();
+    mono->constant = 0.25f;
+    auto out = std::make_shared<Capture>(), monoOut = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, src);
+    e.attachSource(NodeId{2}, mono);
+    e.attachOutput(NodeId{30}, out);
+    e.attachOutput(NodeId{31}, monoOut);
+    // Centred: nothing changes.
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.25f) && near(out->channels[1].back(), 0.5f));
+    // Hard left: the right side goes (ramped over a block, not stepped), the left stays.
+    CHECK(e.setPan(NodeId{10}, -1.0f) == EngineError::None);
+    out->channels.clear();
+    e.process(kBlock);
+    CHECK(out->channels[1][0] > 0.49f && near(out->channels[1].back(), 0.0f));
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.25f) && out->channels[1].back() == 0.0f);
+    // Half right: the right at full, the left at sqrt(2) cos(3 pi / 8) (equal power).
+    e.setPan(NodeId{10}, 0.5f);
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(std::fabs(out->channels[0].back() - 0.25f * 1.41421356f * std::cos(3.0f * 3.14159265f / 8.0f)) < 1e-4f);
+    CHECK(near(out->channels[1].back(), 0.5f));
+    float l = 0, r = 0;
+    panGains(0.0f, l, r);
+    CHECK(near(l, 1.0f) && near(r, 1.0f));
+    // Clamped; a mono node keeps it but isn't changed by it; a source has none.
+    e.setPan(NodeId{10}, 7.0f);
+    CHECK(e.pan(NodeId{10}) == 1.0f);
+    CHECK(e.setPan(NodeId{11}, -1.0f) == EngineError::None);
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(near(monoOut->channels[0].back(), 0.25f));
+    CHECK(e.setPan(NodeId{1}, 0.0f) == EngineError::WrongKind);
+}
+
+// EBU R128 / BS.1770: a 1 kHz sine at -20 dBFS on both channels of a stereo output reads -20 LUFS
+// (BS.1770's K-weighting is 0 dB at 997 Hz, give or take 0.0x); silence after it is gated out of
+// the integrated reading.
+void loudness() {
+    Engine e(kRate, kBlock);
+    e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+             Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}});
+    struct Sine : SourcePort {
+        double phase = 0.0;
+        bool on = true;
+        void read(float* const* ch, uint32_t channels, uint32_t frames) noexcept override {
+            for (uint32_t i = 0; i < frames; ++i) {
+                const float v = on ? 0.1f * static_cast<float>(std::sin(phase)) : 0.0f;
+                phase += 2.0 * 3.14159265358979 * 997.0 / kRate;
+                for (uint32_t c = 0; c < channels; ++c) ch[c][i] = v;
+            }
+        }
+    };
+    auto sine = std::make_shared<Sine>();
+    e.attachSource(NodeId{1}, sine);
+    CHECK(e.loudness(NodeId{10}) == nullptr);  // (outputs only)
+    const Loudness* l = e.loudness(NodeId{30});
+    CHECK(l != nullptr);
+    if (!l) return;
+    CHECK(l->integrated() == Loudness::kSilence);
+    for (int i = 0; i < static_cast<int>(kRate * 5 / kBlock); ++i) e.process(kBlock);
+    std::printf("loudness of -20 dBFS at 997 Hz: M %.2f S %.2f I %.2f\n", l->momentary(), l->shortTerm(), l->integrated());
+    CHECK(std::fabs(l->momentary() + 20.0f) < 0.1f);
+    CHECK(std::fabs(l->shortTerm() + 20.0f) < 0.1f);
+    CHECK(std::fabs(l->integrated() + 20.0f) < 0.1f);
+    // 5 s of silence: momentary and short-term fall away, integrated stays (silence is gated out;
+    // the three blocks that straddle the stop are partly sound, rightly counted, about -0.1 LU).
+    sine->on = false;
+    for (int i = 0; i < static_cast<int>(kRate * 5 / kBlock); ++i) e.process(kBlock);
+    std::printf("after 5 s of silence: M %.2f S %.2f I %.2f\n", l->momentary(), l->shortTerm(), l->integrated());
+    CHECK(l->momentary() < -100.0f && l->shortTerm() < -100.0f);
+    CHECK(std::fabs(l->integrated() + 20.0f) < 0.2f);
+    // A quieter passage 15 LU down: more than 10 LU under, so it's gated out too.
+    sine->on = true;
+    e.setFader(NodeId{10}, -15.0f);
+    for (int i = 0; i < static_cast<int>(kRate * 5 / kBlock); ++i) e.process(kBlock);
+    CHECK(std::fabs(l->shortTerm() + 35.0f) < 0.2f);
+    CHECK(std::fabs(l->integrated() + 20.0f) < 0.2f);
+    // Reset: the integrated reading starts again.
+    e.resetLoudness(NodeId{30});
+    for (int i = 0; i < static_cast<int>(kRate * 2 / kBlock); ++i) e.process(kBlock);
+    CHECK(std::fabs(l->integrated() + 35.0f) < 0.2f);
+}
+
 void liveEditsUnderLoad() {
     // An audio thread runs blocks flat out while the control thread rewires, swaps stacks and
     // queues parameters. Nothing may crash, every sample must be finite, and once things settle
@@ -373,6 +465,8 @@ int main() {
     editsKeepState();
     keyedGate();
     fadersAndMutes();
+    panning();
+    loudness();
     liveEditsUnderLoad();
     return finish("EngineTest");
 }

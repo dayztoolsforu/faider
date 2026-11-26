@@ -20,6 +20,94 @@ Colour colours::forKind(const std::string& kind) {
     return output;
 }
 
+Colour colours::forNode(const Json& node) {
+    const std::string c = node.value("colour", std::string());
+    if (c.size() == 7 && c[0] == '#') return Colour::fromString("ff" + String(c.substr(1)));
+    return forKind(node.value("kind", std::string()));
+}
+
+const std::vector<std::pair<const char*, const char*>>& colours::palette() {
+    static const std::vector<std::pair<const char*, const char*>> list{
+        {"Red", "#e5534b"},  {"Orange", "#e8853a"}, {"Yellow", "#e8c84a"}, {"Green", "#4cc38a"},
+        {"Teal", "#3bb7b0"}, {"Blue", "#4a90d9"},   {"Purple", "#a274e0"}, {"Pink", "#de6fb0"},
+    };
+    return list;
+}
+
+// ---------------------------------------------------------------- Editors
+
+// A section's own editor in a window of its own. The plugin's view is a child of this window's
+// native handle. It remembers which modifier it shows: if that section has been rebuilt since,
+// it's a different modifier (the old one closed its view as it went), so it's left alone.
+struct Editors::Window : DocumentWindow {
+    Model& model;
+    uint32_t node, slot;
+    const void* modifier;
+    Component holder;
+    bool open = false;
+    std::function<void()> onClose;
+    Window(Model& m, uint32_t n, uint32_t s, const String& title)
+        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), model(m), node(n), slot(s),
+          modifier(m.controller().modifier(n, s)) {
+        setUsingNativeTitleBar(true);
+        holder.setSize(400, 300);
+        setContentNonOwned(&holder, true);
+        setVisible(true);
+        uint32_t w = 0, h = 0;
+        if (auto* peer = getPeer()) open = model.openEditor(node, slot, peer->getNativeHandle(), w, h);
+        if (open && w > 0 && h > 0) {
+            holder.setSize(static_cast<int>(w), static_cast<int>(h));
+            setContentNonOwned(&holder, true);
+        }
+    }
+    bool current() const { return model.controller().modifier(node, slot) == modifier; }
+    ~Window() override {
+        if (open && current()) model.closeEditor(node, slot);
+    }
+    void closeButtonPressed() override {
+        if (onClose) onClose();
+    }
+};
+
+Editors::Editors(Model& model) : model_(model) { model_.addChangeListener(this); }
+
+Editors::~Editors() {
+    model_.removeChangeListener(this);
+    windows_.clear();
+}
+
+void Editors::closeAll() { windows_.clear(); }
+
+bool Editors::isOpen(uint32_t node, uint32_t slot) const {
+    for (auto& w : windows_)
+        if (w->node == node && w->slot == slot) return true;
+    return false;
+}
+
+bool Editors::open(uint32_t node, uint32_t slot, const String& title) {
+    for (auto& w : windows_)
+        if (w->node == node && w->slot == slot && w->current()) {
+            w->toFront(true);
+            return true;
+        }
+    auto window = std::make_unique<Window>(model_, node, slot, title);
+    if (!window->open) {
+        model_.report(TRANS("the editor of %1 didn't open").replace("%1", title).toStdString());
+        return false;
+    }
+    Window* raw = window.get();
+    window->onClose = [this, raw] {
+        std::erase_if(windows_, [raw](const auto& w) { return w.get() == raw; });
+    };
+    windows_.push_back(std::move(window));
+    return true;
+}
+
+void Editors::changeListenerCallback(ChangeBroadcaster*) {
+    // A section gone or rebuilt: its window goes too.
+    std::erase_if(windows_, [](const auto& w) { return !w->current(); });
+}
+
 // ---------------------------------------------------------------- Look
 
 Look::Look() {
@@ -63,6 +151,31 @@ void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, 
     g.fillRect(cap.withSizeKeepingCentre(22.0f, 2.0f));
 }
 
+void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
+    const auto area = Rectangle<int>(x, y, w, h).toFloat().reduced(2.0f);
+    const float radius = std::min(area.getWidth(), area.getHeight()) * 0.5f;
+    const auto centre = area.getCentre();
+    const float angle = start + pos * (end - start), middle = (start + end) * 0.5f;
+    // The ring.
+    Path ring;
+    ring.addCentredArc(centre.x, centre.y, radius - 2.0f, radius - 2.0f, 0.0f, start, end, true);
+    g.setColour(colours::background);
+    g.strokePath(ring, PathStrokeType(3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    // Lit from the middle to the value.
+    if (std::fabs(angle - middle) > 0.01f) {
+        Path lit;
+        lit.addCentredArc(centre.x, centre.y, radius - 2.0f, radius - 2.0f, 0.0f, std::min(middle, angle), std::max(middle, angle), true);
+        g.setColour(s.isEnabled() ? colours::accent : colours::dim);
+        g.strokePath(lit, PathStrokeType(3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    // The cap and its pointer.
+    g.setColour(s.isEnabled() ? colours::raised.brighter(0.3f) : colours::raised);
+    g.fillEllipse(area.withSizeKeepingCentre((radius - 5.0f) * 2.0f, (radius - 5.0f) * 2.0f));
+    const Point<float> tip = centre.getPointOnCircumference(radius - 6.0f, angle);
+    g.setColour(s.isEnabled() ? colours::text : colours::dim);
+    g.drawLine(centre.x, centre.y, tip.x, tip.y, 2.0f);
+}
+
 // ---------------------------------------------------------------- LedMeter
 
 void LedMeter::setLevel(float gain) {
@@ -89,24 +202,33 @@ void LedMeter::paint(Graphics& g) {
 // ---------------------------------------------------------------- MixerView
 
 // A small-format strip: name, FX (its sections in a popout) with a dot per section (lit: in),
-// meter and fader, mute and record.
-struct MixerView::Strip : Component {
+// pan, meter and fader, an output's loudness, mute and record. Right-click: its menu; drag it
+// sideways: it moves.
+struct MixerView::Strip : Component, SettableTooltipClient {
     uint32_t id = 0;
     std::string kind;
+    Colour colour;
     Label name;
     TextButton fx{"FX"};
+    Slider pan{Slider::RotaryHorizontalVerticalDrag, Slider::NoTextBox};
     LedMeter meter;
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
+    Label loudness;
     TextButton mute{"M"}, rec{"R"};
     std::vector<bool> sections;  // in (true) or out, in order
-    bool selected = false;
+    bool selected = false, dragging = false;
     Rectangle<int> dots;
-    std::function<void()> onPick;
+    std::function<void()> onPick, onMenu;
+    std::function<void(int x)> onDrag, onDrop;  // x in the strip's parent
 
     void paint(Graphics& g) override {
         g.setColour(selected ? colours::raised.brighter(0.15f) : colours::panel);
         g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f);
-        g.setColour(colours::forKind(kind));
+        if (dragging) {
+            g.setColour(colours::accent);
+            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f, 1.5f);
+        }
+        g.setColour(colour);
         g.fillRect(getLocalBounds().reduced(1).removeFromTop(3));
         // A dot per section, five to a row (two rows: the FX count says if there are more).
         const float d = 7.0f;
@@ -123,45 +245,141 @@ struct MixerView::Strip : Component {
         name.setBounds(b.removeFromTop(20));
         fx.setBounds(b.removeFromTop(22).reduced(2, 0));
         b.removeFromTop(4);
-        // Always room for two rows, so every strip's fader lines up.
+        // Always room for two rows of dots, the pan and the loudness, so every strip's fader lines up.
         dots = b.removeFromTop(20).withTrimmedLeft(std::max(0, (b.getWidth() - 50) / 2));
-        b.removeFromTop(4);
+        b.removeFromTop(2);
+        pan.setBounds(b.removeFromTop(30).withSizeKeepingCentre(30, 30));
+        b.removeFromTop(2);
         auto buttons = b.removeFromBottom(22);
         mute.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2, 0));
         rec.setBounds(buttons.reduced(2, 0));
-        b.removeFromBottom(4);
+        loudness.setBounds(b.removeFromBottom(16));
+        b.removeFromBottom(2);
         meter.setBounds(b.removeFromLeft(12));
         fader.setBounds(b);
     }
+    void mouseDown(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && onMenu) onMenu();
+    }
+    void mouseDrag(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) return;
+        if (!dragging && std::abs(e.getDistanceFromDragStartX()) > 8) {
+            dragging = true;
+            repaint();
+        }
+        if (dragging && onDrag) onDrag(e.getEventRelativeTo(getParentComponent()).x);
+    }
     void mouseUp(const MouseEvent& e) override {
-        if (e.mouseWasClicked() && onPick) onPick();  // a click on the strip (its name, its top) picks it
+        if (dragging) {
+            dragging = false;
+            repaint();
+            if (onDrop) onDrop(e.getEventRelativeTo(getParentComponent()).x);
+            return;
+        }
+        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onPick) onPick();  // a click on the strip (its name, its top) picks it
     }
 };
 
-MixerView::MixerView(Model& model) : model_(model) {
+MixerView::MixerView(Model& model, Editors* editors) : model_(model), editors_(editors) {
     model_.addChangeListener(this);
-    scene_.setTextWhenNothingSelected("Scene...");
-    glide_.addItemList({"At once", "Glide 1 s", "Glide 3 s", "Glide 5 s"}, 1);
+    save_.setButtonText(TRANS("Save scene as..."));
+    recall_.setButtonText(TRANS("Recall"));
+    undo_.setButtonText(TRANS("Undo"));
+    redo_.setButtonText(TRANS("Redo"));
+    scene_.setTextWhenNothingSelected(TRANS("Scene..."));
+    glide_.addItemList({TRANS("At once"), TRANS("Glide 1 s"), TRANS("Glide 3 s"), TRANS("Glide 5 s")}, 1);
     glide_.setSelectedId(1, dontSendNotification);
     recall_.onClick = [this] {
-        if (scene_.getSelectedId() <= 0) return model_.report("choose a scene to recall");
+        if (scene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene to recall").toStdString());
         static const double seconds[] = {0.0, 1.0, 3.0, 5.0};
         model_.run(Json{{"cmd", "sceneRecall"}, {"name", scene_.getText().toStdString()},
                         {"glide", seconds[std::max(0, glide_.getSelectedItemIndex())]}});
     };
     save_.onClick = [this] {
-        auto* w = new AlertWindow("Save the mix as a scene", "Faders, mutes, sections and their settings.", MessageBoxIconType::NoIcon);
-        w->addTextEditor("name", "Scene " + String(scene_.getNumItems() + 1));
-        w->addButton("Save", 1);
-        w->addButton("Cancel", 0);
+        auto* w = new AlertWindow(TRANS("Save the mix as a scene"), TRANS("Faders, pans, mutes, sections and their settings."),
+                                  MessageBoxIconType::NoIcon);
+        w->addTextEditor("name", TRANS("Scene") + " " + String(scene_.getNumItems() + 1));
+        w->addButton(TRANS("Save"), 1);
+        w->addButton(TRANS("Cancel"), 0);
         w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
             if (ok) saveScene(w->getTextEditorContents("name").toStdString());
         }), true);
     };
-    for (Component* c : std::initializer_list<Component*>{&scene_, &glide_, &save_, &recall_}) addAndMakeVisible(c);
+    undo_.onClick = [this] { model_.undo(); };
+    redo_.onClick = [this] { model_.redo(); };
+    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &scene_, &glide_, &save_, &recall_}) addAndMakeVisible(c);
     refreshScenes();
     rebuild();
     startTimerHz(30);
+}
+
+void MixerView::updateHistory() {
+    const std::string u = model_.nextUndo(), r = model_.nextRedo();
+    undo_.setEnabled(!u.empty());
+    redo_.setEnabled(!r.empty());
+    undo_.setTooltip(u.empty() ? String() : TRANS("Undo") + ": " + TRANS(String::fromUTF8(u.c_str())));
+    redo_.setTooltip(r.empty() ? String() : TRANS("Redo") + ": " + TRANS(String::fromUTF8(r.c_str())));
+}
+
+std::vector<uint32_t> MixerView::stripOrder() const {
+    std::vector<uint32_t> out;
+    for (auto& s : strips_) out.push_back(s->id);
+    return out;
+}
+
+int MixerView::indexAt(int x) const {
+    const int left = 6;
+    return std::clamp((x - left) / (kStripWidth + 2), 0, std::max(0, static_cast<int>(strips_.size()) - 1));
+}
+
+void MixerView::moveStrip(uint32_t node, int index) {
+    std::vector<uint32_t> order = stripOrder();
+    auto it = std::find(order.begin(), order.end(), node);
+    if (it == order.end()) return;
+    order.erase(it);
+    index = std::clamp(index, 0, static_cast<int>(order.size()));
+    order.insert(order.begin() + index, node);
+    if (order != stripOrder()) model_.setOrder(order);
+}
+
+void MixerView::showStripMenu(uint32_t node) {
+    const auto n = model_.node(node);
+    if (!n) return;
+    PopupMenu menu, colours;
+    menu.addItem(1, TRANS("Rename..."));
+    int item = 100;
+    const std::string chosen = n->value("colour", std::string());
+    colours.addItem(item++, TRANS("Its kind's colour"), true, chosen.empty());
+    for (const auto& [name, hex] : colours::palette()) {
+        colours.addColouredItem(item++, TRANS(name), Colour::fromString("ff" + String(hex + 1)), true, chosen == hex);
+    }
+    menu.addSubMenu(TRANS("Colour"), colours);
+    const auto order = stripOrder();
+    const auto at = static_cast<int>(std::find(order.begin(), order.end(), node) - order.begin());
+    menu.addItem(2, TRANS("Move left"), at > 0);
+    menu.addItem(3, TRANS("Move right"), at + 1 < static_cast<int>(order.size()));
+    if ((*n)["kind"] == "output") menu.addItem(4, TRANS("Reset the loudness reading"));
+    menu.showMenuAsync(PopupMenu::Options(), [this, node, at](int r) {
+        if (r == 1) {
+            const auto now = model_.node(node);
+            auto* w = new AlertWindow(TRANS("Rename"), {}, MessageBoxIconType::NoIcon);
+            w->addTextEditor("name", now ? str(*now, "name") : String());
+            w->addButton(TRANS("Rename"), 1);
+            w->addButton(TRANS("Cancel"), 0);
+            w->enterModalState(true, ModalCallbackFunction::create([this, w, node](int ok) {
+                const std::string name = w->getTextEditorContents("name").trim().toStdString();
+                if (ok && !name.empty()) model_.rename(node, name);
+            }), true);
+        } else if (r == 2 || r == 3) {
+            moveStrip(node, at + (r == 2 ? -1 : 1));
+        } else if (r == 4) {
+            model_.run(Json{{"cmd", "loudnessReset"}, {"node", node}});
+        } else if (r == 100) {
+            model_.setColour(node, "");
+        } else if (r > 100 && r <= 100 + static_cast<int>(colours::palette().size())) {
+            model_.setColour(node, colours::palette()[static_cast<size_t>(r - 101)].second);
+        }
+    });
 }
 
 void MixerView::saveScene(const std::string& name) {
@@ -185,18 +403,20 @@ void MixerView::refreshScenes() {
 MixerView::~MixerView() { model_.removeChangeListener(this); }
 
 void MixerView::rebuild() {
+    updateHistory();
     std::string shape;
     std::vector<Json> nodes;
-    for (const char* kind : {"channel", "bus", "output"})
-        for (const Json& n : model_.nodes(kind)) {
-            nodes.push_back(n);
-            shape += n["id"].dump() + n["name"].dump() + ";";
+    for (uint32_t id : model_.order())
+        if (auto n = model_.node(id)) {
+            nodes.push_back(*n);
+            shape += (*n)["id"].dump() + (*n)["name"].dump() + n->value("colour", std::string()) + ";";
         }
     if (shape == shape_) {
-        // Same strips: just the values (a fader isn't moved under a drag).
+        // Same strips: just the values (a control isn't moved under a drag).
         for (auto& s : strips_)
             if (auto n = model_.node(s->id)) {
                 if (!s->fader.isMouseButtonDown()) s->fader.setValue(n->value("fader", 0.0), dontSendNotification);
+                if (!s->pan.isMouseButtonDown()) s->pan.setValue(n->value("pan", 0.0), dontSendNotification);
                 s->mute.setToggleState(n->value("muted", false), dontSendNotification);
                 s->selected = model_.selected() == s->id;
                 updateSections(*s);
@@ -210,6 +430,7 @@ void MixerView::rebuild() {
         auto s = std::make_unique<Strip>();
         s->id = n["id"];
         s->kind = n["kind"];
+        s->colour = colours::forNode(n);
         s->name.setText(str(n, "name"), dontSendNotification);
         s->name.setJustificationType(Justification::centred);
         s->name.setFont(Font(FontOptions(13.0f)));
@@ -219,7 +440,38 @@ void MixerView::rebuild() {
         const uint32_t pick = n["id"];
         s->fx.onClick = [this, pick] { openSections(pick); };
         s->onPick = [this, pick] { model_.select(pick); };
+        s->onMenu = [this, pick] { showStripMenu(pick); };
+        s->onDrag = [this, pick](int x) {
+            // Shown where it would land: the strips it passes make way.
+            const int to = indexAt(x);
+            int slot = 0;
+            for (auto& other : strips_) {
+                if (other->id == pick) continue;
+                if (slot == to) ++slot;
+                other->setTopLeftPosition(6 + slot * (kStripWidth + 2), other->getY());
+                ++slot;
+            }
+            if (auto* me = fxButton(pick)) me->getParentComponent()->setTopLeftPosition(6 + to * (kStripWidth + 2), me->getParentComponent()->getY());
+        };
+        s->onDrop = [this, pick](int x) {
+            const int to = indexAt(x);
+            resized();
+            moveStrip(pick, to);
+        };
         s->addAndMakeVisible(s->fx);
+        s->pan.setRange(-1.0, 1.0, 0.01);
+        s->pan.setValue(n.value("pan", 0.0), dontSendNotification);
+        s->pan.setDoubleClickReturnValue(true, 0.0);
+        s->pan.setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
+        s->pan.setEnabled(n.value("channels", 2) == 2);  // (balance: stereo only)
+        s->pan.setTooltip(TRANS("Pan (balance). Double-click: centre."));
+        s->pan.onValueChange = [this, pick, p = &s->pan] { model_.setPan(pick, static_cast<float>(p->getValue())); };
+        s->addAndMakeVisible(s->pan);
+        s->loudness.setJustificationType(Justification::centred);
+        s->loudness.setFont(Font(FontOptions(11.0f)));
+        s->loudness.setColour(Label::textColourId, colours::dim);
+        s->loudness.setInterceptsMouseClicks(false, false);
+        s->addAndMakeVisible(s->loudness);
         s->fader.setRange(engine::kFaderMin, engine::kFaderMax, 0.1);
         s->fader.setSkewFactorFromMidPoint(-12.0);
         s->fader.setDoubleClickReturnValue(true, 0.0);
@@ -274,7 +526,7 @@ void MixerView::updateSections(Strip& s) {
 
 void MixerView::openSections(uint32_t node) {
     model_.select(node);
-    auto content = std::make_unique<StackView>(model_, node);
+    auto content = std::make_unique<StackView>(model_, node, editors_);
     const int height = std::min(720, std::max(320, getTopLevelComponent() ? getTopLevelComponent()->getHeight() - 60 : 640));
     content->setSize(470, height);
     Rectangle<int> area;
@@ -292,6 +544,9 @@ Button* MixerView::fxButton(uint32_t node) {
 void MixerView::resized() {
     auto b = getLocalBounds().reduced(6);
     auto bar = b.removeFromTop(30).reduced(0, 2);
+    undo_.setBounds(bar.removeFromLeft(70));
+    bar.removeFromLeft(4);
+    redo_.setBounds(bar.removeFromLeft(70));
     recall_.setBounds(bar.removeFromRight(80));
     glide_.setBounds(bar.removeFromRight(110).reduced(4, 0));
     save_.setBounds(bar.removeFromRight(150).reduced(4, 0));
@@ -304,7 +559,7 @@ void MixerView::paint(Graphics& g) {
     g.fillAll(colours::background);
     if (strips_.empty()) {
         g.setColour(colours::dim);
-        g.drawText("No channels, buses or outputs yet: add them on the Routing page.", getLocalBounds(), Justification::centred);
+        g.drawText(TRANS("No channels, buses or outputs yet: add them on the Routing page."), getLocalBounds(), Justification::centred);
     }
 }
 
@@ -313,16 +568,40 @@ void MixerView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
 void MixerView::timerCallback() {
     // A scene gliding moves faders the model hasn't seen: read them again while it does.
     if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
+    updateMeters();
+}
+
+void MixerView::updateMeters() {
     const Json meters = model_.meters();
     for (auto& s : strips_) {
         const std::string key = std::to_string(s->id);
         s->meter.setLevel(meters.contains(key) ? meters[key].value("level", 0.0f) : 0.0f);
+        // An output's loudness: short-term on the strip; momentary and integrated in its tooltip.
+        if (meters.contains(key) && meters[key].contains("loudness")) {
+            const Json& l = meters[key]["loudness"];
+            auto text = [](float lufs) { return lufs <= -119.0f ? String("-inf") : String(lufs, 1); };
+            const float s3 = l.value("shortTerm", -120.0f);
+            s->loudness.setText(text(s3) + " LUFS", dontSendNotification);
+            s->loudness.setColour(Label::textColourId, s3 > -9.0f ? colours::hot : s3 > -14.0f ? colours::warn : colours::dim);
+            s->setTooltip(TRANS("Loudness") + ": M " + text(l.value("momentary", -120.0f)) + "  S " + text(s3) + "  I " +
+                          text(l.value("integrated", -120.0f)) + " LUFS");
+        }
     }
 }
 
 Slider* MixerView::fader(uint32_t node) {
     for (auto& s : strips_)
         if (s->id == node) return &s->fader;
+    return nullptr;
+}
+Slider* MixerView::pan(uint32_t node) {
+    for (auto& s : strips_)
+        if (s->id == node) return &s->pan;
+    return nullptr;
+}
+Label* MixerView::loudness(uint32_t node) {
+    for (auto& s : strips_)
+        if (s->id == node) return &s->loudness;
     return nullptr;
 }
 Button* MixerView::mute(uint32_t node) {
@@ -383,62 +662,16 @@ struct StackView::Slot : Component {
     }
 };
 
-// A section's own editor in a window of its own. The plugin's view is a child of this window's
-// native handle; it goes before the window does.
-struct StackView::EditorWindow : DocumentWindow {
-    Model& model;
-    uint32_t node, slot;
-    Component holder;
-    bool open = false;
-    std::function<void()> onClose;
-    EditorWindow(Model& m, uint32_t n, uint32_t s, const String& title)
-        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), model(m), node(n), slot(s) {
-        setUsingNativeTitleBar(true);
-        holder.setSize(400, 300);
-        setContentNonOwned(&holder, true);
-        setVisible(true);
-        uint32_t w = 0, h = 0;
-        if (auto* peer = getPeer()) open = model.openEditor(node, slot, peer->getNativeHandle(), w, h);
-        if (open && w > 0 && h > 0) {
-            holder.setSize(static_cast<int>(w), static_cast<int>(h));
-            setContentNonOwned(&holder, true);
-        }
-    }
-    ~EditorWindow() override {
-        if (open) model.closeEditor(node, slot);
-    }
-    void closeButtonPressed() override {
-        if (onClose) onClose();
-    }
-};
-
-void StackView::openEditor(uint32_t slot, const String& title) {
-    for (auto& e : editors_)
-        if (e->slot == slot && e->node == target()) {
-            e->toFront(true);
-            return;
-        }
-    auto window = std::make_unique<EditorWindow>(model_, target(), slot, title);
-    if (!window->open) {
-        model_.report("the editor of " + title.toStdString() + " didn't open");
-        return;
-    }
-    EditorWindow* raw = window.get();
-    window->onClose = [this, raw] {
-        std::erase_if(editors_, [raw](const auto& e) { return e.get() == raw; });
-    };
-    editors_.push_back(std::move(window));
-}
-
-void StackView::closeEditors() { editors_.clear(); }
-
-StackView::StackView(Model& model, uint32_t node) : model_(model), fixed_(node) {
+StackView::StackView(Model& model, uint32_t node, Editors* editors)
+    : model_(model), fixed_(node), ownEditors_(editors ? nullptr : std::make_unique<Editors>(model)),
+      editors_(editors ? editors : ownEditors_.get()) {
     model_.addChangeListener(this);
     title_.setFont(Font(FontOptions(18.0f, Font::bold)));
     addAndMakeVisible(title_);
-    add_.setTextWhenNothingSelected("Add section...");
-    preset_.setTextWhenNothingSelected("Preset...");
-    key_.setTextWhenNothingSelected("Key: none");
+    remove_.setButtonText(TRANS("Remove node"));
+    add_.setTextWhenNothingSelected(TRANS("Add section..."));
+    preset_.setTextWhenNothingSelected(TRANS("Preset..."));
+    key_.setTextWhenNothingSelected(TRANS("Key: none"));
     preset_.addItemList({"BROADCAST", "CALLS", "CLEAN"}, 1);
     add_.onChange = [this] {
         const int i = add_.getSelectedItemIndex();
@@ -467,10 +700,7 @@ StackView::StackView(Model& model, uint32_t node) : model_(model), fixed_(node) 
     startTimerHz(15);
 }
 
-StackView::~StackView() {
-    closeEditors();
-    model_.removeChangeListener(this);
-}
+StackView::~StackView() { model_.removeChangeListener(this); }
 
 void StackView::rebuild() {
     const uint32_t node = target();
@@ -486,9 +716,8 @@ void StackView::rebuild() {
     shape += "/" + std::to_string(mods.size());
     if (shape == shape_) return;
     shape_ = shape;
-    closeEditors();  // (the sections they belong to may have gone)
 
-    title_.setText(n ? str(*n, "name") + "  (" + str(*n, "kind") + ")" : String("Select a strip"), dontSendNotification);
+    title_.setText(n ? str(*n, "name") + "  (" + TRANS(str(*n, "kind")) + ")" : TRANS("Select a strip"), dontSendNotification);
     for (Component* c : std::initializer_list<Component*>{&add_, &preset_, &key_}) c->setEnabled(hasStack);
     remove_.setEnabled(n.has_value());
 
@@ -528,7 +757,10 @@ void StackView::rebuild() {
         slot->remove.onClick = [this, index] { model_.removeSection(target(), index); };
         slot->hasEditor = s.value("editor", false);
         if (slot->hasEditor) {
-            slot->edit.onClick = [this, index, name = str(s, "name")] { openEditor(index, name); };
+            slot->edit.onClick = [this, index, name = str(s, "name")] {
+                const auto n = model_.node(target());
+                editors_->open(target(), index, (n ? str(*n, "name") + ": " : String()) + name);
+            };
             slot->addAndMakeVisible(slot->edit);
         }
         for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
@@ -620,11 +852,17 @@ void StackView::timerCallback() {
         const Json& js = slots[s->index];
         s->meter.setLevel(js.value("level", 0.0f));
         for (auto& c : s->controls) {
-            if (!c.reading) continue;
-            for (const Json& p : js["params"])
-                if (p["id"] == c.param)
-                    c.reading->setText(p.contains("text") ? str(p, "text") : String(p["value"].get<float>(), 1) + " " + str(p, "unit"),
-                                       dontSendNotification);
+            for (const Json& p : js["params"]) {
+                if (p["id"] != c.param) continue;
+                const float v = p["value"].get<float>();
+                // Changed elsewhere (undo, MIDI, OSC, a scene): followed, unless it's in hand.
+                if (c.reading)
+                    c.reading->setText(p.contains("text") ? str(p, "text") : String(v, 1) + " " + str(p, "unit"), dontSendNotification);
+                if (c.slider && !c.slider->isMouseButtonDown() && std::fabs(c.slider->getValue() - v) > 1.0e-4)
+                    c.slider->setValue(v, dontSendNotification);
+                if (c.toggle) c.toggle->setToggleState(v >= 0.5f, dontSendNotification);
+                if (c.choice && !c.choice->isPopupActive()) c.choice->setSelectedItemIndex(static_cast<int>(std::lround(v - c.min)), dontSendNotification);
+            }
         }
     }
 }
@@ -721,7 +959,7 @@ void RoutingView::paint(Graphics& g) {
         const bool isArmed = n["id"] == armed_;
         g.setColour(isArmed ? colours::raised.brighter(0.25f) : colours::raised);
         g.fillRoundedRectangle(r, 5.0f);
-        g.setColour(colours::forKind(n["kind"]));
+        g.setColour(colours::forNode(n));
         g.fillRoundedRectangle(r.withWidth(5.0f), 2.0f);
         if (isArmed) {
             g.setColour(colours::accent);
@@ -822,15 +1060,32 @@ void RoutingView::showAddMenu(const std::string& kind) {
 
 // ---------------------------------------------------------------- DevicesView
 
+namespace {
+String formatText(const Json& f) {
+    return String(f.value("rate", 0)) + " Hz, " + String(f.value("bits", 0)) + "-bit" + (f.value("float", false) ? " float" : "") +
+           (f.value("channels", 0) == 2 ? String() : ", " + String(f.value("channels", 0)) + " ch");
+}
+}  // namespace
+
 struct DevicesView::Row : Component {
     std::string id;
+    bool enabled = true, present = true;
     Label name, flow;
     Slider volume{Slider::LinearHorizontal, Slider::TextBoxRight};
-    ToggleButton muted{"Mute"};
-    TextButton makeDefault{"Make default"};
+    ToggleButton muted, on;
+    TextButton makeDefault;
+    ComboBox format;
+    Json formats = Json::array();
     void resized() override {
         auto b = getLocalBounds().reduced(4);
-        makeDefault.setBounds(b.removeFromRight(120));
+        on.setBounds(b.removeFromRight(56));
+        if (!enabled || !present) {
+            flow.setBounds(b.removeFromLeft(90));
+            name.setBounds(b);
+            return;
+        }
+        makeDefault.setBounds(b.removeFromRight(110));
+        format.setBounds(b.removeFromRight(190).reduced(4, 0));
         muted.setBounds(b.removeFromRight(70));
         flow.setBounds(b.removeFromLeft(90));
         name.setBounds(b.removeFromLeft(b.getWidth() / 2));
@@ -839,63 +1094,113 @@ struct DevicesView::Row : Component {
 };
 
 DevicesView::DevicesView(Model& model) : model_(model) {
+    viewport_.setViewedComponent(&content_, false);
+    viewport_.setScrollBarsShown(true, false);
+    addAndMakeVisible(viewport_);
+    model_.addChangeListener(this);
     refresh();
-    startTimer(1000);
+    startTimer(2000);
+}
+
+DevicesView::~DevicesView() { model_.removeChangeListener(this); }
+
+void DevicesView::changeListenerCallback(ChangeBroadcaster*) {
+    // Windows said its devices changed: read them again now rather than at the next tick.
+    if (model_.deviceChanges() == seenChanges_) return;
+    seenChanges_ = model_.deviceChanges();
+    refresh();
 }
 
 void DevicesView::refresh() {
     const Json list = model_.devices();
     std::string shape;
     for (const Json& d : list)
-        if (d.value("present", false)) shape += d["id"].get<std::string>() + ";";
+        shape += d["id"].get<std::string>() + (d.value("present", false) ? "+" : "-") + (d.value("enabled", true) ? "1" : "0") +
+                 (d.contains("format") ? d["format"].dump() : "") + ";";
     if (shape != shape_) {
         shape_ = shape;
         rows_.clear();
-        for (const Json& d : list) {
-            if (!d.value("present", false)) continue;
+        // Playback first, then recording; switched-off devices last in each.
+        std::vector<Json> sorted(list.begin(), list.end());
+        std::stable_sort(sorted.begin(), sorted.end(), [](const Json& a, const Json& b) {
+            const auto rank = [](const Json& d) { return (d["flow"] == "playback" ? 0 : 2) + (d.value("present", false) ? 0 : 1); };
+            return rank(a) < rank(b);
+        });
+        for (const Json& d : sorted) {
             auto r = std::make_unique<Row>();
             r->id = d["id"];
-            r->name.setText(str(d, "name"), dontSendNotification);
-            r->flow.setText(str(d, "flow"), dontSendNotification);
+            r->enabled = d.value("enabled", true);
+            r->present = d.value("present", false);
+            r->name.setText(str(d, "name") + (r->enabled && !r->present ? "  (" + TRANS("unplugged") + ")" : String()), dontSendNotification);
+            r->name.setColour(Label::textColourId, r->present ? colours::text : colours::dim);
+            r->flow.setText(TRANS(str(d, "flow")), dontSendNotification);
             r->flow.setColour(Label::textColourId, colours::dim);
-            r->volume.setRange(0.0, 100.0, 1.0);
-            r->volume.setTextValueSuffix(" %");
             const std::string id = r->id;
-            r->volume.onDragEnd = [this, id, v = &r->volume] {
-                model_.run(Json{{"cmd", "setVolume"}, {"device", id}, {"value", v->getValue() / 100.0}});
-            };
-            r->muted.onClick = [this, id, m = &r->muted] { model_.run(Json{{"cmd", "setMuted"}, {"device", id}, {"muted", m->getToggleState()}}); };
-            r->makeDefault.onClick = [this, id] {
-                for (const char* role : {"console", "multimedia", "communications"})
-                    model_.run(Json{{"cmd", "setDefault"}, {"device", id}, {"role", role}});
-            };
-            for (Component* c : std::initializer_list<Component*>{&r->name, &r->flow, &r->volume, &r->muted, &r->makeDefault}) r->addAndMakeVisible(c);
-            addAndMakeVisible(*r);
+            r->on.setButtonText(TRANS("On"));
+            r->on.setToggleState(r->enabled, dontSendNotification);
+            r->on.setTooltip(TRANS("Switch the device on or off in Windows (as Sound settings does)."));
+            r->on.onClick = [this, id, b = &r->on] { model_.run(Json{{"cmd", "setEnabled"}, {"device", id}, {"enabled", b->getToggleState()}}); refresh(); };
+            for (Component* c : std::initializer_list<Component*>{&r->name, &r->flow, &r->on}) r->addAndMakeVisible(c);
+            if (r->enabled && r->present) {
+                r->volume.setRange(0.0, 100.0, 1.0);
+                r->volume.setTextValueSuffix(" %");
+                r->volume.onDragEnd = [this, id, v = &r->volume] {
+                    model_.run(Json{{"cmd", "setVolume"}, {"device", id}, {"value", v->getValue() / 100.0}});
+                };
+                r->muted.setButtonText(TRANS("Mute"));
+                r->muted.onClick = [this, id, m = &r->muted] { model_.run(Json{{"cmd", "setMuted"}, {"device", id}, {"muted", m->getToggleState()}}); };
+                r->makeDefault.onClick = [this, id] {
+                    for (const char* role : {"console", "multimedia", "communications"})
+                        model_.run(Json{{"cmd", "setDefault"}, {"device", id}, {"role", role}});
+                };
+                // Its formats (what it takes): asked once, when the row is made.
+                r->formats = model_.controller().handle(Json{{"cmd", "deviceFormats"}, {"device", id}}).value("formats", Json::array());
+                int item = 1;
+                for (const Json& f : r->formats) r->format.addItem(formatText(f), item++);
+                if (d.contains("format"))
+                    for (size_t i = 0; i < r->formats.size(); ++i)
+                        if (r->formats[i] == d["format"]) r->format.setSelectedItemIndex(static_cast<int>(i), dontSendNotification);
+                r->format.setTextWhenNothingSelected(d.contains("format") ? formatText(d["format"]) : TRANS("Format..."));
+                r->format.setTooltip(TRANS("The device's format (Windows' Default Format): what it runs at, shared and exclusive."));
+                r->format.onChange = [this, id, row = r.get()] {
+                    const int i = row->format.getSelectedItemIndex();
+                    if (i < 0 || static_cast<size_t>(i) >= row->formats.size()) return;
+                    model_.run(Json{{"cmd", "setFormat"}, {"device", id}, {"format", row->formats[static_cast<size_t>(i)]}});
+                };
+                for (Component* c : std::initializer_list<Component*>{&r->volume, &r->muted, &r->makeDefault, &r->format}) r->addAndMakeVisible(c);
+            }
+            content_.addAndMakeVisible(*r);
             rows_.push_back(std::move(r));
         }
         resized();
     }
     for (auto& r : rows_)
         for (const Json& d : list)
-            if (d["id"] == r->id) {
+            if (d["id"] == r->id && r->enabled && r->present) {
                 if (!r->volume.isMouseButtonDown() && d.contains("volume")) r->volume.setValue(d["volume"].get<double>() * 100.0, dontSendNotification);
                 if (d.contains("muted")) r->muted.setToggleState(d["muted"].get<bool>(), dontSendNotification);
                 const bool isDefault = d.contains("default") && d["default"].value("console", false);
                 r->makeDefault.setEnabled(!isDefault);
-                r->makeDefault.setButtonText(isDefault ? "Default" : "Make default");
+                r->makeDefault.setButtonText(isDefault ? TRANS("Default") : TRANS("Make default"));
             }
 }
 
 void DevicesView::resized() {
-    auto b = getLocalBounds().reduced(8);
-    for (auto& r : rows_) r->setBounds(b.removeFromTop(34));
+    viewport_.setBounds(getLocalBounds().reduced(8));
+    const int width = viewport_.getMaximumVisibleWidth();
+    int y = 0;
+    for (auto& r : rows_) {
+        r->setBounds(0, y, width, 34);
+        y += 34;
+    }
+    content_.setSize(width, std::max(1, y));
 }
 
 void DevicesView::paint(Graphics& g) {
     g.fillAll(colours::background);
     if (rows_.empty()) {
         g.setColour(colours::dim);
-        g.drawText("No devices (device control isn't available here).", getLocalBounds(), Justification::centred);
+        g.drawText(TRANS("No devices (device control isn't available here)."), getLocalBounds(), Justification::centred);
     }
 }
 
@@ -1010,7 +1315,7 @@ struct MidiView::Row : Component {
 };
 
 MidiView::MidiView(Model& model) : model_(model) {
-    action_.addItemList({"Fader", "Mute", "Section in/out", "Parameter"}, 1);
+    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Section in/out"), TRANS("Parameter")}, 1);
     action_.setSelectedId(1, dontSendNotification);
     node_.setTextWhenNothingSelected("Strip...");
     slot_.setTextWhenNothingSelected("Section...");
@@ -1021,10 +1326,10 @@ MidiView::MidiView(Model& model) : model_(model) {
     learn_.onClick = [this] {
         const int n = node_.getSelectedItemIndex();
         if (n < 0) return model_.report("choose a strip to learn for");
-        static const char* actions[] = {"fader", "mute", "bypass", "param"};
+        static const char* actions[] = {"fader", "pan", "mute", "bypass", "param"};
         Json target = {{"action", actions[std::max(0, action_.getSelectedItemIndex())]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
-        if (action_.getSelectedItemIndex() >= 2) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
-        if (action_.getSelectedItemIndex() == 3) {
+        if (action_.getSelectedItemIndex() >= 3) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
+        if (action_.getSelectedItemIndex() == 4) {
             if (param_.getSelectedItemIndex() < 0) return model_.report("choose a parameter to learn for");
             target["param"] = paramIds_[static_cast<size_t>(param_.getSelectedItemIndex())];
         }
@@ -1055,7 +1360,7 @@ void MidiView::fillTargets() {
 }
 
 void MidiView::fillSlots() {
-    const bool needsSlot = action_.getSelectedItemIndex() >= 2, needsParam = action_.getSelectedItemIndex() == 3;
+    const bool needsSlot = action_.getSelectedItemIndex() >= 3, needsParam = action_.getSelectedItemIndex() == 4;
     slot_.setVisible(needsSlot);
     param_.setVisible(needsParam);
     const int n = node_.getSelectedItemIndex(), wasSlot = slot_.getSelectedItemIndex();
@@ -1308,17 +1613,18 @@ void TapeView::paint(Graphics& g) { g.fillAll(colours::background); }
 // ---------------------------------------------------------------- MainComponent
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
-    : model_(model), info_(std::move(info)), mixer_(model), routing_(model), devices_(model), plugins_(model, std::move(scanTool)),
-      midi_(model), pads_(model), tape_(model) {
+    : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), routing_(model), devices_(model),
+      plugins_(model, std::move(scanTool)), midi_(model), pads_(model), tape_(model) {
     mixerPage_.addAndMakeVisible(mixer_);
     mixerPage_.layout = [this] { mixer_.setBounds(mixerPage_.getLocalBounds()); };
-    tabs_.addTab("Mixer", colours::background, &mixerPage_, false);
-    tabs_.addTab("Routing", colours::background, &routing_, false);
-    tabs_.addTab("Devices", colours::background, &devices_, false);
-    tabs_.addTab("Plugins", colours::background, &plugins_, false);
-    tabs_.addTab("MIDI", colours::background, &midi_, false);
-    tabs_.addTab("Pads", colours::background, &pads_, false);
-    tabs_.addTab("Tape", colours::background, &tape_, false);
+    tabs_.addTab(TRANS("Mixer"), colours::background, &mixerPage_, false);
+    tabs_.addTab(TRANS("Routing"), colours::background, &routing_, false);
+    tabs_.addTab(TRANS("Devices"), colours::background, &devices_, false);
+    tabs_.addTab(TRANS("Plugins"), colours::background, &plugins_, false);
+    tabs_.addTab(TRANS("MIDI"), colours::background, &midi_, false);
+    tabs_.addTab(TRANS("Pads"), colours::background, &pads_, false);
+    tabs_.addTab(TRANS("Tape"), colours::background, &tape_, false);
+    setWantsKeyboardFocus(true);
     tabs_.setTabBarDepth(32);
     addAndMakeVisible(tabs_);
     status_.setColour(Label::textColourId, colours::dim);
@@ -1343,5 +1649,20 @@ void MainComponent::resized() {
 }
 
 void MainComponent::paint(Graphics& g) { g.fillAll(colours::background); }
+
+bool MainComponent::keyPressed(const KeyPress& key) {
+    const auto mods = key.getModifiers();
+    if (!mods.isCommandDown()) return false;
+    const int code = key.getKeyCode();
+    if ((code == 'Z' || code == 'z') && !mods.isShiftDown()) {
+        model_.undo();
+        return true;
+    }
+    if (code == 'Y' || code == 'y' || ((code == 'Z' || code == 'z') && mods.isShiftDown())) {
+        model_.redo();
+        return true;
+    }
+    return false;
+}
 
 }  // namespace faider::ui

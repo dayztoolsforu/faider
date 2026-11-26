@@ -4,10 +4,18 @@
 // the WebSocket, OSC, OBS rules, Stream Deck). Every command is checked before anything changes;
 // a reply is {"ok": true, ...} or {"ok": false, "error": "..."}, with the request's "id" echoed.
 //
-//   {"cmd":"graph"}                                   nodes, edges, keys, latencies
+//   {"cmd":"graph"}                                   nodes, edges, keys, latencies, colours, the strips' order
 //   {"cmd":"apply","edits":[{"op":"addNode",...},...]} all or nothing (the graph's rules)
 //       ops: addNode {id,kind,name,channels?,device?} removeNode {id} connect/disconnect {from,to}
-//            connectKey/disconnectKey {from,to}
+//            connectKey/disconnectKey {from,to} rename {id,name}
+//   {"cmd":"setColour","node":N,"colour":"#rrggbb"|""} ("": the kind's own colour)
+//   {"cmd":"setOrder","nodes":[N,...]}                 the strips' order (nodes left out follow, by kind)
+//   {"cmd":"setPan","node":N,"pan":P}                  -1..+1, balance (stereo nodes)
+//   {"cmd":"loudnessReset","node":N}                   an output's integrated loudness starts again
+//   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
+//       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
+//       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
+//       session loaded starts the history again.
 //   {"cmd":"stack","node":N}                           slots, parameters, levels
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
@@ -17,6 +25,8 @@
 //   {"cmd":"meters"}                                   every node's levels
 //   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}
 //       / {"cmd":"setDefault","device":ID,"role":"console|multimedia|communications"}
+//       / {"cmd":"deviceFormats","device":ID} (the formats it takes) / {"cmd":"setFormat","device":ID,
+//       "format":{rate,bits,channels,float}} / {"cmd":"setEnabled","device":ID,"enabled":B}
 //   {"cmd":"session"} / {"cmd":"loadSession","session":{...}}
 //   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
 //       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
@@ -39,8 +49,8 @@
 //       / {"cmd":"obsRuleRemove","from":"obs"|"faider","index":I}
 //
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
-// "mute", "param", "bypass", "deviceMuted", "graph") to onEvent, WebSocket clients, OSC targets
-// and OBS rules.
+// "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent,
+// WebSocket clients, OSC targets and OBS rules.
 //
 // Control thread only (it calls the engine's control side).
 
@@ -103,13 +113,39 @@ public:
     // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
     modifiers::Modifier* modifier(uint32_t node, uint32_t slot) const;
 
+    // Windows' devices changed (one came, went, or a default moved): announced as a "devices" event.
+    void devicesChanged();
+
     Json session() const;
     // Replaces the whole graph and its stacks (all or nothing). Empty string: done.
     std::string loadSession(const Json& session);
 
 private:
+    Json handleOne(const Json& request);
     Json graphJson() const;
     Json stackJson(uint32_t node) const;
+    // A stack in setStack's form, with each plugin's own state (base64).
+    Json slotsJson(const modifiers::Stack& stack) const;
+
+    // ---- undo ----
+    struct Step {
+        std::string label;
+        std::vector<Json> undo, redo;  // commands, run in order
+        std::string merge;             // quick moves of the same control become one step
+        double at = 0.0;
+    };
+    // The commands that put back what request is about to change (finished once it's done).
+    struct Pending {
+        Step step;
+        std::function<void(Step&)> finish;
+    };
+    std::optional<Pending> prepareUndo(const Json& request);
+    void record(Step step);
+    std::string replay(const std::vector<Json>& commands);
+    std::vector<Step> undo_, redo_;
+    bool replaying_ = false;
+    std::map<uint32_t, std::string> colours_;
+    std::vector<uint32_t> order_;
     const faider_modifier_descriptor* findModifier(const std::string& id) const;
     std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out) const;
 
@@ -135,7 +171,7 @@ private:
     engine::TapePlayer* tapeOf(const Json& request);
     struct Glide {
         uint32_t node = 0, slot = 0, param = 0;
-        bool fader = false;
+        bool fader = false, pan = false;
         float from = 0.0f, to = 0.0f;
     };
     std::vector<Glide> glides_;

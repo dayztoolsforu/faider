@@ -3,8 +3,15 @@
 #define NOMINMAX
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <audioclient.h>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
+#include <ks.h>
+#include <ksmedia.h>
+
+#include <algorithm>
+#include <atomic>
+#include <utility>
 
 namespace {
 
@@ -134,9 +141,168 @@ std::vector<devices::DeviceInfo> WindowsDevices::list() const {
         device->GetState(&state);
         out.push_back({idOf(device.p), nameOf(device.p),
                        flowOf(device.p) == eCapture ? devices::Flow::Capture : devices::Flow::Render,
-                       state == DEVICE_STATE_ACTIVE});
+                       state == DEVICE_STATE_ACTIVE, state != DEVICE_STATE_DISABLED});
     }
     return out;
+}
+
+namespace {
+
+bool policy(Com<IPolicyConfig>& p) {
+    return SUCCEEDED(CoCreateInstance(__uuidof(CPolicyConfigClient), nullptr, CLSCTX_ALL, __uuidof(IPolicyConfig), reinterpret_cast<void**>(&p)));
+}
+
+std::optional<devices::DeviceFormat> formatOf(const WAVEFORMATEX* w) {
+    if (!w) return std::nullopt;
+    devices::DeviceFormat f{w->nSamplesPerSec, w->wBitsPerSample, w->nChannels, w->wFormatTag == WAVE_FORMAT_IEEE_FLOAT};
+    if (w->wFormatTag == WAVE_FORMAT_EXTENSIBLE && w->cbSize >= 22) {
+        const auto* x = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(w);
+        f.floating = x->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        if (x->Samples.wValidBitsPerSample) f.bits = x->Samples.wValidBitsPerSample;
+    }
+    return f;
+}
+
+// The format as Windows writes it for a device: extensible, the channel mask of the usual layout.
+WAVEFORMATEXTENSIBLE waveOf(const devices::DeviceFormat& f) {
+    WAVEFORMATEXTENSIBLE x{};
+    x.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+    x.Format.nChannels = static_cast<WORD>(f.channels);
+    x.Format.nSamplesPerSec = f.sampleRate;
+    x.Format.wBitsPerSample = static_cast<WORD>(f.bits == 24 ? 24 : f.bits);
+    x.Format.nBlockAlign = static_cast<WORD>(f.channels * x.Format.wBitsPerSample / 8);
+    x.Format.nAvgBytesPerSec = f.sampleRate * x.Format.nBlockAlign;
+    x.Format.cbSize = 22;
+    x.Samples.wValidBitsPerSample = static_cast<WORD>(f.bits);
+    static const DWORD masks[] = {0, SPEAKER_FRONT_CENTER, KSAUDIO_SPEAKER_STEREO, 0x7, KSAUDIO_SPEAKER_QUAD, 0x37, KSAUDIO_SPEAKER_5POINT1,
+                                  0x13F, KSAUDIO_SPEAKER_7POINT1_SURROUND};
+    x.dwChannelMask = f.channels < 9 ? masks[f.channels] : 0;
+    x.SubFormat = f.floating ? KSDATAFORMAT_SUBTYPE_IEEE_FLOAT : KSDATAFORMAT_SUBTYPE_PCM;
+    return x;
+}
+
+}  // namespace
+
+std::optional<devices::DeviceFormat> WindowsDevices::format(const std::string& id) const {
+    const ComThread com;
+    Com<IPolicyConfig> p;
+    if (!policy(p)) return std::nullopt;
+    WAVEFORMATEX* w = nullptr;
+    const std::wstring wid = widen(id);
+    if (FAILED(p->GetDeviceFormat(wid.c_str(), FALSE, &w)) || !w) return std::nullopt;
+    auto f = formatOf(w);
+    CoTaskMemFree(w);
+    return f;
+}
+
+std::vector<devices::DeviceFormat> WindowsDevices::formats(const std::string& id) const {
+    // What Sound settings offers: each common rate and depth the device takes in exclusive mode,
+    // at its present channel count. Asking (IsFormatSupported) opens nothing.
+    const ComThread com;
+    std::vector<devices::DeviceFormat> out;
+    const auto now = format(id);
+    if (!now) return out;
+    Com<IMMDevice> device;
+    if (!open(id, device)) return out;
+    Com<IAudioClient> client;
+    if (FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client)))) return out;
+    for (uint32_t rate : {44100u, 48000u, 88200u, 96000u, 176400u, 192000u})
+        for (auto [bits, floating] : {std::pair{16u, false}, std::pair{24u, false}, std::pair{32u, false}, std::pair{32u, true}}) {
+            const devices::DeviceFormat f{rate, bits, now->channels, floating};
+            WAVEFORMATEXTENSIBLE x = waveOf(f);
+            if (client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, &x.Format, nullptr) == S_OK) out.push_back(f);
+        }
+    // (Its present format is always among them, even if the driver won't say so for exclusive use.)
+    if (std::find(out.begin(), out.end(), *now) == out.end()) out.insert(out.begin(), *now);
+    return out;
+}
+
+bool WindowsDevices::setFormat(const std::string& id, const devices::DeviceFormat& f) {
+    const ComThread com;
+    Com<IPolicyConfig> p;
+    if (!policy(p)) return false;
+    WAVEFORMATEXTENSIBLE x = waveOf(f);
+    const std::wstring wid = widen(id);
+    return SUCCEEDED(p->SetDeviceFormat(wid.c_str(), &x.Format, &x.Format));
+}
+
+namespace {
+
+class Notifications : public IMMNotificationClient {
+public:
+    std::atomic<bool> dirty{false};
+    std::atomic<uint64_t> count{0};
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG r = --refs_;
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IMMNotificationClient)) {
+            *out = static_cast<IMMNotificationClient*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return raise(); }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return raise(); }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return raise(); }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { return raise(); }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }  // (names, formats: frequent, not routing)
+
+private:
+    HRESULT raise() {
+        ++count;
+        dirty = true;
+        return S_OK;
+    }
+    std::atomic<ULONG> refs_{1};
+};
+
+}  // namespace
+
+struct DeviceWatcher::Impl {
+    bool com = false;
+    Com<IMMDeviceEnumerator> source;
+    Notifications* client = nullptr;
+    Impl() {
+        com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        if (!enumerator(source)) return;
+        client = new Notifications();
+        if (FAILED(source->RegisterEndpointNotificationCallback(client))) {
+            client->Release();
+            client = nullptr;
+        }
+    }
+    ~Impl() {
+        if (client) {
+            source->UnregisterEndpointNotificationCallback(client);
+            client->Release();
+        }
+        if (source.p) {  // (before COM goes)
+            source.p->Release();
+            source.p = nullptr;
+        }
+        if (com) CoUninitialize();
+    }
+};
+
+DeviceWatcher::DeviceWatcher() : impl_(std::make_unique<Impl>()) {}
+DeviceWatcher::~DeviceWatcher() = default;
+bool DeviceWatcher::watching() const { return impl_->client != nullptr; }
+bool DeviceWatcher::take() { return impl_->client && impl_->client->dirty.exchange(false); }
+uint64_t DeviceWatcher::notifications() const { return impl_->client ? impl_->client->count.load() : 0; }
+
+bool WindowsDevices::setEnabled(const std::string& id, bool enabled) {
+    const ComThread com;
+    Com<IPolicyConfig> p;
+    if (!policy(p)) return false;
+    const std::wstring wid = widen(id);
+    return SUCCEEDED(p->SetEndpointVisibility(wid.c_str(), enabled ? TRUE : FALSE));
 }
 
 std::optional<devices::DeviceState> WindowsDevices::state(const std::string& id) const {

@@ -58,9 +58,40 @@ std::string Model::run(const Json& command) {
     Json reply = controller_.handle(command);
     lastError_ = reply.value("ok", false) ? std::string() : reply.value("error", std::string("refused"));
     const std::string cmd = command.value("cmd", "");
-    if (cmd == "apply" || cmd == "setStack" || cmd == "setFader" || cmd == "setMute" || cmd == "loadSession") refresh();
+    if (cmd != "setParam" && cmd != "setBypassed" && cmd != "padTrigger") refresh();
     sendChangeMessage();
     return lastError_;
+}
+
+std::string Model::setPan(uint32_t node, float pan) { return run(Json{{"cmd", "setPan"}, {"node", node}, {"pan", pan}}); }
+
+std::string Model::rename(uint32_t node, const std::string& name) {
+    return run(Json{{"cmd", "apply"}, {"edits", {{{"op", "rename"}, {"id", node}, {"name", name}}}}});
+}
+
+std::string Model::setColour(uint32_t node, const std::string& colour) {
+    return run(Json{{"cmd", "setColour"}, {"node", node}, {"colour", colour}});
+}
+
+std::string Model::setOrder(const std::vector<uint32_t>& nodes) { return run(Json{{"cmd", "setOrder"}, {"nodes", nodes}}); }
+
+std::vector<uint32_t> Model::order() const {
+    std::vector<uint32_t> out;
+    for (const Json& id : graph_.value("order", Json::array())) out.push_back(id.get<uint32_t>());
+    return out;
+}
+
+std::string Model::undo() { return run(Json{{"cmd", "undo"}}); }
+std::string Model::redo() { return run(Json{{"cmd", "redo"}}); }
+
+std::string Model::nextUndo() {
+    const Json h = controller_.handle(Json{{"cmd", "history"}}).value("undo", Json::array());
+    return h.empty() ? std::string() : h[0].get<std::string>();
+}
+
+std::string Model::nextRedo() {
+    const Json h = controller_.handle(Json{{"cmd", "history"}}).value("redo", Json::array());
+    return h.empty() ? std::string() : h[0].get<std::string>();
 }
 
 std::string Model::addNode(const std::string& kind, const std::string& name, uint32_t channels, const std::string& device) {

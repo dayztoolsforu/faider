@@ -122,12 +122,20 @@ int main(int argc, char** argv) {
     else std::printf("control: ws://127.0.0.1:%u\n", ws.port());
     if (!osc.start(oscPort, error)) std::printf("osc: %s\n", error.c_str());
     else std::printf("osc: udp 127.0.0.1:%u\n", osc.port());
+    windows::DeviceWatcher watcher;
+    std::printf(watcher.watching() ? "devices: watching for changes\n" : "devices: no change notifications (checked every 2 s)\n");
     std::printf("Ctrl+C to quit.\n");
 
+    uint64_t ticks = 0;
     while (!g_quit.load()) {
         for (const auto& m : midi.take()) controller.midi({m.device, m.status, m.data1, m.data2});
         controller.serve(&ws, &osc);
-        if (host.maintain()) std::printf("devices: reopened or switched what came back\n");
+        // Devices: at once when Windows says something changed; every 2 s anyway.
+        const bool changed = watcher.take();
+        if (changed || ++ticks % 400 == 0) {
+            if (host.maintain()) std::printf("devices: reopened or switched what came back\n");
+            if (changed) controller.devicesChanged();
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 

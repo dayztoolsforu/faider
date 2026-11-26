@@ -28,8 +28,8 @@ MidiTarget targetFromJson(const nlohmann::json& j) {
     if (!j.is_object()) throw std::runtime_error("the target isn't an object");
     MidiTarget t;
     t.action = j.value("action", "");
-    if (t.action != "fader" && t.action != "param" && t.action != "mute" && t.action != "bypass" && t.action != "pad")
-        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, param, mute, bypass or pad)");
+    if (t.action != "fader" && t.action != "pan" && t.action != "param" && t.action != "mute" && t.action != "bypass" && t.action != "pad")
+        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, pan, param, mute, bypass or pad)");
     t.node = j.value("node", 0u);
     if (t.node == 0) throw std::runtime_error("the target has no node");
     t.slot = j.value("slot", 0u);

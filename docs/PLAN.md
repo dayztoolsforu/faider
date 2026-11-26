@@ -134,3 +134,36 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
    sections in a popout from its FX button *(done)*
 8. **Extension SDK** docs and examples. *(done: docs/SDK.md; examples/tremolo (plain C); extensions load from
    %APPDATA%\Faider-next\Extensions, each checked out of process first, whole or not at all)*
+
+## Next phase (decided 2026-11-26)
+
+9. **First real run**, with the user: the console on screen, a real chain heard live, then OBS,
+   Stream Deck, a MIDI controller and ASIO where the hardware is there. *(waiting for the user)*
+10. **Strip basics**
+    - 10a. Pan (balance) on channels, buses and outputs: equal power, the centre exactly unity; on the
+      strip, in sessions and scenes (glides), MIDI ("pan" action) and OSC (/faider/pan). *(done)*
+    - 10b. Undo/redo in the controller, so every client shares it: graph edits (a node removed comes
+      back with its routes, stack, fader, pan, mute and colour), stacks, parameters, faders, pans,
+      mutes, names, colours and order; quick moves of one control are one step. Ctrl+Z / Ctrl+Y and
+      the mixer's buttons. Not undone: scene recalls, recordings, players, devices, MIDI/OSC/OBS
+      settings. *(done)*
+    - 10c. Loudness (EBU R128 / BS.1770-4) on every output: momentary, short-term, gated integrated,
+      reset; under the output's fader. *(done)*
+11. **Devices**
+    - 11a. Windows' device notifications (IMMNotificationClient): devices that come or go are
+      handled at once (a 2 s check stays as a fallback); the Devices page reads them again. *(done)*
+    - 11b. A device's format (Windows' Default Format: rate, depth, float) from the formats it takes
+      in exclusive mode, and switching devices on and off, both checked, set and read back. *(done;
+      on this machine the format is only read: setting it, even to what it is, restarts the device's
+      audio, so that run is opt-in: FAIDER_TEST_DEVICE_FORMAT=1)*
+12. **Console**
+    - 12a. Plugin editor windows belong to the console, not the popout: they stay open when it
+      closes, and close when their section goes or is rebuilt. *(done)*
+    - 12b. Strip names and colours (right-click a strip), and the strips' order (drag a strip, or
+      Move left/right); in sessions; undoable. *(done)*
+    - 12c. The interface in the old Faider's languages.
+13. **Release**
+    - 13a. A new name (the user's to choose).
+    - 13b. An installer: the console and faider, the plugins in their standard folders, the Stream
+      Deck plugin.
+    - 13c. Version numbers and a changelog.

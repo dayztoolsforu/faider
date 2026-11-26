@@ -8,6 +8,9 @@
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 
+#define NOMINMAX
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -49,6 +52,30 @@ int main() {
         CHECK(byId && byId->id == d.id);
         auto after = backend.state(d.id);
         CHECK(after && std::fabs(after->volume - s->volume) < 0.001f && after->muted == s->muted);
+
+        // Its format, read; the formats it takes (asking opens nothing) include it.
+        const auto format = backend.format(d.id);
+        CHECK(format.has_value());
+        if (format) {
+            const auto offered = backend.formats(d.id);
+            std::printf("  %s: %u Hz %u-bit%s x%u, %zu formats offered\n", d.name.c_str(), format->sampleRate, format->bits,
+                        format->floating ? " float" : "", format->channels, offered.size());
+            CHECK(format->sampleRate >= 8000 && format->channels >= 1);
+            CHECK(std::find(offered.begin(), offered.end(), *format) != offered.end());
+            // Setting the format it already has makes Windows restart the device's audio (a
+            // moment's gap): only when asked for (FAIDER_TEST_DEVICE_FORMAT=1).
+            char flag[4] = {};
+            if (GetEnvironmentVariableA("FAIDER_TEST_DEVICE_FORMAT", flag, sizeof(flag)) && flag[0] == '1')
+                CHECK(control.setFormat(d.id, *format) == DeviceError::None);
+        }
+        // On already: switching it on changes nothing (no call reaches Windows).
+        CHECK(d.enabled && control.setEnabled(d.id, true) == DeviceError::None);
+    }
+    // Windows' change notifications: registered.
+    {
+        faider::windows::DeviceWatcher watcher;
+        CHECK(watcher.watching());
+        std::printf("device notifications: %s\n", watcher.watching() ? "registered" : "not available");
     }
     // At most one default per flow and role.
     for (size_t r = 0; r < kRoleCount; ++r) CHECK(renderDefaults[r] <= 1 && captureDefaults[r] <= 1);

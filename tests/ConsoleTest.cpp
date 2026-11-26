@@ -91,6 +91,48 @@ void console() {
     main.mixer().recallButton().onClick();
     CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
 
+    // Pan on the strip; undo from the mixer's bar puts it back; redo again.
+    model.dispatchPendingMessages();
+    CHECK(main.mixer().pan(voice) != nullptr && main.mixer().pan(voice)->isEnabled());
+    main.mixer().pan(voice)->setValue(-0.5, sendNotificationSync);
+    CHECK(engine.pan(graph::NodeId{voice}) == -0.5f);
+    model.dispatchPendingMessages();
+    CHECK(main.mixer().undoButton().isEnabled());
+    main.mixer().undoButton().onClick();
+    CHECK(engine.pan(graph::NodeId{voice}) == 0.0f);
+    model.dispatchPendingMessages();
+    CHECK(main.mixer().pan(voice)->getValue() == 0.0);  // (the knob follows)
+    CHECK(main.mixer().redoButton().isEnabled());
+    main.mixer().redoButton().onClick();
+    CHECK(engine.pan(graph::NodeId{voice}) == -0.5f);
+    // Ctrl+Z on the window does the same.
+    main.keyPressed(KeyPress('z', ModifierKeys::ctrlModifier, 0));
+    CHECK(engine.pan(graph::NodeId{voice}) == 0.0f);
+
+    // An output's loudness under its fader.
+    engine.process(256);
+    main.mixer().updateMeters();
+    CHECK(main.mixer().loudness(speakers) && main.mixer().loudness(speakers)->getText().endsWith("LUFS"));
+    CHECK(main.mixer().loudness(voice) && main.mixer().loudness(voice)->getText().isEmpty());
+
+    // The strips: moved (as a drag drops it), coloured, renamed.
+    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, speakers}));
+    main.mixer().moveStrip(speakers, 0);
+    model.dispatchPendingMessages();
+    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({speakers, voice}));
+    CHECK(model.setColour(voice, "#3bb7b0").empty());
+    CHECK(model.rename(voice, "Host").empty());
+    model.dispatchPendingMessages();
+    CHECK(model.node(voice)->value("name", "") == "Host");
+    CHECK(ui::colours::forNode(*model.node(voice)) == Colour(0xff3bb7b0));
+    main.mixer().undoButton().onClick();  // the rename
+    main.mixer().undoButton().onClick();  // the colour
+    main.mixer().undoButton().onClick();  // the order
+    model.dispatchPendingMessages();
+    CHECK(model.node(voice)->value("name", "") == "Voice" && !model.node(voice)->contains("colour"));
+    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, speakers}));
+    CHECK(main.editors().count() == 0);
+
     // The strip's features: FX opens its sections in a popout (caught here, so nothing opens).
     std::unique_ptr<Component> popout;
     main.mixer().showPopout = [&](std::unique_ptr<Component> c, Rectangle<int>) { popout = std::move(c); };
@@ -161,7 +203,11 @@ void console() {
         };
         engine.process(256);
         main.tabs().setCurrentTabIndex(0);
-        main.resized();
+        main.setSize(1279, 760);  // (every page laid out again at the window's size)
+        main.setSize(1280, 760);
+        model.setPan(voice, -0.4f);
+        model.dispatchPendingMessages();
+        main.mixer().updateMeters();
         save(main, "mixer.png");
         main.tabs().setCurrentTabIndex(1);
         main.resized();

@@ -160,6 +160,142 @@ void commands() {
     CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
 }
 
+// Pan, names, colours, the strips' order, loudness, and undo/redo over all of them.
+void stripsAndUndo() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    const graph::NodeId voice{10}, speakers{30};
+
+    // Pan: set, clamped, announced; a source has none.
+    std::vector<Json> events;
+    c.onEvent = [&](const Json& ev) { events.push_back(ev); };
+    CHECK(ok(c, {{"cmd", "setPan"}, {"node", 10}, {"pan", -0.5}})["ok"] == true);
+    CHECK(e.pan(voice) == -0.5f && std::any_of(events.begin(), events.end(), [](const Json& ev) { return ev["event"] == "pan"; }));
+    c.onEvent = nullptr;
+    CHECK(c.handle(Json{{"cmd", "setPan"}, {"node", 1}, {"pan", 0.0}})["ok"] == false);
+    auto osc = control::Controller::fromOsc({"/faider/pan", {int32_t{10}, 0.25f}});
+    CHECK(osc && (*osc)["cmd"] == "setPan" && (*osc)["pan"] == 0.25f);
+    auto oscFader = control::Controller::fromOsc({"/faider/fader", {int32_t{10}, -3.0f}});
+    CHECK(oscFader && (*oscFader)["cmd"] == "setFader");
+
+    // MIDI: a CC on pan (0 left, 64 middle, 127 right).
+    ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 10}}}, {"target", {{"action", "pan"}, {"node", 10}}}}}});
+    c.midi({"x", 0xB0, 10, 127});
+    CHECK(e.pan(voice) == 1.0f);
+    c.midi({"x", 0xB0, 10, 64});
+    CHECK(e.pan(voice) == 0.0f);
+    c.midi({"x", 0xB0, 10, 0});
+    CHECK(e.pan(voice) == -1.0f);
+
+    // Rename (a graph edit), colour, order.
+    CHECK(ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "rename"}, {"id", 10}, {"name", "Host"}}}}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "rename"}, {"id", 10}, {"name", ""}}}}})["ok"] == false);
+    CHECK(ok(c, {{"cmd", "setColour"}, {"node", 10}, {"colour", "#de6fb0"}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "setColour"}, {"node", 10}, {"colour", "pink"}})["ok"] == false);
+    Json g = ok(c, {{"cmd", "graph"}});
+    CHECK(g["nodes"][1]["name"] == "Host" && g["nodes"][1]["colour"] == "#de6fb0" && g["nodes"][1]["pan"] == -1.0f);
+    CHECK(g["order"] == Json({10, 30}));
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 20}, {"kind", "bus"}, {"name", "Mix"}}}}});
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({10, 20, 30}));  // by kind until chosen
+    CHECK(ok(c, {{"cmd", "setOrder"}, {"nodes", {30, 10}}})["ok"] == true);
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({30, 10, 20}));  // the rest follow
+    CHECK(c.handle(Json{{"cmd", "setOrder"}, {"nodes", {99}}})["ok"] == false);
+
+    // Loudness: outputs only, in the meters.
+    e.process(256);
+    Json meters = ok(c, {{"cmd", "meters"}})["meters"];
+    CHECK(meters["30"].contains("loudness") && !meters["10"].contains("loudness"));
+    CHECK(ok(c, {{"cmd", "loudnessReset"}, {"node", 30}})["ok"] == true);
+    CHECK(c.handle(Json{{"cmd", "loudnessReset"}, {"node", 10}})["ok"] == false);
+
+    // A session keeps pan, colour and order.
+    Json session = ok(c, {{"cmd", "session"}})["session"];
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(session).empty());
+        Json g2 = ok(c2, {{"cmd", "graph"}});
+        CHECK(e2.pan(voice) == -1.0f && g2["nodes"][1]["colour"] == "#de6fb0" && g2["order"] == Json({30, 10, 20}));
+        CHECK(ok(c2, {{"cmd", "history"}})["undo"].empty());  // (a session loaded: a fresh history)
+    }
+
+    // ---- Undo and redo ----
+    Json h = ok(c, {{"cmd", "history"}});
+    CHECK(!h["undo"].empty() && h["redo"].empty());
+    // Back through the order, the bus, the colour, the rename: each comes back as it was.
+    CHECK(ok(c, {{"cmd", "undo"}})["done"] == "strip order");
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({10, 20, 30}));
+    CHECK(ok(c, {{"cmd", "undo"}})["done"] == "routing");  // the bus added
+    CHECK(!e.graph().find(graph::NodeId{20}));
+    CHECK(ok(c, {{"cmd", "undo"}})["done"] == "colour");
+    CHECK(!ok(c, {{"cmd", "graph"}})["nodes"][1].contains("colour"));
+    CHECK(ok(c, {{"cmd", "undo"}})["done"] == "routing");  // the rename
+    CHECK(e.graph().find(voice)->name == "Voice");
+    // ...and forward again.
+    CHECK(ok(c, {{"cmd", "redo"}})["done"] == "routing");
+    CHECK(e.graph().find(voice)->name == "Host");
+    CHECK(ok(c, {{"cmd", "redo"}})["done"] == "colour");
+    CHECK(ok(c, {{"cmd", "graph"}})["nodes"][1]["colour"] == "#de6fb0");
+
+    // A fader dragged (many moves quickly) is one step.
+    for (int i = 1; i <= 20; ++i) ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -static_cast<double>(i)}});
+    CHECK(e.fader(voice) == -20.0f);
+    CHECK(ok(c, {{"cmd", "history"}})["undo"][0] == "fader");
+    ok(c, {{"cmd", "undo"}});
+    CHECK(e.fader(voice) == 0.0f);
+    ok(c, {{"cmd", "redo"}});
+    CHECK(e.fader(voice) == -20.0f);
+    // A new change clears what could be redone.
+    ok(c, {{"cmd", "undo"}});
+    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
+    CHECK(ok(c, {{"cmd", "history"}})["redo"].empty());
+    CHECK(c.handle(Json{{"cmd", "redo"}})["ok"] == false);
+    ok(c, {{"cmd", "undo"}});
+    CHECK(!e.muted(speakers));
+
+    // Sections: a stack set, a parameter, a section switched out; each undone.
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gain"}, {"params", {{"0", -6.0}}}}}}});
+    ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 0}, {"param", 0}, {"value", 4.0}});
+    e.process(256);
+    ok(c, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}});
+    e.process(256);
+    ok(c, {{"cmd", "undo"}});
+    e.process(256);
+    CHECK(!e.stack(voice)->at(0).bypassed.load());
+    ok(c, {{"cmd", "undo"}});
+    e.process(256);
+    CHECK(std::fabs(e.stack(voice)->at(0).param(0) + 6.0f) < 1e-4f);
+    ok(c, {{"cmd", "undo"}});
+    CHECK(e.stack(voice)->size() == 0);
+    ok(c, {{"cmd", "redo"}});
+    CHECK(e.stack(voice)->size() == 1);
+
+    // A node removed with everything on it: undo brings back its routes, stack, fader, pan,
+    // mute and colour.
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -9.0}});
+    ok(c, {{"cmd", "setPan"}, {"node", 10}, {"pan", 0.5}});
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
+    CHECK(!e.graph().find(voice) && e.graph().edges().empty());
+    CHECK(ok(c, {{"cmd", "undo"}})["done"] == "routing");
+    CHECK(e.graph().find(voice) && e.graph().hasEdge(graph::NodeId{1}, voice) && e.graph().hasEdge(voice, speakers));
+    CHECK(e.stack(voice)->size() == 1 && e.fader(voice) == -9.0f && e.pan(voice) == 0.5f);
+    CHECK(ok(c, {{"cmd", "graph"}})["nodes"].back()["colour"] == "#de6fb0");
+    ok(c, {{"cmd", "redo"}});
+    CHECK(!e.graph().find(voice));
+    ok(c, {{"cmd", "undo"}});
+
+    // Undone all the way: back to before the graph was built (an empty graph); nothing left to undo.
+    int steps = 0;
+    while (c.handle(Json{{"cmd", "undo"}})["ok"] == true) ++steps;
+    CHECK(steps > 0 && e.graph().nodes().empty());
+    CHECK(c.handle(Json{{"cmd", "undo"}})["error"] == "nothing to undo");
+    // And all the way forward again: to the last thing redone (the voice removed, the rest there).
+    while (c.handle(Json{{"cmd", "redo"}})["ok"] == true) {
+    }
+    CHECK(!e.graph().find(voice) && e.graph().find(speakers) && e.graph().find(graph::NodeId{1}));
+}
+
 void midi() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -616,8 +752,10 @@ void streamDeck() {
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     crypto();
     commands();
+    stripsAndUndo();
     midi();
     events();
     scenes();

@@ -11,6 +11,7 @@
 // carry over from one Program to the next, so edits don't reset effects or drop delayed audio.
 // Parameter and bypass changes are queued and applied by the audio thread between blocks.
 
+#include "faider/engine/Loudness.h"
 #include "faider/graph/Graph.h"
 #include "faider/graph/PlanExchange.h"
 #include "faider/modifiers/Stack.h"
@@ -44,17 +45,23 @@ public:
 
 class DelayLine;
 
-// A Channel's, Bus's or Output's fader and mute (after its stack) and its level after them. The
-// control thread sets the targets; the audio thread ramps to them across a block, so moves don't
-// click, and writes the level.
+// A Channel's, Bus's or Output's fader, pan and mute (after its stack) and its level after them.
+// The control thread sets the targets; the audio thread ramps to them across a block, so moves
+// don't click, and writes the level. An Output also measures its loudness.
 struct NodeState {
     std::atomic<float> faderDb{0.0f};  // kFaderMin and below: silence
+    std::atomic<float> pan{0.0f};      // -1 (left) .. +1 (right); stereo nodes only (balance)
     std::atomic<bool> muted{false};
     std::atomic<float> level{0.0f};    // post-fader peak (gain), falling about 26 dB a second
-    float applied = 1.0f;              // (audio thread) the gain the last block ended on
+    std::array<float, graph::kMaxChannels> applied{1, 1, 1, 1, 1, 1, 1, 1};  // (audio thread) each channel's last gain
+    std::unique_ptr<Loudness> loudness;  // Outputs only
 };
 inline constexpr float kFaderMin = -96.0f;
 inline constexpr float kFaderMax = 12.0f;
+
+// The gain of each side of a stereo node for a pan: equal power, with the middle at 0 dB on both
+// sides (so a centred pan changes nothing) and the far side silent at either end.
+void panGains(float pan, float& left, float& right);
 
 // One compiled, immutable-in-shape version of the engine (buffers' contents change; nothing else).
 struct Program {
@@ -112,9 +119,15 @@ public:
     // A node's fader (dB, kFaderMin..kFaderMax; clamped) and mute; the next block ramps to them.
     EngineError setFader(NodeId node, float db);
     EngineError setMuted(NodeId node, bool muted);
+    // Balance, -1..+1 (clamped). Any node with a fader takes it; only a stereo one is changed by it.
+    EngineError setPan(NodeId node, float pan);
     float fader(NodeId node) const;
     bool muted(NodeId node) const;
+    float pan(NodeId node) const;
     float level(NodeId node) const;  // after the fader
+    // An Output's loudness (after its fader): null for any other node.
+    const Loudness* loudness(NodeId node) const;
+    void resetLoudness(NodeId node);
 
     // Queued for the audio thread's next block.
     EngineError setParam(NodeId node, uint32_t slot, uint32_t param, float value);

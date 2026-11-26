@@ -20,13 +20,39 @@ inline const juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff
 inline const juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a}, good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};
 inline const juce::Colour source{0xff4a90d9}, channel{0xffe8b04a}, bus{0xffa274e0}, output{0xff4cc38a};
 juce::Colour forKind(const std::string& kind);
+// A node's colour: the one chosen for it, else its kind's.
+juce::Colour forNode(const Json& node);
+// The colours a strip can be given (name, "#rrggbb").
+const std::vector<std::pair<const char*, const char*>>& palette();
 }  // namespace colours
+
+// Plugin editor windows, each on its own: they stay open whatever popout or page they were opened
+// from, and close when their section goes (removed, or its stack rebuilt) or Faider closes.
+class Editors : private juce::ChangeListener {
+public:
+    explicit Editors(Model& model);
+    ~Editors() override;
+    // Opens (or brings to the front) the editor of a section. False, with the model's error, if
+    // it couldn't open.
+    bool open(uint32_t node, uint32_t slot, const juce::String& title);
+    size_t count() const { return windows_.size(); }
+    bool isOpen(uint32_t node, uint32_t slot) const;
+    void closeAll();
+
+private:
+    struct Window;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    Model& model_;
+    std::vector<std::unique_ptr<Window>> windows_;
+};
 
 class Look : public juce::LookAndFeel_V4 {
 public:
     Look();
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                           juce::Slider::SliderStyle, juce::Slider&) override;
+    // A knob: a ring, lit from its middle (a pan's centre) to where it points.
+    void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
 };
 
 // A column (or row) of round LEDs on a dB scale: green to -18, yellow to -6, red above.
@@ -42,17 +68,29 @@ private:
 
 class MixerView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    explicit MixerView(Model& model);
+    explicit MixerView(Model& model, Editors* editors = nullptr);
     ~MixerView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
     void rebuild();
     // For checks: the strip controls by node.
     juce::Slider* fader(uint32_t node);
+    juce::Slider* pan(uint32_t node);
     juce::Button* mute(uint32_t node);
     LedMeter* meter(uint32_t node);
+    juce::Label* loudness(uint32_t node);
     juce::ComboBox& sceneBox() { return scene_; }
     juce::Button* fxButton(uint32_t node);
+    juce::Button& undoButton() { return undo_; }
+    juce::Button& redoButton() { return redo_; }
+    // The strips left to right.
+    std::vector<uint32_t> stripOrder() const;
+    // Moves a strip to a place (0: leftmost), as dragging it there does.
+    void moveStrip(uint32_t node, int index);
+    // A strip's menu (right-click on it): rename, colour, move, loudness reset.
+    void showStripMenu(uint32_t node);
+    // Meters and loudness read again (the view's timer does it 30 times a second).
+    void updateMeters();
     // A strip's features: its sections in a popout beside it.
     void openSections(uint32_t node);
     // How a popout is shown (a CallOutBox by default; checks catch it instead, so nothing opens).
@@ -68,17 +106,21 @@ private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateSections(Strip& s);
+    void updateHistory();
+    int indexAt(int x) const;
     Model& model_;
+    Editors* editors_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::string shape_;  // what the strips were built from
     juce::ComboBox scene_, glide_;
-    juce::TextButton save_{"Save scene as..."}, recall_{"Recall"};
+    juce::TextButton save_, recall_, undo_, redo_;
 };
 
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    // node 0: whichever strip is selected; otherwise always that one (a strip's popout).
-    explicit StackView(Model& model, uint32_t node = 0);
+    // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Editors:
+    // where plugin windows go (they outlive this view); null: its own (closed with it).
+    explicit StackView(Model& model, uint32_t node = 0, Editors* editors = nullptr);
     uint32_t target() const { return fixed_ ? fixed_ : model_.selected(); }
     ~StackView() override;
     void resized() override;
@@ -92,8 +134,8 @@ public:
     juce::Button* bypassButton(uint32_t slot);
     juce::Button* editButton(uint32_t slot);
     size_t slotCount() const { return slots_.size(); }
-    size_t editorsOpen() const { return editors_.size(); }
-    void closeEditors();
+    size_t editorsOpen() const { return editors_->count(); }
+    void closeEditors() { editors_->closeAll(); }
 
 private:
     struct Slot;
@@ -101,15 +143,14 @@ private:
     void timerCallback() override;
     Model& model_;
     uint32_t fixed_ = 0;
+    std::unique_ptr<Editors> ownEditors_;
+    Editors* editors_;
     juce::Label title_;
     juce::ComboBox add_, preset_, key_;
-    juce::TextButton remove_{"Remove node"};
+    juce::TextButton remove_;
     juce::Viewport viewport_;
     juce::Component content_;
     std::vector<std::unique_ptr<Slot>> slots_;
-    struct EditorWindow;
-    std::vector<std::unique_ptr<EditorWindow>> editors_;
-    void openEditor(uint32_t slot, const juce::String& title);
     std::vector<std::string> modifierIds_, keyIds_;
     std::string shape_;
 };
@@ -136,9 +177,12 @@ private:
     juce::TextButton addSource_{"+ Source"}, addChannel_{"+ Channel"}, addBus_{"+ Bus"}, addOutput_{"+ Output"};
 };
 
-class DevicesView : public juce::Component, private juce::Timer {
+// Every playback and recording device Windows has (switched-off ones too): volume, mute, default,
+// format, and switching it on or off.
+class DevicesView : public juce::Component, private juce::Timer, private juce::ChangeListener {
 public:
     explicit DevicesView(Model& model);
+    ~DevicesView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
     void refresh();
@@ -147,9 +191,13 @@ public:
 private:
     struct Row;
     void timerCallback() override { refresh(); }
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
     Model& model_;
     std::vector<std::unique_ptr<Row>> rows_;
     std::string shape_;
+    uint64_t seenChanges_ = 0;
+    juce::Viewport viewport_;
+    juce::Component content_;
 };
 
 class PluginsView : public juce::Component, private juce::Timer {
@@ -278,7 +326,10 @@ public:
     ~MainComponent() override;
     void resized() override;
     void paint(juce::Graphics&) override;
+    // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo.
+    bool keyPressed(const juce::KeyPress&) override;
     MixerView& mixer() { return mixer_; }
+    Editors& editors() { return editors_; }
 
     RoutingView& routing() { return routing_; }
     DevicesView& devices() { return devices_; }
@@ -292,6 +343,7 @@ private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     Model& model_;
     std::string info_;
+    Editors editors_;
     juce::TabbedComponent tabs_{juce::TabbedButtonBar::TabsAtTop};
     Page mixerPage_;
     MixerView mixer_;
@@ -302,6 +354,7 @@ private:
     PadsView pads_;
     TapeView tape_;
     juce::Label status_;
+    juce::TooltipWindow tooltips_{this, 600};
 };
 
 }  // namespace faider::ui

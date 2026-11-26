@@ -57,7 +57,8 @@ struct SetLatency { NodeId id; uint32_t frames = 0; };
 // A sidechain key: from's sound (after its stack) to to's stack's detectors. One key per node.
 struct ConnectKey { NodeId from; NodeId to; };
 struct DisconnectKey { NodeId from; NodeId to; };
-using Edit = std::variant<AddNode, RemoveNode, Connect, Disconnect, SetLatency, ConnectKey, DisconnectKey>;
+struct Rename { NodeId id; std::string name; };
+using Edit = std::variant<AddNode, RemoveNode, Connect, Disconnect, SetLatency, ConnectKey, DisconnectKey, Rename>;
 
 enum class Error : uint8_t {
     BadId,

@@ -3,6 +3,8 @@
 #include "faider/control/Crypto.h"
 #include "faider/control/Obs.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 
 #include "faider/hosts/Catalog.h"
@@ -67,6 +69,7 @@ graph::Edit editOf(const Json& e) {
         return graph::AddNode{n};
     }
     if (op == "removeNode") return graph::RemoveNode{NodeId{nodeIdField(e, "id")}};
+    if (op == "rename") return graph::Rename{NodeId{nodeIdField(e, "id")}, field<std::string>(e, "name")};
     const NodeId from{nodeIdField(e, "from")}, to{nodeIdField(e, "to")};
     if (op == "connect") return graph::Connect{from, to};
     if (op == "disconnect") return graph::Disconnect{from, to};
@@ -147,6 +150,7 @@ void Controller::emit(Json event) {
     std::optional<OscMessage> osc;
     const std::string kind = event.value("event", "");
     if (kind == "fader") osc = OscMessage{"/faider/fader", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["db"].get<float>()}};
+    else if (kind == "pan") osc = OscMessage{"/faider/pan", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["pan"].get<float>()}};
     else if (kind == "mute") osc = OscMessage{"/faider/mute", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["muted"].get<bool>()}};
     else if (kind == "param")
         osc = OscMessage{"/faider/param", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
@@ -175,11 +179,41 @@ Json Controller::graphJson() const {
         if (n.kind != NodeKind::Source) {
             j["fader"] = engine_.fader(n.id);
             j["muted"] = engine_.muted(n.id);
+            j["pan"] = engine_.pan(n.id);
         }
+        if (auto it = colours_.find(n.id.value); it != colours_.end()) j["colour"] = it->second;
         nodes.push_back(j);
     }
     for (const auto& e : engine_.graph().edges()) edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
-    return {{"nodes", nodes}, {"edges", edges}};
+    // The strips' order: the chosen one, then the rest (channels, buses, outputs, as added).
+    Json order = Json::array();
+    std::vector<uint32_t> placed;
+    for (uint32_t id : order_) {
+        const graph::Node* n = engine_.graph().find(NodeId{id});
+        if (n && n->kind != NodeKind::Source && std::find(placed.begin(), placed.end(), id) == placed.end()) placed.push_back(id);
+    }
+    for (NodeKind kind : {NodeKind::Channel, NodeKind::Bus, NodeKind::Output})
+        for (const auto& n : engine_.graph().nodes())
+            if (n.kind == kind && std::find(placed.begin(), placed.end(), n.id.value) == placed.end()) placed.push_back(n.id.value);
+    for (uint32_t id : placed) order.push_back(id);
+    return {{"nodes", nodes}, {"edges", edges}, {"order", order}};
+}
+
+Json Controller::slotsJson(const modifiers::Stack& stack) const {
+    Json slots = Json::array();
+    for (size_t i = 0; i < stack.size(); ++i) {
+        const auto& m = stack.at(i);
+        Json params = Json::object();
+        for (uint32_t k = 0; k < m.paramCount(); ++k) {
+            faider_param_info p{};
+            if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
+        }
+        Json slot = {{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}};
+        std::vector<uint8_t> state;
+        if (m.saveState(state) && !state.empty()) slot["state"] = base64(state.data(), state.size());
+        slots.push_back(slot);
+    }
+    return slots;
 }
 
 Json Controller::stackJson(uint32_t node) const {
@@ -233,6 +267,165 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
 }
 
 Json Controller::handle(const Json& request) {
+    std::optional<Pending> pending;
+    if (!replaying_) {
+        try {
+            pending = prepareUndo(request);
+        } catch (const std::exception&) {
+            pending.reset();  // (a malformed request: handleOne says why)
+        }
+    }
+    Json reply = handleOne(request);
+    if (pending && reply.value("ok", false)) {
+        if (pending->finish) pending->finish(pending->step);
+        if (!pending->step.undo.empty()) record(std::move(pending->step));
+    }
+    return reply;
+}
+
+namespace {
+double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}  // namespace
+
+std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) {
+    const std::string cmd = request.value("cmd", "");
+    Pending p;
+    p.step.redo = {request};
+    p.step.at = seconds();
+    auto nodeOf = [&] { return nodeIdField(request, "node"); };
+    if (cmd == "setFader") {
+        const uint32_t n = nodeOf();
+        p.step.label = "fader";
+        p.step.undo = {{{"cmd", "setFader"}, {"node", n}, {"db", engine_.fader(NodeId{n})}}};
+        p.step.merge = "fader:" + std::to_string(n);
+    } else if (cmd == "setPan") {
+        const uint32_t n = nodeOf();
+        p.step.label = "pan";
+        p.step.undo = {{{"cmd", "setPan"}, {"node", n}, {"pan", engine_.pan(NodeId{n})}}};
+        p.step.merge = "pan:" + std::to_string(n);
+    } else if (cmd == "setMute") {
+        const uint32_t n = nodeOf();
+        p.step.label = "mute";
+        p.step.undo = {{{"cmd", "setMute"}, {"node", n}, {"muted", engine_.muted(NodeId{n})}}};
+    } else if (cmd == "setParam" || cmd == "setBypassed") {
+        const uint32_t n = nodeOf();
+        const auto slot = field<uint32_t>(request, "slot");
+        auto stack = engine_.stack(NodeId{n});
+        if (!stack || slot >= stack->size()) return std::nullopt;
+        if (cmd == "setParam") {
+            const auto param = field<uint32_t>(request, "param");
+            p.step.label = std::string(stack->at(slot).name()) + " setting";
+            p.step.undo = {{{"cmd", "setParam"}, {"node", n}, {"slot", slot}, {"param", param}, {"value", stack->at(slot).param(param)}}};
+            p.step.merge = "param:" + std::to_string(n) + ":" + std::to_string(slot) + ":" + std::to_string(param);
+        } else {
+            p.step.label = std::string(stack->at(slot).name()) + " in/out";
+            p.step.undo = {{{"cmd", "setBypassed"}, {"node", n}, {"slot", slot}, {"bypassed", stack->at(slot).bypassed.load()}}};
+        }
+    } else if (cmd == "setStack") {
+        const uint32_t n = nodeOf();
+        auto stack = engine_.stack(NodeId{n});
+        if (!stack) return std::nullopt;
+        p.step.label = "sections";
+        p.step.undo = {{{"cmd", "setStack"}, {"node", n}, {"slots", slotsJson(*stack)}}};
+    } else if (cmd == "setColour") {
+        const uint32_t n = nodeOf();
+        auto it = colours_.find(n);
+        p.step.label = "colour";
+        p.step.undo = {{{"cmd", "setColour"}, {"node", n}, {"colour", it == colours_.end() ? std::string() : it->second}}};
+    } else if (cmd == "setOrder") {
+        p.step.label = "strip order";
+        p.step.undo = {{{"cmd", "setOrder"}, {"nodes", graphJson()["order"]}}};
+    } else if (cmd == "apply") {
+        // What the graph was, and everything a node takes with it if it goes (its stack, fader,
+        // pan, mute, colour). The commands that put it back are worked out once the edit is done.
+        struct Before {
+            graph::Graph graph;
+            std::map<uint32_t, std::shared_ptr<const modifiers::Stack>> stacks;
+            std::map<uint32_t, Json> settings;
+        };
+        auto before = std::make_shared<Before>();
+        before->graph = engine_.graph();
+        for (const auto& n : before->graph.nodes()) {
+            if (auto s = engine_.stack(n.id)) before->stacks[n.id.value] = s;
+            Json j = Json::object();
+            if (n.kind != NodeKind::Source) j = {{"fader", engine_.fader(n.id)}, {"pan", engine_.pan(n.id)}, {"muted", engine_.muted(n.id)}};
+            if (auto it = colours_.find(n.id.value); it != colours_.end()) j["colour"] = it->second;
+            before->settings[n.id.value] = j;
+        }
+        p.step.label = "routing";
+        p.finish = [this, before](Step& step) {
+            const graph::Graph& now = engine_.graph();
+            const graph::Graph& was = before->graph;
+            Json edits = Json::array();
+            for (const auto& e : now.edges())
+                if (std::find(was.edges().begin(), was.edges().end(), e) == was.edges().end() && was.find(e.from) && was.find(e.to))
+                    edits.push_back({{"op", e.key ? "disconnectKey" : "disconnect"}, {"from", e.from.value}, {"to", e.to.value}});
+            for (const auto& n : now.nodes())
+                if (!was.find(n.id)) edits.push_back({{"op", "removeNode"}, {"id", n.id.value}});
+            std::vector<const graph::Node*> added;
+            for (const auto& n : was.nodes()) {
+                const graph::Node* there = now.find(n.id);
+                if (!there) {
+                    Json add = {{"op", "addNode"}, {"id", n.id.value}, {"kind", kindName(n.kind)}, {"name", n.name}, {"channels", n.channels}};
+                    if (!n.deviceKey.empty()) add["device"] = n.deviceKey;
+                    edits.push_back(add);
+                    added.push_back(&n);
+                } else if (there->name != n.name) {
+                    edits.push_back({{"op", "rename"}, {"id", n.id.value}, {"name", n.name}});
+                }
+            }
+            for (const auto& e : was.edges())
+                if (std::find(now.edges().begin(), now.edges().end(), e) == now.edges().end())
+                    edits.push_back({{"op", e.key ? "connectKey" : "connect"}, {"from", e.from.value}, {"to", e.to.value}});
+            if (edits.empty()) return;
+            step.undo.push_back({{"cmd", "apply"}, {"edits", edits}});
+            // The nodes that came back: as they were.
+            for (const graph::Node* n : added) {
+                const uint32_t id = n->id.value;
+                if (auto it = before->stacks.find(id); it != before->stacks.end() && it->second->size())
+                    step.undo.push_back({{"cmd", "setStack"}, {"node", id}, {"slots", slotsJson(*it->second)}});
+                const Json& s = before->settings[id];
+                if (s.contains("fader")) {
+                    step.undo.push_back({{"cmd", "setFader"}, {"node", id}, {"db", s["fader"]}});
+                    step.undo.push_back({{"cmd", "setPan"}, {"node", id}, {"pan", s["pan"]}});
+                    step.undo.push_back({{"cmd", "setMute"}, {"node", id}, {"muted", s["muted"]}});
+                }
+                if (s.contains("colour")) step.undo.push_back({{"cmd", "setColour"}, {"node", id}, {"colour", s["colour"]}});
+            }
+        };
+    } else {
+        return std::nullopt;
+    }
+    return p;
+}
+
+void Controller::record(Step step) {
+    redo_.clear();
+    // A control moved again soon after: still the one step (its first undo kept).
+    if (!step.merge.empty() && !undo_.empty() && undo_.back().merge == step.merge && step.at - undo_.back().at < 2.0) {
+        undo_.back().redo = std::move(step.redo);
+        undo_.back().at = step.at;
+    } else {
+        undo_.push_back(std::move(step));
+        if (undo_.size() > 200) undo_.erase(undo_.begin());
+    }
+}
+
+std::string Controller::replay(const std::vector<Json>& commands) {
+    replaying_ = true;
+    std::string why;
+    for (const Json& c : commands) {
+        Json reply = handleOne(c);
+        if (!reply.value("ok", false)) {
+            why = reply.value("error", std::string("refused"));
+            break;
+        }
+    }
+    replaying_ = false;
+    return why;
+}
+
+Json Controller::handleOne(const Json& request) {
     Json reply;
     try {
         const auto cmd = field<std::string>(request, "cmd");
@@ -245,9 +438,55 @@ Json Controller::handle(const Json& request) {
             for (const Json& e : list) edits.push_back(editOf(e));
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
             bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});
+        } else if (cmd == "undo" || cmd == "redo") {
+            auto& from = cmd == "undo" ? undo_ : redo_;
+            auto& to = cmd == "undo" ? redo_ : undo_;
+            if (from.empty()) return fail(std::string("nothing to ") + cmd);
+            Step step = std::move(from.back());
+            from.pop_back();
+            if (auto why = replay(cmd == "undo" ? step.undo : step.redo); !why.empty()) {
+                undo_.clear();
+                redo_.clear();
+                return fail("couldn't " + cmd + " the " + step.label + " (" + why + "); the history is cleared");
+            }
+            reply["done"] = step.label;
+            step.merge.clear();  // (a step undone and redone isn't merged into again)
+            to.push_back(std::move(step));
+        } else if (cmd == "history") {
+            Json u = Json::array(), r = Json::array();
+            for (auto it = undo_.rbegin(); it != undo_.rend(); ++it) u.push_back(it->label);
+            for (auto it = redo_.rbegin(); it != redo_.rend(); ++it) r.push_back(it->label);
+            reply["undo"] = u;
+            reply["redo"] = r;
+        } else if (cmd == "setColour") {
+            const uint32_t node = nodeIdField(request, "node");
+            if (!engine_.graph().find(NodeId{node})) return fail("no such node");
+            const auto colour = field<std::string>(request, "colour");
+            const bool valid = colour.size() == 7 && colour[0] == '#' &&
+                               std::all_of(colour.begin() + 1, colour.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
+            if (!colour.empty() && !valid) return fail("a colour is #rrggbb");
+            if (colour.empty()) colours_.erase(node);
+            else colours_[node] = colour;
+            emit({{"event", "graph"}});
+        } else if (cmd == "setOrder") {
+            const Json& list = request.at("nodes");
+            if (!list.is_array()) return fail("\"nodes\" isn't a list");
+            std::vector<uint32_t> order;
+            for (const Json& id : list) {
+                if (!id.is_number_integer() || id.get<int64_t>() <= 0 || !engine_.graph().find(NodeId{id.get<uint32_t>()}))
+                    return fail("no such node: " + id.dump());
+                order.push_back(id.get<uint32_t>());
+            }
+            order_ = std::move(order);
+            emit({{"event", "graph"}});
+        } else if (cmd == "loudnessReset") {
+            const uint32_t node = nodeIdField(request, "node");
+            if (!engine_.loudness(NodeId{node})) return fail("only an output measures loudness");
+            engine_.resetLoudness(NodeId{node});
         } else if (cmd == "stack") {
             const uint32_t node = nodeIdField(request, "node");
             if (!engine_.graph().find(NodeId{node})) return fail("no such node");
@@ -289,13 +528,15 @@ Json Controller::handle(const Json& request) {
             }
             if (e == engine::EngineError::QueueFull) return fail("busy: try again");
             if (e != engine::EngineError::None) return fail("no such slot");
-        } else if (cmd == "setFader" || cmd == "setMute") {
+        } else if (cmd == "setFader" || cmd == "setMute" || cmd == "setPan") {
             const uint32_t node = nodeIdField(request, "node");
             const engine::EngineError e = cmd == "setFader" ? engine_.setFader(NodeId{node}, field<float>(request, "db"))
-                                                          : engine_.setMuted(NodeId{node}, field<bool>(request, "muted"));
+                                          : cmd == "setPan" ? engine_.setPan(NodeId{node}, field<float>(request, "pan"))
+                                                            : engine_.setMuted(NodeId{node}, field<bool>(request, "muted"));
             if (e == engine::EngineError::UnknownNode) return fail("no such node");
             if (e != engine::EngineError::None) return fail("a source has no fader");
             if (cmd == "setFader") emit({{"event", "fader"}, {"node", node}, {"db", engine_.fader(NodeId{node})}});
+            else if (cmd == "setPan") emit({{"event", "pan"}, {"node", node}, {"pan", engine_.pan(NodeId{node})}});
             else emit({{"event", "mute"}, {"node", node}, {"muted", engine_.muted(NodeId{node})}});
         } else if (cmd == "modifiers") {
             Json list = Json::array();
@@ -315,31 +556,49 @@ Json Controller::handle(const Json& request) {
                 if (!stack) continue;
                 Json slots = Json::array();
                 for (size_t i = 0; i < stack->size(); ++i) slots.push_back(stack->at(i).level());
-                nodes[std::to_string(n.id.value)] = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)},
-                                                     {"output", stack->size() ? stack->at(stack->size() - 1).level() : stack->inputLevel()},
-                                                     {"slots", slots}};
+                Json m = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)},
+                          {"output", stack->size() ? stack->at(stack->size() - 1).level() : stack->inputLevel()}, {"slots", slots}};
+                if (const auto* l = engine_.loudness(n.id))
+                    m["loudness"] = {{"momentary", l->momentary()}, {"shortTerm", l->shortTerm()}, {"integrated", l->integrated()}};
+                nodes[std::to_string(n.id.value)] = m;
             }
             reply["meters"] = nodes;
-        } else if (cmd == "devices" || cmd == "setVolume" || cmd == "setMuted" || cmd == "setDefault") {
+        } else if (cmd == "devices" || cmd == "setVolume" || cmd == "setMuted" || cmd == "setDefault" || cmd == "deviceFormats" ||
+                   cmd == "setFormat" || cmd == "setEnabled") {
             if (!devices_) return fail("device control isn't available");
+            auto formatJson = [](const devices::DeviceFormat& f) {
+                return Json{{"rate", f.sampleRate}, {"bits", f.bits}, {"channels", f.channels}, {"float", f.floating}};
+            };
             if (cmd == "devices") {
                 Json list = Json::array();
                 for (const auto& d : devices_->backend().list()) {
-                    Json j = {{"id", d.id}, {"name", d.name}, {"flow", d.flow == devices::Flow::Render ? "playback" : "recording"}, {"present", d.present}};
+                    Json j = {{"id", d.id}, {"name", d.name}, {"flow", d.flow == devices::Flow::Render ? "playback" : "recording"},
+                              {"present", d.present}, {"enabled", d.enabled}};
                     if (auto s = devices_->backend().state(d.id)) {
                         j["volume"] = s->volume;
                         j["muted"] = s->muted;
                         j["default"] = {{"console", s->defaultFor[0]}, {"multimedia", s->defaultFor[1]}, {"communications", s->defaultFor[2]}};
                     }
+                    if (d.present)
+                        if (auto f = devices_->backend().format(d.id)) j["format"] = formatJson(*f);
                     list.push_back(j);
                 }
                 reply["devices"] = list;
+            } else if (cmd == "deviceFormats") {
+                Json list = Json::array();
+                for (const auto& f : devices_->backend().formats(field<std::string>(request, "device"))) list.push_back(formatJson(f));
+                reply["formats"] = list;
             } else {
                 const auto id = field<std::string>(request, "device");
                 devices::DeviceError e = devices::DeviceError::None;
                 if (cmd == "setVolume") e = devices_->setVolume(id, field<float>(request, "value"));
                 else if (cmd == "setMuted") e = devices_->setMuted(id, field<bool>(request, "muted"));
-                else {
+                else if (cmd == "setEnabled") e = devices_->setEnabled(id, field<bool>(request, "enabled"));
+                else if (cmd == "setFormat") {
+                    const Json& f = request.at("format");
+                    e = devices_->setFormat(id, {field<uint32_t>(f, "rate"), field<uint32_t>(f, "bits"), field<uint32_t>(f, "channels"),
+                                                 f.value("float", false)});
+                } else {
                     const auto role = field<std::string>(request, "role");
                     const int r = role == "console" ? 0 : role == "multimedia" ? 1 : role == "communications" ? 2 : -1;
                     if (r < 0) return fail("unknown role");
@@ -347,6 +606,7 @@ Json Controller::handle(const Json& request) {
                 }
                 if (e != devices::DeviceError::None) return fail(devices::toString(e));
                 if (cmd == "setMuted") emit({{"event", "deviceMuted"}, {"device", id}, {"muted", field<bool>(request, "muted")}});
+                if (cmd == "setEnabled" || cmd == "setFormat") emit({{"event", "devices"}});
             }
         } else if (cmd == "midiMappings") {
             Json list = Json::array();
@@ -544,6 +804,10 @@ std::optional<Json> Controller::fromOsc(const OscMessage& m) {
                     {"param", static_cast<int64_t>(*num(2))}, {"value", *num(3)}};
     if (m.address == "/faider/bypass" && num(0) && num(1) && flag(2))
         return Json{{"cmd", "setBypassed"}, {"node", static_cast<int64_t>(*num(0))}, {"slot", static_cast<int64_t>(*num(1))}, {"bypassed", *flag(2)}};
+    if (m.address == "/faider/fader" && num(0) && num(1))
+        return Json{{"cmd", "setFader"}, {"node", static_cast<int64_t>(*num(0))}, {"db", *num(1)}};
+    if (m.address == "/faider/pan" && num(0) && num(1))
+        return Json{{"cmd", "setPan"}, {"node", static_cast<int64_t>(*num(0))}, {"pan", *num(1)}};
     if (m.address == "/faider/volume" && text(0) && num(1)) return Json{{"cmd", "setVolume"}, {"device", *text(0)}, {"value", *num(1)}};
     if (m.address == "/faider/mute" && text(0) && flag(1)) return Json{{"cmd", "setMuted"}, {"device", *text(0)}, {"muted", *flag(1)}};
     return std::nullopt;
@@ -591,6 +855,10 @@ void Controller::midi(const MidiMessage& m) {
         if (isNote && !m.isNoteOn()) continue;  // notes act on press
         if (t.action == "fader") {
             if (isCc) handle(Json{{"cmd", "setFader"}, {"node", t.node}, {"db", faderDbFor(v)}});
+        } else if (t.action == "pan") {
+            // 0 hard left, 64 the middle, 127 hard right; a note puts it back in the middle.
+            const float pan = isNote ? 0.0f : v <= 64 ? (static_cast<float>(v) - 64.0f) / 64.0f : (static_cast<float>(v) - 64.0f) / 63.0f;
+            handle(Json{{"cmd", "setPan"}, {"node", t.node}, {"pan", pan}});
         } else if (t.action == "mute") {
             const bool muted = isNote ? !engine_.muted(NodeId{t.node}) : v >= 64;
             handle(Json{{"cmd", "setMute"}, {"node", t.node}, {"muted", muted}});
@@ -635,7 +903,8 @@ Json Controller::snapshot() const {
                 }
                 slots.push_back({{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}});
             }
-        nodes[std::to_string(n.id.value)] = {{"fader", engine_.fader(n.id)}, {"muted", engine_.muted(n.id)}, {"slots", slots}};
+        nodes[std::to_string(n.id.value)] = {{"fader", engine_.fader(n.id)}, {"pan", engine_.pan(n.id)}, {"muted", engine_.muted(n.id)},
+                                             {"slots", slots}};
     }
     return nodes;
 }
@@ -646,7 +915,8 @@ std::string Controller::recall(const Json& scene, double glideSeconds) {
         const NodeId id{static_cast<uint32_t>(std::stoul(key))};
         if (!engine_.graph().find(id)) continue;  // (gone since: left out)
         engine_.setMuted(id, s.value("muted", false));
-        glides_.push_back({id.value, 0, 0, true, engine_.fader(id), s.value("fader", 0.0f)});
+        glides_.push_back({id.value, 0, 0, true, false, engine_.fader(id), s.value("fader", 0.0f)});
+        if (s.contains("pan")) glides_.push_back({id.value, 0, 0, false, true, engine_.pan(id), s.value("pan", 0.0f)});
         auto stack = engine_.stack(id);
         if (!stack) continue;
         const Json slots = s.value("slots", Json::array());
@@ -662,7 +932,7 @@ std::string Controller::recall(const Json& scene, double glideSeconds) {
                 for (uint32_t k = 0; k < m.paramCount() && !found; ++k) found = m.paramInfo(k, p) && p.id == param;
                 if (!found || (p.flags & FAIDER_PARAM_OUTPUT)) continue;
                 if (p.flags & (FAIDER_PARAM_BOOLEAN | FAIDER_PARAM_STEPPED)) engine_.setParam(id, static_cast<uint32_t>(i), param, value.get<float>());
-                else glides_.push_back({id.value, static_cast<uint32_t>(i), param, false, m.param(param), value.get<float>()});
+                else glides_.push_back({id.value, static_cast<uint32_t>(i), param, false, false, m.param(param), value.get<float>()});
             }
         }
     }
@@ -679,10 +949,13 @@ void Controller::glideStep() {
     for (const Glide& g : glides_) {
         const float v = g.from + (g.to - g.from) * static_cast<float>(t);
         if (g.fader) engine_.setFader(NodeId{g.node}, v);
+        else if (g.pan) engine_.setPan(NodeId{g.node}, v);
         else engine_.setParam(NodeId{g.node}, g.slot, g.param, v);
     }
     if (t >= 1.0) glides_.clear();
 }
+
+void Controller::devicesChanged() { emit({{"event", "devices"}}); }
 
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
     auto stack = engine_.stackForControl(NodeId{node});
@@ -696,20 +969,7 @@ Json Controller::session() const {
     for (const auto& n : engine_.graph().nodes()) {
         auto stack = engine_.stack(n.id);
         if (!stack || stack->size() == 0) continue;
-        Json slots = Json::array();
-        for (size_t i = 0; i < stack->size(); ++i) {
-            const auto& m = stack->at(i);
-            Json params = Json::object();
-            for (uint32_t k = 0; k < m.paramCount(); ++k) {
-                faider_param_info p{};
-                if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
-            }
-            Json slot = {{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}};
-            std::vector<uint8_t> state;
-            if (m.saveState(state) && !state.empty()) slot["state"] = base64(state.data(), state.size());
-            slots.push_back(slot);
-        }
-        stacks[std::to_string(n.id.value)] = slots;
+        stacks[std::to_string(n.id.value)] = slotsJson(*stack);
     }
     s["stacks"] = stacks;
     Json midi = Json::array();
@@ -792,11 +1052,20 @@ std::string Controller::loadSession(const Json& s) {
                 obsBridge_->add(ObsOutRule{r.value("match", Json::object()), r.value("request", ""), r.value("data", Json::object())});
         }
         for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
+        colours_.clear();
         for (const Json& n : s.at("nodes")) {
             const NodeId id{nodeIdField(n, "id")};
             if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
             if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
+            if (n.contains("pan")) engine_.setPan(id, field<float>(n, "pan"));
+            if (n.contains("colour") && n["colour"].is_string()) colours_[id.value] = n["colour"].get<std::string>();
         }
+        order_.clear();
+        if (s.contains("order") && s["order"].is_array())
+            for (const Json& id : s["order"])
+                if (id.is_number_integer() && id.get<int64_t>() > 0) order_.push_back(id.get<uint32_t>());
+        undo_.clear();
+        redo_.clear();
         bindPlayers();
         if (s.contains("players"))
             for (const auto& [key, p] : s["players"].items()) {

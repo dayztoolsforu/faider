@@ -107,7 +107,13 @@ private:
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
         controller_->serve(&ws_, &osc_);
-        if (++ticks_ % 100 == 0 && host_.maintain()) model_->sendChangeMessage();
+        // Devices: at once when Windows says something changed; every 2 s anyway.
+        const bool changed = watcher_.take();
+        if (changed || ++ticks_ % 400 == 0) {
+            const bool reopened = host_.maintain() > 0;
+            if (changed) controller_->devicesChanged();
+            if (changed || reopened) model_->devicesChanged();
+        }
     }
 
     ui::Look look_;
@@ -121,6 +127,7 @@ private:
     control::WebSocketServer ws_;
     control::OscServer osc_;
     windows::MidiInputs midi_;
+    windows::DeviceWatcher watcher_;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
     uint64_t ticks_ = 0;

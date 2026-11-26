@@ -61,7 +61,9 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     for (const graph::Node& n : graph_.nodes())
         if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value)) {
             stacks_[n.id.value] = std::make_shared<modifiers::Stack>(sampleRate_, maxFrames_, n.channels);
-            states_[n.id.value] = std::make_shared<NodeState>();
+            auto state = std::make_shared<NodeState>();
+            if (n.kind == graph::NodeKind::Output) state->loudness = std::make_unique<Loudness>(sampleRate_, n.channels);
+            states_[n.id.value] = std::move(state);
         }
     publish();
     return std::nullopt;
@@ -121,6 +123,39 @@ EngineError Engine::setMuted(NodeId node, bool muted) {
     if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
     it->second->muted = muted;
     return EngineError::None;
+}
+
+EngineError Engine::setPan(NodeId node, float pan) {
+    auto it = states_.find(node.value);
+    if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
+    if (!(pan == pan)) pan = 0.0f;
+    it->second->pan = std::clamp(pan, -1.0f, 1.0f);
+    return EngineError::None;
+}
+
+float Engine::pan(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it == states_.end() ? 0.0f : it->second->pan.load();
+}
+
+const Loudness* Engine::loudness(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it == states_.end() ? nullptr : it->second->loudness.get();
+}
+
+void Engine::resetLoudness(NodeId node) {
+    if (auto it = states_.find(node.value); it != states_.end() && it->second->loudness) it->second->loudness->requestReset();
+}
+
+void panGains(float pan, float& left, float& right) {
+    // The near side stays at exactly 1 (so the centre is exactly unity); the far side follows
+    // sqrt(2) times the equal-power curve.
+    const float p = std::clamp(pan, -1.0f, 1.0f);
+    const float angle = (p + 1.0f) * 0.78539816f;  // 0 .. pi/2
+    left = p <= 0.0f ? 1.0f : std::max(0.0f, 1.41421356f * std::cos(angle));
+    right = p >= 0.0f ? 1.0f : std::max(0.0f, 1.41421356f * std::sin(angle));
+    if (p <= -1.0f) right = 0.0f;
+    if (p >= 1.0f) left = 0.0f;
 }
 
 float Engine::fader(NodeId node) const {
@@ -290,18 +325,23 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
         }
         if (NodeState* st = step.state.get()) {
             const float db = st->faderDb.load(std::memory_order_relaxed);
-            const float target = st->muted.load(std::memory_order_relaxed) || db <= kFaderMin ? 0.0f : std::pow(10.0f, db / 20.0f);
-            const float from = st->applied;
+            const float gain = st->muted.load(std::memory_order_relaxed) || db <= kFaderMin ? 0.0f : std::pow(10.0f, db / 20.0f);
+            float sides[2] = {1.0f, 1.0f};
+            if (channels == 2) panGains(st->pan.load(std::memory_order_relaxed), sides[0], sides[1]);
             float peak = 0.0f;
-            for (uint32_t c = 0; c < channels; ++c)
+            for (uint32_t c = 0; c < channels; ++c) {
+                const float target = gain * (channels == 2 ? sides[c] : 1.0f);
+                const float from = st->applied[c];
                 for (uint32_t i = 0; i < frames; ++i) {
                     float& v = step.channels[c][i];
                     v *= from + (target - from) * static_cast<float>(i + 1) / static_cast<float>(frames);
                     peak = std::max(peak, std::fabs(v));
                 }
-            st->applied = target;
+                st->applied[c] = target;
+            }
             const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
             st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+            if (st->loudness) st->loudness->process(step.channels.data(), frames);
         }
         if (step.tap) step.tap->write(step.channels.data(), channels, frames);
         if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);

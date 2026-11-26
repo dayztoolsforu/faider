@@ -1,5 +1,7 @@
 #include "Views.h"
 
+#include "Language.h"
+
 #include <cmath>
 
 namespace faider::ui {
@@ -28,11 +30,21 @@ Colour colours::forNode(const Json& node) {
 
 const std::vector<std::pair<const char*, const char*>>& colours::palette() {
     static const std::vector<std::pair<const char*, const char*>> list{
-        {"Red", "#e5534b"},  {"Orange", "#e8853a"}, {"Yellow", "#e8c84a"}, {"Green", "#4cc38a"},
-        {"Teal", "#3bb7b0"}, {"Blue", "#4a90d9"},   {"Purple", "#a274e0"}, {"Pink", "#de6fb0"},
+        {NEEDS_TRANS("Red"), "#e5534b"},  {NEEDS_TRANS("Orange"), "#e8853a"}, {NEEDS_TRANS("Yellow"), "#e8c84a"},
+        {NEEDS_TRANS("Green"), "#4cc38a"}, {NEEDS_TRANS("Teal"), "#3bb7b0"},   {NEEDS_TRANS("Blue"), "#4a90d9"},
+        {NEEDS_TRANS("Purple"), "#a274e0"}, {NEEDS_TRANS("Pink"), "#de6fb0"},
     };
     return list;
 }
+
+// Words that reach the screen from data (node kinds, device flows, MIDI actions, what undo would
+// do): translated where they're shown, listed here so the translations check knows them.
+[[maybe_unused]] static const char* const kShownWords[] = {
+    NEEDS_TRANS("source"), NEEDS_TRANS("channel"), NEEDS_TRANS("bus"), NEEDS_TRANS("output"), NEEDS_TRANS("playback"),
+    NEEDS_TRANS("recording"), NEEDS_TRANS("fader"), NEEDS_TRANS("pan"), NEEDS_TRANS("mute"), NEEDS_TRANS("bypass"),
+    NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("sections"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"),
+    NEEDS_TRANS("routing"),
+};
 
 // ---------------------------------------------------------------- Editors
 
@@ -544,12 +556,14 @@ Button* MixerView::fxButton(uint32_t node) {
 void MixerView::resized() {
     auto b = getLocalBounds().reduced(6);
     auto bar = b.removeFromTop(30).reduced(0, 2);
-    undo_.setBounds(bar.removeFromLeft(70));
+    // Buttons as wide as their words (they're longer in some languages).
+    auto fit = [&](TextButton& b, int least) { return std::max(least, b.getBestWidthForHeight(bar.getHeight()) + 8); };
+    undo_.setBounds(bar.removeFromLeft(fit(undo_, 70)));
     bar.removeFromLeft(4);
-    redo_.setBounds(bar.removeFromLeft(70));
-    recall_.setBounds(bar.removeFromRight(80));
+    redo_.setBounds(bar.removeFromLeft(fit(redo_, 70)));
+    recall_.setBounds(bar.removeFromRight(fit(recall_, 80)));
     glide_.setBounds(bar.removeFromRight(110).reduced(4, 0));
-    save_.setBounds(bar.removeFromRight(150).reduced(4, 0));
+    save_.setBounds(bar.removeFromRight(fit(save_, 150) + 8).reduced(4, 0));
     scene_.setBounds(bar.removeFromRight(200));
     b.removeFromTop(4);
     for (auto& s : strips_) s->setBounds(b.removeFromLeft(kStripWidth + 2).withTrimmedRight(2));
@@ -620,8 +634,8 @@ LedMeter* MixerView::meter(uint32_t node) {
 struct StackView::Slot : Component {
     uint32_t index = 0;
     Label title;
-    ToggleButton in{"In"};
-    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{"Edit"};
+    ToggleButton in{TRANS("In")};
+    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{TRANS("Edit")};
     bool hasEditor = false;
     LedMeter meter;
     struct Control {
@@ -729,10 +743,10 @@ void StackView::rebuild() {
     }
     key_.clear(dontSendNotification);
     keyIds_.clear();
-    key_.addItem("Key: none", 1);
+    key_.addItem(TRANS("Key: none"), 1);
     for (const Json& other : model_.graph()["nodes"])
         if (other["id"] != node && other["kind"] != "output") {
-            key_.addItem("Key: " + str(other, "name"), static_cast<int>(keyIds_.size()) + 2);
+            key_.addItem(TRANS("Key:") + " " + str(other, "name"), static_cast<int>(keyIds_.size()) + 2);
             keyIds_.push_back(other["id"].dump());
         }
     if (auto key = n ? model_.keyOf(node) : std::nullopt) {
@@ -747,7 +761,7 @@ void StackView::rebuild() {
         const Json& s = slots[i];
         auto slot = std::make_unique<Slot>();
         slot->index = static_cast<uint32_t>(i);
-        slot->title.setText(str(s, "name"), dontSendNotification);
+        slot->title.setText(TRANS(str(s, "name")), dontSendNotification);
         slot->title.setFont(Font(FontOptions(15.0f, Font::bold)));
         slot->in.setToggleState(!s["bypassed"].get<bool>(), dontSendNotification);
         const uint32_t index = slot->index;
@@ -773,7 +787,7 @@ void StackView::rebuild() {
             c.max = p["max"];
             String unit = str(p, "unit");
             c.label = std::make_unique<Label>();
-            c.label->setText(str(p, "name"), dontSendNotification);
+            c.label->setText(TRANS(str(p, "name")), dontSendNotification);
             c.label->setColour(Label::textColourId, colours::dim);
             slot->addAndMakeVisible(*c.label);
             const uint32_t param = c.param;
@@ -784,7 +798,7 @@ void StackView::rebuild() {
             } else if (p.contains("choices")) {
                 c.choice = std::make_unique<ComboBox>();
                 int item = 1;
-                for (const Json& label : p["choices"]) c.choice->addItem(String::fromUTF8(label.get<std::string>().c_str()), item++);
+                for (const Json& label : p["choices"]) c.choice->addItem(TRANS(String::fromUTF8(label.get<std::string>().c_str())), item++);
                 c.choice->setSelectedItemIndex(static_cast<int>(std::lround(p["value"].get<float>() - c.min)), dontSendNotification);
                 c.choice->onChange = [this, index, param, min = c.min, box = c.choice.get()] {
                     model_.setParam(target(), index, param, min + static_cast<float>(box->getSelectedItemIndex()));
@@ -857,7 +871,7 @@ void StackView::timerCallback() {
                 const float v = p["value"].get<float>();
                 // Changed elsewhere (undo, MIDI, OSC, a scene): followed, unless it's in hand.
                 if (c.reading)
-                    c.reading->setText(p.contains("text") ? str(p, "text") : String(v, 1) + " " + str(p, "unit"), dontSendNotification);
+                    c.reading->setText(p.contains("text") ? TRANS(str(p, "text")) : String(v, 1) + " " + str(p, "unit"), dontSendNotification);
                 if (c.slider && !c.slider->isMouseButtonDown() && std::fabs(c.slider->getValue() - v) > 1.0e-4)
                     c.slider->setValue(v, dontSendNotification);
                 if (c.toggle) c.toggle->setToggleState(v >= 0.5f, dontSendNotification);
@@ -931,7 +945,7 @@ void RoutingView::paint(Graphics& g) {
     g.fillAll(colours::background);
     auto area = getLocalBounds().withTrimmedTop(44).reduced(8);
     const int column = area.getWidth() / 4;
-    const char* titles[] = {"SOURCES", "CHANNELS", "BUSES", "OUTPUTS"};
+    const String titles[] = {TRANS("SOURCES"), TRANS("CHANNELS"), TRANS("BUSES"), TRANS("OUTPUTS")};
     g.setColour(colours::dim);
     for (int k = 0; k < 4; ++k) g.drawText(titles[k], area.getX() + k * column, area.getY(), column, 20, Justification::centred);
 
@@ -974,7 +988,7 @@ void RoutingView::paint(Graphics& g) {
     }
     if (model_.graph()["nodes"].empty()) {
         g.setColour(colours::dim);
-        g.drawText("Add a source, a channel and an output, then click one block and another to connect them.", area,
+        g.drawText(TRANS("Add a source, a channel and an output, then click one block and another to connect them."), area,
                    Justification::centred);
     }
 }
@@ -1006,9 +1020,9 @@ void RoutingView::mouseDown(const MouseEvent& e) {
 
 void RoutingView::showNodeMenu(uint32_t node) {
     PopupMenu menu;
-    menu.addItem(1, "Remove");
-    if (armed_ && armed_ != node) menu.addItem(2, "Key this from the highlighted block");
-    if (model_.keyOf(node)) menu.addItem(3, "Clear its key");
+    menu.addItem(1, TRANS("Remove"));
+    if (armed_ && armed_ != node) menu.addItem(2, TRANS("Key this from the highlighted block"));
+    if (model_.keyOf(node)) menu.addItem(3, TRANS("Clear its key"));
     menu.showMenuAsync(PopupMenu::Options(), [this, node](int r) {
         if (r == 1) model_.removeNode(node);
         if (r == 2) model_.setKey(armed_, node);
@@ -1018,43 +1032,53 @@ void RoutingView::showNodeMenu(uint32_t node) {
 
 void RoutingView::showAddMenu(const std::string& kind) {
     PopupMenu menu;
-    std::vector<std::pair<std::string, std::string>> choices;  // (name, device)
+    struct Choice {
+        String label;       // what the menu says
+        std::string name;   // the new node's name
+        std::string device;
+        uint32_t channels = 2;
+    };
+    std::vector<Choice> choices;
+    auto device = [](const Json& d) { return d["name"].get<std::string>(); };
     if (kind == "source") {
-        choices.push_back({"Microphone", "default"});
-        choices.push_back({"Pads", "pads"});
-        choices.push_back({"Tape", "tape"});
+        choices.push_back({TRANS("Microphone"), TRANS("Microphone").toStdString(), "default"});
+        choices.push_back({TRANS("Pads"), TRANS("Pads").toStdString(), "pads"});
+        choices.push_back({TRANS("Tape"), TRANS("Tape").toStdString(), "tape"});
         for (const Json& d : model_.devices())
             if (d.value("present", false)) {
-                if (d["flow"] == "recording") choices.push_back({d["name"], d["id"]});
-                else choices.push_back({"What " + d["name"].get<std::string>() + " plays", "loopback:" + d["id"].get<std::string>()});
+                if (d["flow"] == "recording") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
+                else {
+                    const String what = TRANS("What %1 plays").replace("%1", String::fromUTF8(device(d).c_str()));
+                    choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
+                }
             }
-        choices.push_back({"An app...", "app:"});
+        choices.push_back({TRANS("An app..."), "", "app:"});
     } else if (kind == "output") {
-        choices.push_back({"Master (this device)", "master"});
+        choices.push_back({TRANS("Master (this device)"), TRANS("Master").toStdString(), "master"});
         for (const Json& d : model_.devices())
-            if (d.value("present", false) && d["flow"] == "playback") choices.push_back({d["name"], d["id"]});
+            if (d.value("present", false) && d["flow"] == "playback") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
     } else {
-        choices.push_back({kind == "channel" ? "Stereo channel" : "Stereo bus", ""});
-        choices.push_back({kind == "channel" ? "Mono channel" : "Mono bus", ""});
+        const String n = (kind == "channel" ? TRANS("Channel %1") : TRANS("Bus %1")).replace("%1", String(static_cast<int>(model_.nodes(kind).size()) + 1));
+        choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
+        choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
     }
-    for (size_t i = 0; i < choices.size(); ++i) menu.addItem(static_cast<int>(i) + 1, String::fromUTF8(choices[i].first.c_str()));
+    for (size_t i = 0; i < choices.size(); ++i) menu.addItem(static_cast<int>(i) + 1, choices[i].label);
     menu.showMenuAsync(PopupMenu::Options(), [this, kind, choices](int r) {
         if (r <= 0) return;
-        auto [name, device] = choices[static_cast<size_t>(r - 1)];
-        const uint32_t channels = name.rfind("Mono", 0) == 0 ? 1u : 2u;
+        const Choice& c = choices[static_cast<size_t>(r - 1)];
+        const std::string& device = c.device;
         if (device == "app:") {
-            auto* w = new AlertWindow("Capture an app", "The app's program name (as in Task Manager), e.g. Spotify.exe", MessageBoxIconType::NoIcon);
+            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("The app's program name (as in Task Manager), e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
             w->addTextEditor("exe", "Spotify.exe");
-            w->addButton("Add", 1);
-            w->addButton("Cancel", 0);
+            w->addButton(TRANS("Add"), 1);
+            w->addButton(TRANS("Cancel"), 0);
             w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
                 const std::string exe = w->getTextEditorContents("exe").toStdString();
                 if (ok && !exe.empty()) model_.addNode("source", exe, 2, "app:" + exe);
             }), true);
             return;
         }
-        if (kind == "channel" || kind == "bus") name = (kind == "channel" ? "Channel " : "Bus ") + std::to_string(model_.nodes(kind).size() + 1);
-        model_.addNode(kind, name, channels, device);
+        model_.addNode(kind, c.name, c.channels, device);
     });
 }
 
@@ -1234,8 +1258,8 @@ PluginsView::PluginsView(Model& model, std::string scanTool) : model_(model), to
     list_.setModel(rows_.get());
     list_.setRowHeight(26);
     scan_.onClick = [this] { scan(); };
-    status_.setText("Plugins are scanned in a separate process, so one that crashes can't take Faider with it. "
-                    "Double-click a plugin to add it to the sections.", dontSendNotification);
+    status_.setText(TRANS("Plugins are scanned in a separate process, so one that crashes can't take Faider with it. "
+                          "Double-click a plugin to add it to the sections."), dontSendNotification);
     status_.setColour(Label::textColourId, colours::dim);
     addAndMakeVisible(scan_);
     addAndMakeVisible(status_);
@@ -1249,7 +1273,7 @@ PluginsView::~PluginsView() {
 void PluginsView::scan() {
     if (scanner_ && scanner_->isThreadRunning()) return;
     scan_.setEnabled(false);
-    status_.setText("Scanning...", dontSendNotification);
+    status_.setText(TRANS("Scanning..."), dontSendNotification);
     scanDone_ = false;
     struct Scanner : Thread {
         PluginsView& v;
@@ -1306,7 +1330,7 @@ void PluginsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 struct MidiView::Row : Component {
     Label text;
-    TextButton remove{"Remove"};
+    TextButton remove{TRANS("Remove")};
     void resized() override {
         auto b = getLocalBounds().reduced(4);
         remove.setBounds(b.removeFromRight(90));
@@ -1317,20 +1341,20 @@ struct MidiView::Row : Component {
 MidiView::MidiView(Model& model) : model_(model) {
     action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Section in/out"), TRANS("Parameter")}, 1);
     action_.setSelectedId(1, dontSendNotification);
-    node_.setTextWhenNothingSelected("Strip...");
-    slot_.setTextWhenNothingSelected("Section...");
-    param_.setTextWhenNothingSelected("Parameter...");
+    node_.setTextWhenNothingSelected(TRANS("Strip..."));
+    slot_.setTextWhenNothingSelected(TRANS("Section..."));
+    param_.setTextWhenNothingSelected(TRANS("Parameter..."));
     node_.onChange = [this] { fillSlots(); };
     action_.onChange = [this] { fillSlots(); };
     slot_.onChange = [this] { fillSlots(); };
     learn_.onClick = [this] {
         const int n = node_.getSelectedItemIndex();
-        if (n < 0) return model_.report("choose a strip to learn for");
+        if (n < 0) return model_.report(TRANS("choose a strip to learn for").toStdString());
         static const char* actions[] = {"fader", "pan", "mute", "bypass", "param"};
         Json target = {{"action", actions[std::max(0, action_.getSelectedItemIndex())]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
         if (action_.getSelectedItemIndex() >= 3) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
         if (action_.getSelectedItemIndex() == 4) {
-            if (param_.getSelectedItemIndex() < 0) return model_.report("choose a parameter to learn for");
+            if (param_.getSelectedItemIndex() < 0) return model_.report(TRANS("choose a parameter to learn for").toStdString());
             target["param"] = paramIds_[static_cast<size_t>(param_.getSelectedItemIndex())];
         }
         model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
@@ -1385,9 +1409,9 @@ void MidiView::refresh() {
     const Json reply = model_.controller().handle(Json{{"cmd", "midiMappings"}});
     const Json devices = model_.controller().handle(Json{{"cmd", "midiDevices"}}).value("devices", Json::array());
     const bool learning = reply.value("learning", false);
-    learn_.setButtonText(learning ? "Waiting for a control..." : "Learn");
-    status_.setText(devices.empty() ? String("No MIDI inputs found.")
-                                    : "Inputs: " + String::fromUTF8(devices.dump().c_str()).removeCharacters("[]\""),
+    learn_.setButtonText(learning ? TRANS("Waiting for a control...") : TRANS("Learn"));
+    status_.setText(devices.empty() ? TRANS("No MIDI inputs found.")
+                                    : TRANS("Inputs:") + " " + String::fromUTF8(devices.dump().c_str()).removeCharacters("[]\""),
                     dontSendNotification);
     const Json list = reply.value("mappings", Json::array());
     if (list.dump() == shape_) return;
@@ -1398,12 +1422,12 @@ void MidiView::refresh() {
         auto row = std::make_unique<Row>();
         const Json& s = m["source"];
         const Json& t = m["target"];
-        String target = str(t, "action") + " of ";
+        String target = TRANS(str(t, "action")) + ": ";
         if (auto n = model_.node(t["node"])) target += str(*n, "name");
-        if (t.contains("slot")) target += ", section " + String(t["slot"].get<int>() + 1);
-        if (t.contains("param")) target += ", parameter " + String(t["param"].get<int>());
-        const String source = (s["kind"] == "note" ? "Note " : "CC ") + String(s["number"].get<int>()) +
-                              (s["channel"].get<int>() ? " ch " + String(s["channel"].get<int>()) : String()) +
+        if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t["slot"].get<int>() + 1));
+        if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
+        const String source = (s["kind"] == "note" ? TRANS("Note") : String("CC")) + " " + String(s["number"].get<int>()) +
+                              (s["channel"].get<int>() ? ", " + TRANS("channel %1").replace("%1", String(s["channel"].get<int>())) : String()) +
                               (s.contains("device") ? "  (" + str(s, "device") + ")" : String());
         row->text.setText(source + "  ->  " + target, dontSendNotification);
         row->remove.onClick = [this, i] {
@@ -1455,7 +1479,7 @@ void fillSources(Model& model, ComboBox& box, std::vector<uint32_t>& ids, const 
 }  // namespace
 
 PadsView::PadsView(Model& model) : model_(model) {
-    node_.setTextWhenNothingSelected("Add a Pads source on the Routing page");
+    node_.setTextWhenNothingSelected(TRANS("Add a Pads source on the Routing page"));
     node_.onChange = [this] { refresh(); };
     addAndMakeVisible(node_);
     for (int b = 0; b < 4; ++b) {
@@ -1472,12 +1496,12 @@ PadsView::PadsView(Model& model) : model_(model) {
             const uint32_t pad = static_cast<uint32_t>(bank_ * 16 + i);
             if (ModifierKeys::getCurrentModifiers().isPopupMenu()) {
                 PopupMenu menu;
-                menu.addItem(1, "Load a file...");
-                menu.addItem(2, "Stop");
+                menu.addItem(1, TRANS("Load a file..."));
+                menu.addItem(2, TRANS("Stop"));
                 menu.showMenuAsync(PopupMenu::Options(), [this, pad](int r) {
                     if (r == 2) model_.run(Json{{"cmd", "padStop"}, {"node", node()}, {"pad", pad}});
                     if (r != 1) return;
-                    chooser_ = std::make_unique<FileChooser>("A sound for pad " + String(pad + 1), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+                    chooser_ = std::make_unique<FileChooser>(TRANS("A sound for pad %1").replace("%1", String(pad + 1)), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
                     chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad](const FileChooser& fc) {
                         if (fc.getResult() != File())
                             model_.run(Json{{"cmd", "padLoad"}, {"node", node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
@@ -1537,7 +1561,7 @@ void PadsView::resized() {
 void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 TapeView::TapeView(Model& model) : model_(model) {
-    node_.setTextWhenNothingSelected("Add a Tape source on the Routing page");
+    node_.setTextWhenNothingSelected(TRANS("Add a Tape source on the Routing page"));
     node_.onChange = [this] { refresh(); };
     auto send = [this](const char* cmd) { model_.run(Json{{"cmd", cmd}, {"node", node()}}); refresh(); };
     play_.onClick = [send] { send("tapePlay"); };
@@ -1545,7 +1569,7 @@ TapeView::TapeView(Model& model) : model_(model) {
     next_.onClick = [send] { send("tapeNext"); };
     clear_.onClick = [send] { send("tapeClear"); };
     add_.onClick = [this] {
-        chooser_ = std::make_unique<FileChooser>("Add to the tape", File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+        chooser_ = std::make_unique<FileChooser>(TRANS("Add to the tape"), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
         chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                               [this](const FileChooser& fc) {
                                   for (const File& f : fc.getResults())
@@ -1594,7 +1618,7 @@ void TapeView::refresh() {
         resized();
     }
     const double pos = t.value("position", 0.0);
-    position_.setText((t.value("playing", false) ? "Playing  " : "Stopped  ") + String(static_cast<int>(pos) / 60) + ":" +
+    position_.setText((t.value("playing", false) ? TRANS("Playing") : TRANS("Stopped")) + "  " + String(static_cast<int>(pos) / 60) + ":" +
                           String(static_cast<int>(pos) % 60).paddedLeft('0', 2) + (t.contains("warning") ? "   " + str(t, "warning") : String()),
                       dontSendNotification);
 }
@@ -1610,6 +1634,37 @@ void TapeView::resized() {
 
 void TapeView::paint(Graphics& g) { g.fillAll(colours::background); }
 
+// ---------------------------------------------------------------- SettingsView
+
+SettingsView::SettingsView() {
+    languageLabel_.setText(TRANS("Language"), dontSendNotification);
+    note_.setColour(Label::textColourId, colours::dim);
+    const String now = language::chosen();
+    int item = 1;
+    for (const auto& e : language::all()) {
+        language_.addItem(String::fromUTF8(e.name), item);
+        if (now == e.code) language_.setSelectedId(item, dontSendNotification);
+        ++item;
+    }
+    language_.onChange = [this] {
+        const int i = language_.getSelectedItemIndex();
+        if (i < 0) return;
+        language::choose(language::all()[static_cast<size_t>(i)].code);
+        note_.setText(TRANS("The new language is used from Faider's next start."), dontSendNotification);
+    };
+    for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_}) addAndMakeVisible(c);
+}
+
+void SettingsView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    auto row = b.removeFromTop(30);
+    languageLabel_.setBounds(row.removeFromLeft(140));
+    language_.setBounds(row.removeFromLeft(240));
+    note_.setBounds(b.removeFromTop(30));
+}
+
+void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- MainComponent
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
@@ -1624,6 +1679,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     tabs_.addTab(TRANS("MIDI"), colours::background, &midi_, false);
     tabs_.addTab(TRANS("Pads"), colours::background, &pads_, false);
     tabs_.addTab(TRANS("Tape"), colours::background, &tape_, false);
+    tabs_.addTab(TRANS("Settings"), colours::background, &settings_, false);
     setWantsKeyboardFocus(true);
     tabs_.setTabBarDepth(32);
     addAndMakeVisible(tabs_);

@@ -215,13 +215,16 @@ faider_warnings(faider_control)
 # ---- The console (milestone 7): JUCE 8 (AGPLv3, as Faider) for the window only ----
 FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(juce)
-set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp)
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Language.cpp)
+# The interface's translations (ui/i18n/<code>.txt), built in.
+file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")
+juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
 juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION 0.1.0 COMPANY_NAME "Faider")
 target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
-target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows juce::juce_gui_basics
+target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics
     juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 add_dependencies(FaiderConsole faider-scan)
 
@@ -284,5 +287,13 @@ add_test(NAME MediaTest COMMAND MediaTest)
 juce_add_console_app(ConsoleTest)
 target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
 target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
-target_link_libraries(ConsoleTest PRIVATE faider_control juce::juce_gui_basics juce::juce_recommended_config_flags)
+target_link_libraries(ConsoleTest PRIVATE faider_control FaiderTranslations juce::juce_gui_basics juce::juce_recommended_config_flags)
 add_test(NAME ConsoleTest COMMAND ConsoleTest)
+
+# Every language's table against the keys in the code.
+juce_add_console_app(TranslationTest)
+target_sources(TranslationTest PRIVATE tests/TranslationTest.cpp ui/src/Language.cpp)
+target_compile_definitions(TranslationTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0
+    FAIDER_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(TranslationTest PRIVATE faider_core FaiderTranslations juce::juce_core juce::juce_recommended_config_flags)
+add_test(NAME TranslationTest COMMAND TranslationTest)

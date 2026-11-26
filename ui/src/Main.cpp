@@ -1,6 +1,7 @@
 // Faider Console: the engine on this machine's devices, with the console window, and the same
 // control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
 
+#include "Language.h"
 #include "Model.h"
 #include "Views.h"
 
@@ -33,14 +34,15 @@ public:
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise(const String&) override {
+        ui::language::apply(ui::language::chosen());  // (before any text is made)
         LookAndFeel::setDefaultLookAndFeel(&look_);
         std::string error, info;
         if (host_.start("", error)) {
-            info = "On the default playback device, " + std::to_string(static_cast<int>(host_.engine().sampleRate())) + " Hz";
+            info = TRANS("On the default playback device, %1 Hz").replace("%1", String(static_cast<int>(host_.engine().sampleRate()))).toStdString();
         } else if (host_.startBuiltIn(48000.0, 480, error)) {
-            info = "No playback device: on the built-in clock (" + error + ")";
+            info = TRANS("No playback device: on the built-in clock (%1)").replace("%1", String(error)).toStdString();
         } else {
-            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", "The audio couldn't start: " + String(error));
+            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("The audio couldn't start: %1").replace("%1", String(error)));
             quit();
             return;
         }
@@ -84,6 +86,7 @@ public:
         osc_.stop();
         host_.stop();
         LookAndFeel::setDefaultLookAndFeel(nullptr);
+        LocalisedStrings::setCurrentMappings(nullptr);
     }
 
     void systemRequestedQuit() override { quit(); }

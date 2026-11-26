@@ -174,7 +174,7 @@ private:
     void showNodeMenu(uint32_t node);
     Model& model_;
     uint32_t armed_ = 0;
-    juce::TextButton addSource_{"+ Source"}, addChannel_{"+ Channel"}, addBus_{"+ Bus"}, addOutput_{"+ Output"};
+    juce::TextButton addSource_{TRANS("+ Source")}, addChannel_{TRANS("+ Channel")}, addBus_{TRANS("+ Bus")}, addOutput_{TRANS("+ Output")};
 };
 
 // Every playback and recording device Windows has (switched-off ones too): volume, mute, default,
@@ -215,7 +215,7 @@ private:
     void timerCallback() override;
     Model& model_;
     std::string tool_;
-    juce::TextButton scan_{"Scan for plugins"};
+    juce::TextButton scan_{TRANS("Scan for plugins")};
     juce::Label status_;
     juce::ListBox list_;
     struct Rows;
@@ -252,7 +252,7 @@ private:
     void fillSlots();
     Model& model_;
     juce::ComboBox node_, action_, slot_, param_;
-    juce::TextButton learn_{"Learn"};
+    juce::TextButton learn_{TRANS("Learn")};
     juce::Label status_;
     std::vector<uint32_t> nodeIds_;
     std::vector<uint32_t> paramIds_;
@@ -304,12 +304,25 @@ private:
     uint32_t node() const;
     Model& model_;
     juce::ComboBox node_;
-    juce::TextButton add_{"Add files..."}, play_{"Play"}, pause_{"Pause"}, next_{"Next"}, clear_{"Clear"};
+    juce::TextButton add_{TRANS("Add files...")}, play_{TRANS("Play")}, pause_{TRANS("Pause")}, next_{TRANS("Next")}, clear_{TRANS("Clear")};
     juce::Label position_;
     std::vector<std::unique_ptr<juce::Label>> items_;
     std::vector<uint32_t> nodeIds_;
     std::string shape_;
     std::unique_ptr<juce::FileChooser> chooser_;
+};
+
+// Settings: the interface's language (from the next start).
+class SettingsView : public juce::Component {
+public:
+    SettingsView();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    juce::ComboBox& languageBox() { return language_; }
+
+private:
+    juce::Label languageLabel_, note_;
+    juce::ComboBox language_;
 };
 
 // A plain page whose layout is a function.
@@ -353,6 +366,7 @@ private:
     MidiView midi_;
     PadsView pads_;
     TapeView tape_;
+    SettingsView settings_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};
 };

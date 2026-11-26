@@ -161,7 +161,12 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
       closes, and close when their section goes or is rebuilt. *(done)*
     - 12b. Strip names and colours (right-click a strip), and the strips' order (drag a strip, or
       Move left/right); in sessions; undoable. *(done)*
-    - 12c. The interface in the old Faider's languages.
+    - 12c. The interface in the old Faider's twelve languages (ui/i18n, built in; Settings > Language,
+      from the next start; the system's language by default). 41 entries come from the old Faider's
+      tables; the other 174 in each language are new and machine-written, so they want a native
+      speaker's read. TranslationTest checks every table against the keys in the code (and the
+      built-ins' section, parameter and choice names). Errors from the engine and control protocol
+      and plugins' own names stay as they are. *(done)*
 13. **Release**
     - 13a. A new name (the user's to choose).
     - 13b. An installer: the console and faider, the plugins in their standard folders, the Stream

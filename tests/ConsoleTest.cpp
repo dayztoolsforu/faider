@@ -4,6 +4,7 @@
 
 #include "Check.h"
 
+#include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
 #include "../ui/src/Views.h"
 
@@ -258,6 +259,25 @@ void console() {
     CHECK(main.devices().rows() == 0);
     main.devices().setSize(800, 400);
     CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.001f);
+
+    // In another language: the interface is built in it (each language's table is checked whole by
+    // TranslationTest).
+    {
+        ui::language::apply("de");
+        ui::MainComponent german(model, "faider-scan.exe", "test");
+        german.setSize(1280, 760);
+        CHECK(german.tabs().getTabNames()[2] == String::fromUTF8("Ger\xc3\xa4te"));
+        CHECK(german.mixer().undoButton().getButtonText() == String::fromUTF8("R\xc3\xbc" "ckg\xc3\xa4ngig"));
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            PNGImageFormat png;
+            FileOutputStream out(File(folder).getChildFile("mixer-de.png"));
+            out.setPosition(0);
+            out.truncate();
+            png.writeImageToStream(german.createComponentSnapshot(german.getLocalBounds()), out);
+        }
+        ui::language::apply("en");
+    }
+    CHECK(TRANS("Undo") == "Undo");
 
     // Removing the selected node clears the selection.
     model.select(voice);

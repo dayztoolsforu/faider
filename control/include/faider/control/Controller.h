@@ -4,6 +4,7 @@
 // the WebSocket, OSC, OBS rules, Stream Deck). Every command is checked before anything changes;
 // a reply is {"ok": true, ...} or {"ok": false, "error": "..."}, with the request's "id" echoed.
 //
+//   {"cmd":"version"}                                 Faider's version and the protocol's
 //   {"cmd":"graph"}                                   nodes, edges, keys, latencies, colours, the strips' order
 //   {"cmd":"apply","edits":[{"op":"addNode",...},...]} all or nothing (the graph's rules)
 //       ops: addNode {id,kind,name,channels?,device?} removeNode {id} connect/disconnect {from,to}

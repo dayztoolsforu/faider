@@ -1,0 +1,62 @@
+# Changelog
+
+The version is set in one place, `CMakeLists.txt`'s `project()`. From there it reaches the
+console, the `faider` program (`faider --version`), every built-in section (the version the
+plugin formats report), sessions (`"faider"`), the control protocol (`{"cmd":"version"}`) and the
+installer. The Stream Deck plugin's `manifest.json` carries the same number with a fourth part,
+and ControlTest checks that it matches.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow
+[Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
+control protocol; the protocol's own number (`"protocol"`) says when it has changed.
+
+## [0.1.0] - not released yet
+
+The first version of the rebuild (`faider-next`), written from scratch. Nothing is carried over
+from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
+
+### The model
+- Channels, buses and outputs, each with a stack of sections (modifiers) behind one C interface
+  (`sdk/`, MIT). The default strip is a stack: trim, filters, drive, noise reduction, gate,
+  compressor, EQ, de-esser, auto-level, limiter; bus compressor, robot, echo, radio and pitch too.
+  Presets: BROADCAST, CALLS, CLEAN.
+- A routing graph that holds its rules (source to channel, channel to bus or output, no loops,
+  channel counts that fit). Every edit is checked, and a batch of edits applies in full or not at
+  all. Sidechain keys from any node. Latency compensation on every path.
+- Faders, pans (balance) and mutes after each stack; LED meters; loudness (EBU R128: momentary,
+  short-term, integrated) on every output.
+
+### Devices
+- WASAPI playback, recording and loopback; one app's sound (process loopback); ASIO when its SDK
+  is present at build time. One master clock (a device or the built-in clock), with every other
+  device kept in step through a drift-correcting buffer.
+- Control of the devices Faider plays to and records from: volume, mute, Windows' default roles,
+  format (sample rate and depth) and switching a device on or off. Each change is checked, made,
+  then read back.
+- Windows' device notifications. A device that goes and comes back is reopened, and the built-in
+  clock takes over while the master device is gone.
+
+### Plugins and extensions
+- CLAP, VST3 and LV2 plugins as sections, scanned out of process (a plugin that crashes is
+  reported, not fatal). Their state is saved in sessions, and their editors open in their own
+  windows.
+- Faider's own sections as CLAP, VST3 and LV2 plugins.
+- Third-party extensions: plain C libraries in `%APPDATA%\Faider-next\Extensions`, checked out of
+  process before they load.
+
+### Control
+- One JSON command set over WebSocket (127.0.0.1 only; foreign web pages are refused) and OSC.
+  Events go out for every change.
+- OBS (obs-websocket 5) rules in both directions; a Stream Deck plugin; MIDI mapping with learn.
+- Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
+  strips' order.
+- Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless
+  tape (any file Windows can play).
+- Sessions keep all of it. They never keep the OBS password.
+
+### The console
+- A small-format desk. Each strip shows its name, FX (its sections, in a popout), pan, meter,
+  fader, mute and record. Strips can be renamed, coloured and dragged into order.
+- Pages for Routing, Devices, Plugins, MIDI, Pads, Tape and Settings.
+- Twelve languages besides English. Most of the text is new and machine-written, so it needs
+  reading by native speakers.

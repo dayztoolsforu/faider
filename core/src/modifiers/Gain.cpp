@@ -1,4 +1,5 @@
 #include "faider/modifiers/Builtins.h"
+#include "faider/Version.h"
 
 #include <cmath>
 #include <new>
@@ -49,7 +50,7 @@ const faider_modifier_vtable kVtable = {
 
 const faider_modifier_descriptor kDescriptor = {
     FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor),
-    "dev.faider.gain", "Gain", "Faider", "1.0.0", &kVtable, nullptr,
+    "dev.faider.gain", "Gain", "Faider", FAIDER_VERSION, &kVtable, nullptr,
 };
 
 }  // namespace

@@ -12,6 +12,7 @@
 // and may override latency() and setKey().
 
 #include "Dsp.h"
+#include "faider/Version.h"
 #include "faider/modifier.h"
 #include "faider/modifiers/Stack.h"
 
@@ -175,7 +176,7 @@ const faider_modifier_descriptor* describe() {
         nullptr, nullptr, A::text, nullptr, nullptr,
     };
     static const faider_modifier_descriptor descriptor = {
-        FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), T::kId, T::kName, "Faider", "1.0.0", &vtable, nullptr,
+        FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), T::kId, T::kName, "Faider", FAIDER_VERSION, &vtable, nullptr,
     };
     return &descriptor;
 }

@@ -12,6 +12,7 @@
 
 #include "faider/control/Controller.h"
 #include "faider/control/Osc.h"
+#include "faider/Version.h"
 #include "faider/control/WebSocket.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
@@ -71,12 +72,16 @@ int main(int argc, char** argv) {
         else if (a == "--port") wsPort = static_cast<uint16_t>(std::stoi(next()));
         else if (a == "--osc") oscPort = static_cast<uint16_t>(std::stoi(next()));
         else if (a == "--session") sessionFile = next();
-        else {
-            std::printf("usage: faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <file>]\n");
+        else if (a == "--version") {
+            std::printf("faider %s (control protocol %d)\n", FAIDER_VERSION, FAIDER_PROTOCOL_VERSION);
+            return 0;
+        } else {
+            std::printf("usage: faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <file>] [--version]\n");
             return 2;
         }
     }
     SetConsoleCtrlHandler(onConsole, TRUE);
+    std::printf("faider %s\n", FAIDER_VERSION);
 
     windows::AudioHost host;
     std::string error;

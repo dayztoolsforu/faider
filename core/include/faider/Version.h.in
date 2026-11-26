@@ -1,0 +1,11 @@
+#pragma once
+
+// Faider's version, from CMakeLists.txt's project() (the one place it's written). Generated: edit
+// Version.h.in, not the copy in the build folder.
+
+#define FAIDER_VERSION "@PROJECT_VERSION@"
+#define FAIDER_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define FAIDER_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define FAIDER_VERSION_PATCH @PROJECT_VERSION_PATCH@
+// The control protocol's version: goes up when a command or event changes in a way a client notices.
+#define FAIDER_PROTOCOL_VERSION 1

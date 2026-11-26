@@ -5,6 +5,7 @@
 #include "Model.h"
 #include "Views.h"
 
+#include "faider/Version.h"
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/windows/Binder.h"
@@ -30,7 +31,7 @@ File sessionFile() {
 class ConsoleApp : public JUCEApplication, private Timer {
 public:
     const String getApplicationName() override { return "Faider Console"; }
-    const String getApplicationVersion() override { return "0.1.0"; }
+    const String getApplicationVersion() override { return FAIDER_VERSION; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise(const String&) override {

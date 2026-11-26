@@ -171,4 +171,7 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
     - 13a. A new name (the user's to choose).
     - 13b. An installer: the console and faider, the plugins in their standard folders, the Stream
       Deck plugin.
-    - 13c. Version numbers and a changelog.
+    - 13c. Version numbers and a changelog: one version (CMakeLists.txt's project(), now 0.1.0) reaches
+      the console, faider --version, the built-in sections (what the plugin formats report),
+      sessions, {"cmd":"version"} and the installer; the Stream Deck manifest is checked against it;
+      CHANGELOG.md. *(done)*

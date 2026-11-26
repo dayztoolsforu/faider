@@ -8,6 +8,8 @@
 #include "faider/control/Obs.h"
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
+#include "faider/modifiers/Builtins.h"
+#include "faider/Version.h"
 
 #include <algorithm>
 #include <atomic>
@@ -131,6 +133,23 @@ void commands() {
     CHECK(st["slots"][1]["params"][1]["choices"].size() == 3 && st["slots"][1]["params"][1]["text"] == "4:1");
     CHECK(!st["slots"][0]["params"][0].contains("choices"));  // (depth: a number)
     CHECK(st["slots"][0]["editor"] == false);
+
+    // The version: one number everywhere (CMakeLists.txt's), the Stream Deck plugin's manifest too.
+    Json v = ok(c, {{"cmd", "version"}});
+    CHECK(v["version"] == FAIDER_VERSION && v["protocol"] == FAIDER_PROTOCOL_VERSION);
+    CHECK(std::string(builtin::find("dev.faider.gate")->version) == FAIDER_VERSION);
+    {
+        std::FILE* f = nullptr;
+        const std::string manifest = std::string(FAIDER_STREAMDECK_PLUGIN).substr(0, std::string(FAIDER_STREAMDECK_PLUGIN).rfind("bin/")) + "manifest.json";
+        fopen_s(&f, manifest.c_str(), "rb");
+        CHECK(f != nullptr);
+        if (f) {
+            std::string text;
+            for (int ch; (ch = std::fgetc(f)) != EOF;) text += static_cast<char>(ch);
+            std::fclose(f);
+            CHECK(Json::parse(text, nullptr, false).value("Version", "") == std::string(FAIDER_VERSION) + ".0");
+        }
+    }
 
     Json m = ok(c, {{"cmd", "modifiers"}});
     CHECK(m["modifiers"].size() == 16);

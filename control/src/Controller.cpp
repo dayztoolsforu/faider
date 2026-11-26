@@ -1,5 +1,6 @@
 #include "faider/control/Controller.h"
 
+#include "faider/Version.h"
 #include "faider/control/Crypto.h"
 #include "faider/control/Obs.h"
 
@@ -431,6 +432,8 @@ Json Controller::handleOne(const Json& request) {
         const auto cmd = field<std::string>(request, "cmd");
         if (cmd == "graph") {
             reply = graphJson();
+        } else if (cmd == "version") {
+            reply = {{"version", FAIDER_VERSION}, {"protocol", FAIDER_PROTOCOL_VERSION}};
         } else if (cmd == "apply") {
             const Json& list = request.at("edits");
             if (!list.is_array()) throw std::runtime_error("\"edits\" isn't a list");
@@ -964,7 +967,8 @@ modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
 
 Json Controller::session() const {
     Json s = graphJson();
-    s["version"] = 1;
+    s["version"] = 1;            // (the session format's)
+    s["faider"] = FAIDER_VERSION;  // (what wrote it)
     Json stacks = Json::object();
     for (const auto& n : engine_.graph().nodes()) {
         auto stack = engine_.stack(n.id);

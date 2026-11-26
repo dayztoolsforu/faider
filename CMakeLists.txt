@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(Faider VERSION 0.0.1 LANGUAGES C CXX)
+project(Faider VERSION 0.1.0 LANGUAGES C CXX)
+# (the version is written here only: core/include/faider/Version.h.in carries it into the code,
+# the console, the plugins, the installer)
+configure_file(core/include/faider/Version.h.in "${CMAKE_BINARY_DIR}/generated/faider/Version.h" @ONLY)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,7 +64,7 @@ add_library(faider_core STATIC
     core/src/engine/DriftFifo.cpp
     core/src/engine/Recorder.cpp
     core/src/engine/Players.cpp)
-target_include_directories(faider_core PUBLIC core/include)
+target_include_directories(faider_core PUBLIC core/include "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
 faider_warnings(faider_core)
 
@@ -221,7 +224,7 @@ file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.t
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
-juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION 0.1.0 COMPANY_NAME "Faider")
+juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider")
 target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
 target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics

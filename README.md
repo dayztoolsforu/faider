@@ -4,7 +4,7 @@ The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing 
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of
 the devices it plays to, and integration with other software and plugin formats.
 
-Status: milestones 1 to 8 of [docs/PLAN.md](docs/PLAN.md); the follow-ups still open are listed there.
+Version 0.1.0, not released yet ([CHANGELOG.md](CHANGELOG.md)). Status: [docs/PLAN.md](docs/PLAN.md).
 Writing an extension: [docs/SDK.md](docs/SDK.md).
 
 ## Run it
@@ -34,6 +34,22 @@ cmake -S . -B build -A x64
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
+
+## The installer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
+```
+
+This builds Release in `build\package`, checks it, and writes
+`build\package\installer\Faider-next-<version>-Setup.exe` (Inno Setup 6). It installs the console
+and `faider`, Faider as CLAP, VST3 and LV2 (in each format's standard folder), and the Stream Deck
+plugin if Stream Deck is installed. It can install for everyone or for one user.
+
+**ASIO** is left out of the installer unless `-WithAsio` is given. The Steinberg ASIO SDK
+(`third_party/asiosdk*`, never committed) comes under Steinberg's own licence agreement, which is
+not the AGPL. Check that agreement before you give anyone a build with ASIO in it. Local builds
+include ASIO whenever the SDK is present; turn it off with `-DFAIDER_WITH_ASIO=OFF`.
 
 ## Licence
 

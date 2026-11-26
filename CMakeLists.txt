@@ -10,6 +10,11 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(FAIDER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI turns it on)" OFF)
+option(FAIDER_WITH_ASIO "Build ASIO in when the Steinberg SDK is in third_party (it has its own licence: see README)" ON)
+
+# The C++ runtime linked in, everywhere: the plugins load into other programs, which may be on a
+# machine without the Visual C++ runtime installed, and nothing has to be installed beside them.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 function(faider_warnings target)
     if(MSVC)
@@ -91,13 +96,13 @@ foreach(dir ${_asio_candidates})
     endif()
 endforeach()
 set(ASIO_SDK_DIR "${_asio}" CACHE PATH "The extracted Steinberg ASIO SDK (the folder holding 'common')")
-if(ASIO_SDK_DIR AND EXISTS "${ASIO_SDK_DIR}/common/iasiodrv.h")
+if(FAIDER_WITH_ASIO AND ASIO_SDK_DIR AND EXISTS "${ASIO_SDK_DIR}/common/iasiodrv.h")
     target_include_directories(faider_windows PRIVATE "${ASIO_SDK_DIR}/common" "${ASIO_SDK_DIR}/host" "${ASIO_SDK_DIR}/host/pc")
     target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=1)
     message(STATUS "ASIO: ${ASIO_SDK_DIR}")
 else()
     target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=0)
-    message(STATUS "ASIO: SDK not found, built without")
+    message(STATUS "ASIO: built without (no SDK, or FAIDER_WITH_ASIO is off)")
 endif()
 faider_warnings(faider_windows)
 
@@ -224,7 +229,8 @@ file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.t
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
-juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider")
+juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider"
+    ICON_BIG "${CMAKE_SOURCE_DIR}/ui/assets/faider.png")
 target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
 target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics

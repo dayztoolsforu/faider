@@ -11,7 +11,7 @@ Writing an extension: [docs/SDK.md](docs/SDK.md).
 
 | Program | What |
 |---|---|
-| `build\FaiderConsole_artefacts\Release\Faider Console.exe` | The console: mixer, sections, routing, devices, plugins |
+| `build\FaiderConsole_artefacts\Release\Faider Console.exe` | The console: one page, sources to outputs with the routes drawn; tools (devices, plugins, MIDI, settings) in their own windows |
 | `build\Release\faider.exe` | The same engine without a window, for the protocol (`--clock` runs without a device) |
 
 Both answer the control protocol on `ws://127.0.0.1:7290` and OSC on `127.0.0.1:7291`, and keep the

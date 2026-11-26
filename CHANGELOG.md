@@ -55,8 +55,12 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Sessions keep all of it. They never keep the OBS password.
 
 ### The console
-- A small-format desk. Each strip shows its name, FX (its sections, in a popout), pan, meter,
-  fader, mute and record. Strips can be renamed, coloured and dragged into order.
-- Pages for Routing, Devices, Plugins, MIDI, Pads, Tape and Settings.
+- One page, in the order sound flows: sources, then channel strips, buses and outputs, with the
+  routes drawn as wires. Click a source (or a strip's output jack), then a strip, to connect or
+  disconnect them.
+- Small-format strips: name, FX (its sections, in a popout), pan, meter, fader, mute and record.
+  They can be renamed, coloured, keyed and dragged into order among their kind.
+- Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its
+  own window from the Tools menu.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

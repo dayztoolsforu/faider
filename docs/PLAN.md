@@ -179,3 +179,10 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
       the console, faider --version, the built-in sections (what the plugin formats report),
       sessions, {"cmd":"version"} and the installer; the Stream Deck manifest is checked against it;
       CHANGELOG.md. *(done)*
+
+## The console on one page (asked 2026-11-26)
+
+Everything on one page, the desk, laid out as sound flows: sources, channels, buses, outputs, with
+the routes drawn as wires and made by clicking (a source or an output jack, then a strip). The
+Routing tab is gone. Pads and Tape open from their source; Devices, Plugins, MIDI and Settings are
+tools in their own windows (Tools menu). *(done)*

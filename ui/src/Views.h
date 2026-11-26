@@ -66,6 +66,12 @@ private:
     float level_ = 0.0f;
 };
 
+// The desk: the whole console on one page, in the order sound flows. Sources on the left, then the
+// channel strips, the buses and the outputs, with the routes between them drawn as wires. Click a
+// source (or a strip's output jack), then the strip it should feed: the route is made (or, if it's
+// there already, taken away). Each strip's sections open from its FX button, and a Pads or Tape
+// source's controls open from the source. The tools (devices, plugins, MIDI, settings) are in the
+// Tools menu.
 class MixerView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     explicit MixerView(Model& model, Editors* editors = nullptr);
@@ -83,18 +89,32 @@ public:
     juce::Button* fxButton(uint32_t node);
     juce::Button& undoButton() { return undo_; }
     juce::Button& redoButton() { return redo_; }
-    // The strips left to right.
+    // The strips left to right (channels, then buses, then outputs).
     std::vector<uint32_t> stripOrder() const;
-    // Moves a strip to a place (0: leftmost), as dragging it there does.
+    // Moves a strip to a place among its own kind (0: leftmost), as dragging it there does.
     void moveStrip(uint32_t node, int index);
-    // A strip's menu (right-click on it): rename, colour, move, loudness reset.
+    // A strip's or source's menu (right-click on it).
     void showStripMenu(uint32_t node);
     // Meters and loudness read again (the view's timer does it 30 times a second).
     void updateMeters();
     // A strip's features: its sections in a popout beside it.
     void openSections(uint32_t node);
+    // A Pads or Tape source's controls in a popout beside it.
+    void openPlayer(uint32_t node);
     // How a popout is shown (a CallOutBox by default; checks catch it instead, so nothing opens).
     std::function<void(std::unique_ptr<juce::Component>, juce::Rectangle<int> screenArea)> showPopout;
+    // What the Tools menu opens ("devices", "plugins", "midi", "settings").
+    std::function<void(const juce::String& tool)> onTool;
+    // Routing by clicks: the first click arms a node (a source, or a strip's output jack), the
+    // second (on another) makes or takes away the route between them; the armed one again disarms.
+    // Returns the model's error, if any.
+    std::string click(uint32_t node);
+    uint32_t armed() const { return armed_; }
+    // Where a node is drawn (in the view), for checks; empty if it isn't.
+    juce::Rectangle<int> nodeBounds(uint32_t node) const;
+    juce::Button* playerButton(uint32_t node);
+    juce::Button& toolsButton() { return tools_; }
+    void showAddMenu(const std::string& kind);
     static constexpr int kStripWidth = 76;
     juce::ComboBox& glideBox() { return glide_; }
     juce::Button& recallButton() { return recall_; }
@@ -103,19 +123,30 @@ public:
 
 private:
     struct Strip;
+    struct Source;
+    struct Desk;
+    struct Wires;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateSections(Strip& s);
     void updateHistory();
-    int indexAt(int x) const;
+    void layOut();
+    juce::Component* view(uint32_t node) const;
+    juce::Point<float> outPoint(uint32_t node) const;
+    juce::Point<float> inPoint(uint32_t node) const;
     Model& model_;
     Editors* editors_;
+    std::unique_ptr<Desk> desk_;
+    std::unique_ptr<Wires> wires_;
+    juce::Viewport viewport_;
+    std::vector<std::unique_ptr<Source>> sources_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::string shape_;  // what the strips were built from
+    uint32_t armed_ = 0;
     juce::ComboBox scene_, glide_;
-    juce::TextButton save_, recall_, undo_, redo_;
+    juce::TextButton save_, recall_, undo_, redo_, tools_;
+    juce::TextButton addSource_, addChannel_, addBus_, addOutput_;
 };
-
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Editors:
@@ -153,28 +184,6 @@ private:
     std::vector<std::unique_ptr<Slot>> slots_;
     std::vector<std::string> modifierIds_, keyIds_;
     std::string shape_;
-};
-
-class RoutingView : public juce::Component, private juce::ChangeListener {
-public:
-    explicit RoutingView(Model& model);
-    ~RoutingView() override;
-    void paint(juce::Graphics&) override;
-    void resized() override;
-    void mouseDown(const juce::MouseEvent&) override;
-    // A click on a block: the first arms it, the second (another block) toggles the route between
-    // them. Clicking the armed block again disarms it. Returns the model's error, if any.
-    std::string click(uint32_t node);
-    uint32_t armed() const { return armed_; }
-    juce::Rectangle<int> blockBounds(uint32_t node) const;
-
-private:
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { repaint(); }
-    void showAddMenu(const std::string& kind);
-    void showNodeMenu(uint32_t node);
-    Model& model_;
-    uint32_t armed_ = 0;
-    juce::TextButton addSource_{TRANS("+ Source")}, addChannel_{TRANS("+ Channel")}, addBus_{TRANS("+ Bus")}, addOutput_{TRANS("+ Output")};
 };
 
 // Every playback and recording device Windows has (switched-off ones too): volume, mute, default,
@@ -262,56 +271,54 @@ private:
 };
 
 // Pads: a 4x4 grid per bank (four banks, all 64 pads); click plays, right-click loads or stops.
+// One Pads source's (it opens from the source on the desk).
 class PadsView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    explicit PadsView(Model& model);
+    PadsView(Model& model, uint32_t node);
     ~PadsView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
     void refresh();
-    juce::ComboBox& nodeBox() { return node_; }
     juce::Button& pad(int i) { return *pads_[static_cast<size_t>(i)]; }
     void setBank(int bank);
+    uint32_t node() const { return node_; }
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override { refresh(); }
-    uint32_t node() const;
     Model& model_;
-    juce::ComboBox node_;
+    uint32_t node_;
+    juce::Label title_;
     std::array<std::unique_ptr<juce::TextButton>, 4> banks_;
     std::array<std::unique_ptr<juce::TextButton>, 16> pads_;
-    std::vector<uint32_t> nodeIds_;
     int bank_ = 0;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 
-// Tape: the playlist and its transport.
+// Tape: one Tape source's playlist and its transport (it opens from the source on the desk).
 class TapeView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    explicit TapeView(Model& model);
+    TapeView(Model& model, uint32_t node);
     ~TapeView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
     void refresh();
-    juce::ComboBox& nodeBox() { return node_; }
     juce::Button& playButton() { return play_; }
     size_t items() const { return items_.size(); }
+    uint32_t node() const { return node_; }
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override { refresh(); }
-    uint32_t node() const;
     Model& model_;
-    juce::ComboBox node_;
+    uint32_t node_;
+    juce::Label title_;
     juce::TextButton add_{TRANS("Add files...")}, play_{TRANS("Play")}, pause_{TRANS("Pause")}, next_{TRANS("Next")}, clear_{TRANS("Clear")};
     juce::Label position_;
     std::vector<std::unique_ptr<juce::Label>> items_;
-    std::vector<uint32_t> nodeIds_;
     std::string shape_;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
-
 // Settings: the interface's language (from the next start).
 class SettingsView : public juce::Component {
 public:
@@ -325,14 +332,7 @@ private:
     juce::ComboBox language_;
 };
 
-// A plain page whose layout is a function.
-struct Page : juce::Component {
-    std::function<void()> layout;
-    void resized() override {
-        if (layout) layout();
-    }
-};
-
+// The console's window: the desk, and a status line. The tools open in windows of their own.
 class MainComponent : public juce::Component, private juce::ChangeListener {
 public:
     MainComponent(Model& model, std::string scanTool, std::string info);
@@ -343,32 +343,28 @@ public:
     bool keyPressed(const juce::KeyPress&) override;
     MixerView& mixer() { return mixer_; }
     Editors& editors() { return editors_; }
-
-    RoutingView& routing() { return routing_; }
     DevicesView& devices() { return devices_; }
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
-    PadsView& pads() { return pads_; }
-    TapeView& tape() { return tape_; }
-    juce::TabbedComponent& tabs() { return tabs_; }
+    SettingsView& settings() { return settings_; }
+    // Opens a tool ("devices", "plugins", "midi", "settings") in its window, or brings it to the
+    // front. How it's shown can be replaced (checks catch it, so nothing opens).
+    void openTool(const juce::String& tool);
+    std::function<void(juce::Component& view, const juce::String& title)> showTool;
 
 private:
+    struct ToolWindow;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     Model& model_;
     std::string info_;
     Editors editors_;
-    juce::TabbedComponent tabs_{juce::TabbedButtonBar::TabsAtTop};
-    Page mixerPage_;
     MixerView mixer_;
-    RoutingView routing_;
     DevicesView devices_;
     PluginsView plugins_;
     MidiView midi_;
-    PadsView pads_;
-    TapeView tape_;
     SettingsView settings_;
+    std::vector<std::unique_ptr<ToolWindow>> tools_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};
 };
-
 }  // namespace faider::ui

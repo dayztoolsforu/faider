@@ -211,15 +211,39 @@ void LedMeter::paint(Graphics& g) {
     }
 }
 
-// ---------------------------------------------------------------- MixerView
+// ---------------------------------------------------------------- MixerView (the desk)
 
-// A small-format strip: name, FX (its sections in a popout) with a dot per section (lit: in),
-// pan, meter and fader, an output's loudness, mute and record. Right-click: its menu; drag it
-// sideways: it moves.
+namespace {
+constexpr int kLane = 64;          // above the strips: where the wires between them run
+constexpr int kSourceWidth = 150;  // a source's block
+constexpr int kSourceHeight = 46;
+constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
+
+// A jack: where a wire leaves (or arrives). Click an output jack to start a route.
+struct Jack : Component, SettableTooltipClient {
+    bool lit = false, output = true;
+    std::function<void()> onClick;
+    void paint(Graphics& g) override {
+        const auto r = getLocalBounds().toFloat().reduced(2.0f);
+        g.setColour(lit ? colours::accent : colours::background);
+        g.fillEllipse(r);
+        g.setColour(lit ? colours::accent.brighter(0.3f) : colours::line.brighter(0.4f));
+        g.drawEllipse(r, 1.5f);
+    }
+    void mouseUp(const MouseEvent& e) override {
+        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onClick) onClick();
+    }
+};
+}  // namespace
+
+// A small-format strip: its jacks and name, FX (its sections in a popout) with a dot per section
+// (lit: in), pan, meter and fader, an output's loudness, mute and record. Right-click: its menu;
+// drag it sideways: it moves among its kind.
 struct MixerView::Strip : Component, SettableTooltipClient {
     uint32_t id = 0;
     std::string kind;
     Colour colour;
+    Jack in, out;
     Label name;
     TextButton fx{"FX"};
     Slider pan{Slider::RotaryHorizontalVerticalDrag, Slider::NoTextBox};
@@ -254,7 +278,10 @@ struct MixerView::Strip : Component, SettableTooltipClient {
     void resized() override {
         auto b = getLocalBounds().reduced(4);
         b.removeFromTop(3);
-        name.setBounds(b.removeFromTop(20));
+        auto top = b.removeFromTop(20);
+        in.setBounds(top.removeFromLeft(14).withSizeKeepingCentre(14, 14));
+        out.setBounds(top.removeFromRight(14).withSizeKeepingCentre(14, 14));
+        name.setBounds(top);
         fx.setBounds(b.removeFromTop(22).reduced(2, 0));
         b.removeFromTop(4);
         // Always room for two rows of dots, the pan and the loudness, so every strip's fader lines up.
@@ -277,6 +304,7 @@ struct MixerView::Strip : Component, SettableTooltipClient {
         if (e.mods.isPopupMenu()) return;
         if (!dragging && std::abs(e.getDistanceFromDragStartX()) > 8) {
             dragging = true;
+            toFront(false);
             repaint();
         }
         if (dragging && onDrag) onDrag(e.getEventRelativeTo(getParentComponent()).x);
@@ -292,12 +320,127 @@ struct MixerView::Strip : Component, SettableTooltipClient {
     }
 };
 
-MixerView::MixerView(Model& model, Editors* editors) : model_(model), editors_(editors) {
+// A source's block: where sound comes from (a device, an app, what a device plays, pads, tape).
+// Click it to start a route from it; a Pads or Tape source opens its controls from its button.
+struct MixerView::Source : Component {
+    uint32_t id = 0;
+    String device;
+    Colour colour;
+    bool armed = false, selected = false;
+    Label name;
+    Jack out;
+    TextButton open;
+    std::function<void()> onClick, onMenu;
+    void paint(Graphics& g) override {
+        const auto r = getLocalBounds().toFloat().reduced(1.0f);
+        g.setColour(armed ? colours::raised.brighter(0.25f) : selected ? colours::raised.brighter(0.12f) : colours::raised);
+        g.fillRoundedRectangle(r, 5.0f);
+        g.setColour(colour);
+        g.fillRoundedRectangle(r.withWidth(5.0f), 2.0f);
+        if (armed) {
+            g.setColour(colours::accent);
+            g.drawRoundedRectangle(r, 5.0f, 2.0f);
+        }
+        g.setColour(colours::dim);
+        g.setFont(Font(FontOptions(11.0f)));
+        g.drawText(device, getLocalBounds().reduced(12, 4).withTrimmedRight(open.isVisible() ? 60 : 16), Justification::bottomLeft, true);
+    }
+    void resized() override {
+        auto b = getLocalBounds().reduced(10, 4);
+        out.setBounds(b.removeFromRight(14).withSizeKeepingCentre(14, 14).translated(8, 0));
+        if (open.isVisible()) open.setBounds(b.removeFromRight(52).withSizeKeepingCentre(52, 22));
+        name.setBounds(b.removeFromTop(20));
+    }
+    void mouseDown(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && onMenu) onMenu();
+    }
+    void mouseUp(const MouseEvent& e) override {
+        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onClick) onClick();
+    }
+};
+
+// What the viewport scrolls: the blocks and strips, the group titles, a hint.
+struct MixerView::Desk : Component {
+    MixerView& owner;
+    struct Group {
+        String title;
+        int x = 0, width = 0;
+    };
+    std::vector<Group> groups;
+    std::map<std::string, int> groupX;
+    explicit Desk(MixerView& o) : owner(o) {}
+    void paint(Graphics& g) override {
+        g.fillAll(colours::background);
+        g.setFont(Font(FontOptions(12.0f, Font::bold)));
+        for (const auto& grp : groups) {
+            g.setColour(colours::dim);
+            g.drawText(grp.title, grp.x, 6, std::max(grp.width, 120), 16, Justification::left);
+        }
+        g.setFont(Font(FontOptions(13.0f)));
+        if (owner.sources_.empty() && owner.strips_.empty()) {
+            g.setColour(colours::dim);
+            g.drawFittedText(TRANS("Add a source, a channel and an output with the + buttons, then click a source and then a strip to "
+                                   "connect them."),
+                             getLocalBounds().reduced(40), Justification::centred, 3);
+        } else if (owner.armed_) {
+            g.setColour(colours::accent);
+            g.drawText(TRANS("Click where it should go, or click it again to stop."), getLocalBounds().withHeight(22).withY(24).reduced(8, 0),
+                       Justification::centredRight);
+        }
+    }
+    void mouseDown(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu() || !owner.armed_) return;
+        owner.armed_ = 0;  // a click on nothing: no route started
+        owner.rebuild();
+    }
+};
+
+// The routes, over everything (it takes no clicks): from each node's output to what it feeds.
+struct MixerView::Wires : Component {
+    MixerView& owner;
+    explicit Wires(MixerView& o) : owner(o) { setInterceptsMouseClicks(false, false); }
+    void paint(Graphics& g) override {
+        const Json graph = owner.model_.graph();
+        for (const Json& e : graph["edges"]) {
+            const uint32_t from = e["from"], to = e["to"];
+            if (!owner.view(from) || !owner.view(to)) continue;
+            const auto p0 = owner.outPoint(from), p1 = owner.inPoint(to);
+            Path p;
+            p.startNewSubPath(p0);
+            const bool fromSource = dynamic_cast<Source*>(owner.view(from)) != nullptr;
+            const float lane = static_cast<float>(kLane) * 0.45f;
+            if (fromSource) p.cubicTo(p0.translated(60.0f, 0.0f), {p1.x, lane}, p1);
+            else p.cubicTo({p0.x, lane}, {p1.x, lane}, p1);
+            const bool lit = owner.armed_ && (from == owner.armed_ || to == owner.armed_);
+            const bool picked = owner.model_.selected() && (from == owner.model_.selected() || to == owner.model_.selected());
+            Colour c = colours::forNode(owner.model_.node(from).value_or(Json::object()));
+            if (lit) c = colours::accent;
+            g.setColour(c.withAlpha(lit || picked ? 1.0f : 0.6f));
+            if (e.value("key", false)) {
+                Path dashed;
+                const float dashes[] = {5.0f, 4.0f};
+                PathStrokeType(1.5f).createDashedStroke(dashed, p, dashes, 2);
+                g.fillPath(dashed);
+            } else {
+                g.strokePath(p, PathStrokeType(lit || picked ? 2.6f : 1.8f));
+            }
+            g.fillEllipse(p1.x - 3.0f, p1.y - 3.0f, 6.0f, 6.0f);
+        }
+    }
+};
+
+MixerView::MixerView(Model& model, Editors* editors)
+    : model_(model), editors_(editors), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
     model_.addChangeListener(this);
     save_.setButtonText(TRANS("Save scene as..."));
     recall_.setButtonText(TRANS("Recall"));
     undo_.setButtonText(TRANS("Undo"));
     redo_.setButtonText(TRANS("Redo"));
+    tools_.setButtonText(TRANS("Tools"));
+    addSource_.setButtonText(TRANS("+ Source"));
+    addChannel_.setButtonText(TRANS("+ Channel"));
+    addBus_.setButtonText(TRANS("+ Bus"));
+    addOutput_.setButtonText(TRANS("+ Output"));
     scene_.setTextWhenNothingSelected(TRANS("Scene..."));
     glide_.addItemList({TRANS("At once"), TRANS("Glide 1 s"), TRANS("Glide 3 s"), TRANS("Glide 5 s")}, 1);
     glide_.setSelectedId(1, dontSendNotification);
@@ -319,7 +462,27 @@ MixerView::MixerView(Model& model, Editors* editors) : model_(model), editors_(e
     };
     undo_.onClick = [this] { model_.undo(); };
     redo_.onClick = [this] { model_.redo(); };
-    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &scene_, &glide_, &save_, &recall_}) addAndMakeVisible(c);
+    addSource_.onClick = [this] { showAddMenu("source"); };
+    addChannel_.onClick = [this] { showAddMenu("channel"); };
+    addBus_.onClick = [this] { showAddMenu("bus"); };
+    addOutput_.onClick = [this] { showAddMenu("output"); };
+    tools_.onClick = [this] {
+        PopupMenu menu;
+        menu.addItem(1, TRANS("Devices"));
+        menu.addItem(2, TRANS("Plugins"));
+        menu.addItem(3, TRANS("MIDI"));
+        menu.addItem(4, TRANS("Settings"));
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings"};
+            if (r > 0 && r < 5 && onTool) onTool(names[r]);
+        });
+    };
+    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &scene_, &glide_,
+                                                          &save_, &recall_, &tools_})
+        addAndMakeVisible(c);
+    viewport_.setViewedComponent(desk_.get(), false);
+    viewport_.setScrollBarsShown(false, true);
+    addAndMakeVisible(viewport_);
     refreshScenes();
     rebuild();
     startTimerHz(30);
@@ -339,39 +502,79 @@ std::vector<uint32_t> MixerView::stripOrder() const {
     return out;
 }
 
-int MixerView::indexAt(int x) const {
-    const int left = 6;
-    return std::clamp((x - left) / (kStripWidth + 2), 0, std::max(0, static_cast<int>(strips_.size()) - 1));
+void MixerView::moveStrip(uint32_t node, int index) {
+    const auto n = model_.node(node);
+    if (!n) return;
+    const std::string kind = (*n)["kind"];
+    std::vector<uint32_t> same;
+    for (auto& s : strips_)
+        if (s->kind == kind && s->id != node) same.push_back(s->id);
+    index = std::clamp(index, 0, static_cast<int>(same.size()));
+    same.insert(same.begin() + index, node);
+    // The whole order: each kind's strips in turn, this kind's as moved.
+    std::vector<uint32_t> order;
+    for (const char* k : {"channel", "bus", "output"}) {
+        if (kind == k) {
+            order.insert(order.end(), same.begin(), same.end());
+            continue;
+        }
+        for (auto& s : strips_)
+            if (s->kind == k) order.push_back(s->id);
+    }
+    if (order != stripOrder()) model_.setOrder(order);
 }
 
-void MixerView::moveStrip(uint32_t node, int index) {
-    std::vector<uint32_t> order = stripOrder();
-    auto it = std::find(order.begin(), order.end(), node);
-    if (it == order.end()) return;
-    order.erase(it);
-    index = std::clamp(index, 0, static_cast<int>(order.size()));
-    order.insert(order.begin() + index, node);
-    if (order != stripOrder()) model_.setOrder(order);
+std::string MixerView::click(uint32_t node) {
+    if (!model_.node(node)) return "no such node";
+    if (armed_ == 0 || armed_ == node) {
+        armed_ = armed_ == node ? 0 : node;
+        model_.select(node);
+        rebuild();
+        return {};
+    }
+    const uint32_t from = armed_;
+    armed_ = 0;
+    const std::string why = model_.toggleRoute(from, node);
+    rebuild();
+    return why;
 }
 
 void MixerView::showStripMenu(uint32_t node) {
     const auto n = model_.node(node);
     if (!n) return;
-    PopupMenu menu, colours;
+    const std::string kind = (*n)["kind"];
+    PopupMenu menu, colours, keys;
     menu.addItem(1, TRANS("Rename..."));
     int item = 100;
     const std::string chosen = n->value("colour", std::string());
     colours.addItem(item++, TRANS("Its kind's colour"), true, chosen.empty());
-    for (const auto& [name, hex] : colours::palette()) {
+    for (const auto& [name, hex] : colours::palette())
         colours.addColouredItem(item++, TRANS(name), Colour::fromString("ff" + String(hex + 1)), true, chosen == hex);
-    }
     menu.addSubMenu(TRANS("Colour"), colours);
-    const auto order = stripOrder();
-    const auto at = static_cast<int>(std::find(order.begin(), order.end(), node) - order.begin());
-    menu.addItem(2, TRANS("Move left"), at > 0);
-    menu.addItem(3, TRANS("Move right"), at + 1 < static_cast<int>(order.size()));
-    if ((*n)["kind"] == "output") menu.addItem(4, TRANS("Reset the loudness reading"));
-    menu.showMenuAsync(PopupMenu::Options(), [this, node, at](int r) {
+    std::vector<uint32_t> keyIds;
+    if (kind != "source") {
+        std::vector<uint32_t> same;
+        for (auto& s : strips_)
+            if (s->kind == kind) same.push_back(s->id);
+        const auto at = static_cast<int>(std::find(same.begin(), same.end(), node) - same.begin());
+        menu.addItem(2, TRANS("Move left"), at > 0);
+        menu.addItem(3, TRANS("Move right"), at + 1 < static_cast<int>(same.size()));
+        // A sidechain key: any other node's sound (but an output's) into this one's detectors.
+        const auto key = model_.keyOf(node);
+        for (const Json& other : model_.graph()["nodes"])
+            if (other["id"].get<uint32_t>() != node && other["kind"] != "output") {
+                keyIds.push_back(other["id"]);
+                keys.addItem(1000 + static_cast<int>(keyIds.size()) - 1, str(other, "name"), true, key && *key == keyIds.back());
+            }
+        menu.addSubMenu(TRANS("Key from"), keys, !keyIds.empty());
+        menu.addItem(5, TRANS("Clear its key"), key.has_value());
+        if (kind == "output") menu.addItem(4, TRANS("Reset the loudness reading"));
+    } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
+        menu.addItem(6, TRANS("Open..."));
+    }
+    menu.addSeparator();
+    menu.addItem(7, TRANS("Remove"));
+    menu.showMenuAsync(PopupMenu::Options(), [this, node, keyIds](int r) {
         if (r == 1) {
             const auto now = model_.node(node);
             auto* w = new AlertWindow(TRANS("Rename"), {}, MessageBoxIconType::NoIcon);
@@ -383,14 +586,80 @@ void MixerView::showStripMenu(uint32_t node) {
                 if (ok && !name.empty()) model_.rename(node, name);
             }), true);
         } else if (r == 2 || r == 3) {
+            std::vector<uint32_t> same;
+            const auto now = model_.node(node);
+            for (auto& s : strips_)
+                if (now && s->kind == (*now)["kind"].get<std::string>()) same.push_back(s->id);
+            const auto at = static_cast<int>(std::find(same.begin(), same.end(), node) - same.begin());
             moveStrip(node, at + (r == 2 ? -1 : 1));
         } else if (r == 4) {
             model_.run(Json{{"cmd", "loudnessReset"}, {"node", node}});
+        } else if (r == 5) {
+            model_.clearKey(node);
+        } else if (r == 6) {
+            openPlayer(node);
+        } else if (r == 7) {
+            if (armed_ == node) armed_ = 0;
+            model_.removeNode(node);
         } else if (r == 100) {
             model_.setColour(node, "");
         } else if (r > 100 && r <= 100 + static_cast<int>(colours::palette().size())) {
             model_.setColour(node, colours::palette()[static_cast<size_t>(r - 101)].second);
+        } else if (r >= 1000 && static_cast<size_t>(r - 1000) < keyIds.size()) {
+            model_.setKey(keyIds[static_cast<size_t>(r - 1000)], node);
         }
+    });
+}
+
+void MixerView::showAddMenu(const std::string& kind) {
+    PopupMenu menu;
+    struct Choice {
+        String label;       // what the menu says
+        std::string name;   // the new node's name
+        std::string device;
+        uint32_t channels = 2;
+    };
+    std::vector<Choice> choices;
+    auto device = [](const Json& d) { return d["name"].get<std::string>(); };
+    if (kind == "source") {
+        choices.push_back({TRANS("Microphone"), TRANS("Microphone").toStdString(), "default"});
+        choices.push_back({TRANS("Pads"), TRANS("Pads").toStdString(), "pads"});
+        choices.push_back({TRANS("Tape"), TRANS("Tape").toStdString(), "tape"});
+        for (const Json& d : model_.devices())
+            if (d.value("present", false)) {
+                if (d["flow"] == "recording") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
+                else {
+                    const String what = TRANS("What %1 plays").replace("%1", String::fromUTF8(device(d).c_str()));
+                    choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
+                }
+            }
+        choices.push_back({TRANS("An app..."), "", "app:"});
+    } else if (kind == "output") {
+        choices.push_back({TRANS("Master (this device)"), TRANS("Master").toStdString(), "master"});
+        for (const Json& d : model_.devices())
+            if (d.value("present", false) && d["flow"] == "playback") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
+    } else {
+        const String n = (kind == "channel" ? TRANS("Channel %1") : TRANS("Bus %1")).replace("%1", String(static_cast<int>(model_.nodes(kind).size()) + 1));
+        choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
+        choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
+    }
+    for (size_t i = 0; i < choices.size(); ++i) menu.addItem(static_cast<int>(i) + 1, choices[i].label);
+    Component* button = kind == "source" ? &addSource_ : kind == "channel" ? &addChannel_ : kind == "bus" ? static_cast<Component*>(&addBus_) : &addOutput_;
+    menu.showMenuAsync(PopupMenu::Options().withTargetComponent(button), [this, kind, choices](int r) {
+        if (r <= 0) return;
+        const Choice& c = choices[static_cast<size_t>(r - 1)];
+        if (c.device == "app:") {
+            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("The app's program name (as in Task Manager), e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
+            w->addTextEditor("exe", "Spotify.exe");
+            w->addButton(TRANS("Add"), 1);
+            w->addButton(TRANS("Cancel"), 0);
+            w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
+                const std::string exe = w->getTextEditorContents("exe").toStdString();
+                if (ok && !exe.empty()) model_.addNode("source", exe, 2, "app:" + exe);
+            }), true);
+            return;
+        }
+        model_.addNode(kind, c.name, c.channels, c.device);
     });
 }
 
@@ -412,17 +681,24 @@ void MixerView::refreshScenes() {
         if (scene_.getItemText(i) == was) scene_.setSelectedItemIndex(i, dontSendNotification);
 }
 
-MixerView::~MixerView() { model_.removeChangeListener(this); }
+MixerView::~MixerView() {
+    model_.removeChangeListener(this);
+    strips_.clear();
+    sources_.clear();
+}
 
 void MixerView::rebuild() {
     updateHistory();
+    if (armed_ && !model_.node(armed_)) armed_ = 0;
+    // The strips: channels, then buses, then outputs, each kind in the chosen order.
     std::string shape;
     std::vector<Json> nodes;
-    for (uint32_t id : model_.order())
-        if (auto n = model_.node(id)) {
-            nodes.push_back(*n);
-            shape += (*n)["id"].dump() + (*n)["name"].dump() + n->value("colour", std::string()) + ";";
-        }
+    for (const char* kind : {"channel", "bus", "output"})
+        for (uint32_t id : model_.order())
+            if (auto n = model_.node(id); n && (*n)["kind"] == kind) nodes.push_back(*n);
+    const std::vector<Json> sources = model_.nodes("source");
+    for (const auto& list : {sources, nodes})
+        for (const Json& n : list) shape += n["id"].dump() + n["name"].dump() + n.value("colour", std::string()) + n.value("device", std::string()) + ";";
     if (shape == shape_) {
         // Same strips: just the values (a control isn't moved under a drag).
         for (auto& s : strips_)
@@ -431,13 +707,54 @@ void MixerView::rebuild() {
                 if (!s->pan.isMouseButtonDown()) s->pan.setValue(n->value("pan", 0.0), dontSendNotification);
                 s->mute.setToggleState(n->value("muted", false), dontSendNotification);
                 s->selected = model_.selected() == s->id;
+                s->out.lit = armed_ == s->id;
+                s->out.repaint();
                 updateSections(*s);
                 s->repaint();
             }
+        for (auto& b : sources_) {
+            b->armed = armed_ == b->id;
+            b->out.lit = b->armed;
+            b->selected = model_.selected() == b->id;
+            b->repaint();
+        }
+        wires_->repaint();
+        desk_->repaint();
         return;
     }
     shape_ = shape;
     strips_.clear();
+    sources_.clear();
+    for (const Json& n : sources) {
+        auto b = std::make_unique<Source>();
+        b->id = n["id"];
+        b->colour = colours::forNode(n);
+        const std::string device = n.value("device", "");
+        b->device = device == "default" ? TRANS("Microphone")
+                    : device == "pads"  ? TRANS("Pads")
+                    : device == "tape"  ? TRANS("Tape")
+                    : device.rfind("app:", 0) == 0 ? String::fromUTF8(device.substr(4).c_str())
+                                                   : String();
+        b->name.setText(str(n, "name"), dontSendNotification);
+        b->name.setFont(Font(FontOptions(14.0f)));
+        b->name.setInterceptsMouseClicks(false, false);
+        b->addAndMakeVisible(b->name);
+        const uint32_t id = b->id;
+        b->out.onClick = [this, id] { click(id); };
+        b->onClick = [this, id] { click(id); };
+        b->onMenu = [this, id] { showStripMenu(id); };
+        b->addAndMakeVisible(b->out);
+        if (device == "pads" || device == "tape") {
+            b->open.setButtonText(TRANS("Open..."));
+            b->open.onClick = [this, id] { openPlayer(id); };
+            b->addAndMakeVisible(b->open);
+        }
+        b->armed = armed_ == id;
+        b->out.lit = b->armed;
+        b->selected = model_.selected() == id;
+        desk_->addAndMakeVisible(*b);
+        sources_.push_back(std::move(b));
+    }
     for (const Json& n : nodes) {
         auto s = std::make_unique<Strip>();
         s->id = n["id"];
@@ -451,25 +768,32 @@ void MixerView::rebuild() {
         s->fx.setColour(TextButton::buttonColourId, colours::raised.brighter(0.1f));
         const uint32_t pick = n["id"];
         s->fx.onClick = [this, pick] { openSections(pick); };
-        s->onPick = [this, pick] { model_.select(pick); };
+        // A click on the strip picks it, or, with a route started, ends the route here.
+        s->onPick = [this, pick] {
+            if (armed_ && armed_ != pick) click(pick);
+            else model_.select(pick);
+        };
         s->onMenu = [this, pick] { showStripMenu(pick); };
+        s->in.output = false;
+        s->in.onClick = [this, pick] {
+            if (armed_ && armed_ != pick) click(pick);
+        };
+        s->out.onClick = [this, pick] { click(pick); };
+        s->out.lit = armed_ == pick;
+        s->in.setTooltip(TRANS("Click where it should go, or click it again to stop."));
         s->onDrag = [this, pick](int x) {
-            // Shown where it would land: the strips it passes make way.
-            const int to = indexAt(x);
-            int slot = 0;
-            for (auto& other : strips_) {
-                if (other->id == pick) continue;
-                if (slot == to) ++slot;
-                other->setTopLeftPosition(6 + slot * (kStripWidth + 2), other->getY());
-                ++slot;
-            }
-            if (auto* me = fxButton(pick)) me->getParentComponent()->setTopLeftPosition(6 + to * (kStripWidth + 2), me->getParentComponent()->getY());
+            if (auto* v = view(pick)) v->setTopLeftPosition(x - kStripWidth / 2, v->getY());
         };
         s->onDrop = [this, pick](int x) {
-            const int to = indexAt(x);
-            resized();
+            const auto n2 = model_.node(pick);
+            const int left = n2 ? desk_->groupX[(*n2)["kind"].get<std::string>()] : 0;
+            const int to = std::max(0, (x - left) / (kStripWidth + 2));
+            layOut();
             moveStrip(pick, to);
         };
+        s->addAndMakeVisible(s->in);
+        s->addAndMakeVisible(s->out);
+        s->out.setVisible(s->kind != "output");  // (an output feeds nothing in Faider)
         s->addAndMakeVisible(s->fx);
         s->pan.setRange(-1.0, 1.0, 0.01);
         s->pan.setValue(n.value("pan", 0.0), dontSendNotification);
@@ -517,11 +841,78 @@ void MixerView::rebuild() {
         s->addAndMakeVisible(s->fader);
         s->addAndMakeVisible(s->mute);
         updateSections(*s);
-        s->addMouseListener(this, false);
-        addAndMakeVisible(*s);
+        desk_->addAndMakeVisible(*s);
         strips_.push_back(std::move(s));
     }
-    resized();
+    desk_->addAndMakeVisible(*wires_);
+    wires_->toFront(false);
+    layOut();
+}
+
+void MixerView::layOut() {
+    const int height = std::max(460, viewport_.getHeight() - (viewport_.isHorizontalScrollBarShown() ? viewport_.getScrollBarThickness() : 0));
+    desk_->groups.clear();
+    desk_->groupX.clear();
+    int x = 10;
+    if (!sources_.empty()) {
+        desk_->groups.push_back({TRANS("SOURCES"), x, kSourceWidth});
+        int y = kLane;
+        for (auto& b : sources_) {
+            b->setBounds(x, y, kSourceWidth, kSourceHeight);
+            y += kSourceHeight + 8;
+        }
+        x += kSourceWidth + kGroupGap;
+    }
+    const std::pair<const char*, String> kinds[] = {{"channel", TRANS("CHANNELS")}, {"bus", TRANS("BUSES")}, {"output", TRANS("OUTPUTS")}};
+    for (const auto& [kind, title] : kinds) {
+        desk_->groupX[kind] = x;
+        int count = 0;
+        for (auto& s : strips_)
+            if (s->kind == kind) {
+                s->setBounds(x + count * (kStripWidth + 2), kLane, kStripWidth, height - kLane - 8);
+                ++count;
+            }
+        if (count == 0) continue;
+        desk_->groups.push_back({title, x, count * (kStripWidth + 2)});
+        x += count * (kStripWidth + 2) + kGroupGap;
+    }
+    desk_->setSize(std::max(x, viewport_.getMaximumVisibleWidth()), height);
+    wires_->setBounds(desk_->getLocalBounds());
+    wires_->repaint();
+    desk_->repaint();
+}
+
+Component* MixerView::view(uint32_t node) const {
+    for (auto& s : strips_)
+        if (s->id == node) return s.get();
+    for (auto& b : sources_)
+        if (b->id == node) return b.get();
+    return nullptr;
+}
+
+Point<float> MixerView::outPoint(uint32_t node) const {
+    for (auto& s : strips_)
+        if (s->id == node) return s->getBounds().getPosition().toFloat() + s->out.getBounds().getCentre().toFloat();
+    for (auto& b : sources_)
+        if (b->id == node) return b->getBounds().getPosition().toFloat() + b->out.getBounds().getCentre().toFloat();
+    return {};
+}
+
+Point<float> MixerView::inPoint(uint32_t node) const {
+    for (auto& s : strips_)
+        if (s->id == node) return s->getBounds().getPosition().toFloat() + s->in.getBounds().getCentre().toFloat();
+    return {};
+}
+
+Rectangle<int> MixerView::nodeBounds(uint32_t node) const {
+    const Component* v = view(node);
+    return v ? getLocalArea(v, v->getLocalBounds()) : Rectangle<int>();
+}
+
+Button* MixerView::playerButton(uint32_t node) {
+    for (auto& b : sources_)
+        if (b->id == node && b->open.isVisible()) return &b->open;
+    return nullptr;
 }
 
 void MixerView::updateSections(Strip& s) {
@@ -547,6 +938,26 @@ void MixerView::openSections(uint32_t node) {
     else CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
 }
 
+void MixerView::openPlayer(uint32_t node) {
+    const auto n = model_.node(node);
+    if (!n) return;
+    std::unique_ptr<Component> content;
+    if (n->value("device", "") == "pads") {
+        content = std::make_unique<PadsView>(model_, node);
+        content->setSize(520, 580);
+    } else if (n->value("device", "") == "tape") {
+        content = std::make_unique<TapeView>(model_, node);
+        content->setSize(620, 420);
+    } else {
+        return;
+    }
+    model_.select(node);
+    Rectangle<int> area;
+    if (auto* v = view(node)) area = v->getScreenBounds();
+    if (showPopout) showPopout(std::move(content), area);
+    else CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
+}
+
 Button* MixerView::fxButton(uint32_t node) {
     for (auto& s : strips_)
         if (s->id == node) return &s->fx;
@@ -557,25 +968,27 @@ void MixerView::resized() {
     auto b = getLocalBounds().reduced(6);
     auto bar = b.removeFromTop(30).reduced(0, 2);
     // Buttons as wide as their words (they're longer in some languages).
-    auto fit = [&](TextButton& b, int least) { return std::max(least, b.getBestWidthForHeight(bar.getHeight()) + 8); };
-    undo_.setBounds(bar.removeFromLeft(fit(undo_, 70)));
+    auto fit = [&](TextButton& t, int least) { return std::max(least, t.getBestWidthForHeight(bar.getHeight()) + 8); };
+    undo_.setBounds(bar.removeFromLeft(fit(undo_, 64)));
     bar.removeFromLeft(4);
-    redo_.setBounds(bar.removeFromLeft(fit(redo_, 70)));
-    recall_.setBounds(bar.removeFromRight(fit(recall_, 80)));
+    redo_.setBounds(bar.removeFromLeft(fit(redo_, 64)));
+    bar.removeFromLeft(16);
+    for (TextButton* t : {&addSource_, &addChannel_, &addBus_, &addOutput_}) {
+        t->setBounds(bar.removeFromLeft(fit(*t, 70)));
+        bar.removeFromLeft(4);
+    }
+    tools_.setBounds(bar.removeFromRight(fit(tools_, 70)));
+    bar.removeFromRight(16);
+    recall_.setBounds(bar.removeFromRight(fit(recall_, 70)));
     glide_.setBounds(bar.removeFromRight(110).reduced(4, 0));
-    save_.setBounds(bar.removeFromRight(fit(save_, 150) + 8).reduced(4, 0));
-    scene_.setBounds(bar.removeFromRight(200));
+    save_.setBounds(bar.removeFromRight(fit(save_, 120) + 8).reduced(4, 0));
+    scene_.setBounds(bar.removeFromRight(std::min(180, std::max(100, bar.getWidth()))));
     b.removeFromTop(4);
-    for (auto& s : strips_) s->setBounds(b.removeFromLeft(kStripWidth + 2).withTrimmedRight(2));
+    viewport_.setBounds(b);
+    layOut();
 }
 
-void MixerView::paint(Graphics& g) {
-    g.fillAll(colours::background);
-    if (strips_.empty()) {
-        g.setColour(colours::dim);
-        g.drawText(TRANS("No channels, buses or outputs yet: add them on the Routing page."), getLocalBounds(), Justification::centred);
-    }
-}
+void MixerView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 void MixerView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
 
@@ -907,179 +1320,6 @@ Button* StackView::bypassButton(uint32_t slot) {
     for (auto& s : slots_)
         if (s->index == slot) return &s->in;
     return nullptr;
-}
-
-// ---------------------------------------------------------------- RoutingView
-
-RoutingView::RoutingView(Model& model) : model_(model) {
-    model_.addChangeListener(this);
-    addSource_.onClick = [this] { showAddMenu("source"); };
-    addChannel_.onClick = [this] { showAddMenu("channel"); };
-    addBus_.onClick = [this] { showAddMenu("bus"); };
-    addOutput_.onClick = [this] { showAddMenu("output"); };
-    for (Component* c : std::initializer_list<Component*>{&addSource_, &addChannel_, &addBus_, &addOutput_}) addAndMakeVisible(c);
-}
-
-RoutingView::~RoutingView() { model_.removeChangeListener(this); }
-
-void RoutingView::resized() {
-    auto row = getLocalBounds().removeFromTop(40).reduced(8, 6);
-    const int w = row.getWidth() / 4;
-    for (TextButton* b : {&addSource_, &addChannel_, &addBus_, &addOutput_}) b->setBounds(row.removeFromLeft(w).reduced(6, 0));
-}
-
-Rectangle<int> RoutingView::blockBounds(uint32_t node) const {
-    const char* kinds[] = {"source", "channel", "bus", "output"};
-    auto area = getLocalBounds().withTrimmedTop(44).reduced(8);
-    const int column = area.getWidth() / 4;
-    for (int k = 0; k < 4; ++k) {
-        const auto list = model_.nodes(kinds[k]);
-        for (size_t i = 0; i < list.size(); ++i)
-            if (list[i]["id"] == node)
-                return {area.getX() + k * column + 14, area.getY() + 26 + static_cast<int>(i) * 52, column - 28, 40};
-    }
-    return {};
-}
-
-void RoutingView::paint(Graphics& g) {
-    g.fillAll(colours::background);
-    auto area = getLocalBounds().withTrimmedTop(44).reduced(8);
-    const int column = area.getWidth() / 4;
-    const String titles[] = {TRANS("SOURCES"), TRANS("CHANNELS"), TRANS("BUSES"), TRANS("OUTPUTS")};
-    g.setColour(colours::dim);
-    for (int k = 0; k < 4; ++k) g.drawText(titles[k], area.getX() + k * column, area.getY(), column, 20, Justification::centred);
-
-    // Routes, then keys (dashed), under the blocks.
-    for (const Json& e : model_.graph()["edges"]) {
-        const auto a = blockBounds(e["from"]).toFloat(), b = blockBounds(e["to"]).toFloat();
-        if (a.isEmpty() || b.isEmpty()) continue;
-        Path p;
-        const Point<float> from{a.getRight(), a.getCentreY()}, to{b.getX(), b.getCentreY()};
-        p.startNewSubPath(from);
-        p.cubicTo(from.translated(40.0f, 0.0f), to.translated(-40.0f, 0.0f), to);
-        const bool lit = armed_ && (e["from"] == armed_ || e["to"] == armed_);
-        g.setColour(lit ? colours::accent : colours::line.brighter(0.4f));
-        if (e.value("key", false)) {
-            Path dashed;
-            const float dashes[] = {5.0f, 4.0f};
-            PathStrokeType(1.5f).createDashedStroke(dashed, p, dashes, 2);
-            g.fillPath(dashed);
-        } else {
-            g.strokePath(p, PathStrokeType(lit ? 2.5f : 1.8f));
-        }
-    }
-    for (const Json& n : model_.graph()["nodes"]) {
-        const auto r = blockBounds(n["id"]).toFloat();
-        const bool isArmed = n["id"] == armed_;
-        g.setColour(isArmed ? colours::raised.brighter(0.25f) : colours::raised);
-        g.fillRoundedRectangle(r, 5.0f);
-        g.setColour(colours::forNode(n));
-        g.fillRoundedRectangle(r.withWidth(5.0f), 2.0f);
-        if (isArmed) {
-            g.setColour(colours::accent);
-            g.drawRoundedRectangle(r, 5.0f, 2.0f);
-        }
-        g.setColour(colours::text);
-        g.drawText(str(n, "name"), r.reduced(12.0f, 0.0f).toNearestInt(), Justification::centredLeft);
-        if (n.contains("device")) {
-            g.setColour(colours::dim);
-            g.drawText(str(n, "device"), r.reduced(12.0f, 2.0f).toNearestInt(), Justification::bottomRight);
-        }
-    }
-    if (model_.graph()["nodes"].empty()) {
-        g.setColour(colours::dim);
-        g.drawText(TRANS("Add a source, a channel and an output, then click one block and another to connect them."), area,
-                   Justification::centred);
-    }
-}
-
-std::string RoutingView::click(uint32_t node) {
-    if (!model_.node(node)) return "no such node";
-    model_.select(node);
-    if (armed_ == 0 || armed_ == node) {
-        armed_ = armed_ == node ? 0 : node;
-        repaint();
-        return {};
-    }
-    const uint32_t from = armed_;
-    armed_ = 0;
-    repaint();
-    return model_.toggleRoute(from, node);
-}
-
-void RoutingView::mouseDown(const MouseEvent& e) {
-    for (const Json& n : model_.graph()["nodes"])
-        if (blockBounds(n["id"]).contains(e.getPosition())) {
-            if (e.mods.isPopupMenu()) showNodeMenu(n["id"]);
-            else click(n["id"]);
-            return;
-        }
-    armed_ = 0;
-    repaint();
-}
-
-void RoutingView::showNodeMenu(uint32_t node) {
-    PopupMenu menu;
-    menu.addItem(1, TRANS("Remove"));
-    if (armed_ && armed_ != node) menu.addItem(2, TRANS("Key this from the highlighted block"));
-    if (model_.keyOf(node)) menu.addItem(3, TRANS("Clear its key"));
-    menu.showMenuAsync(PopupMenu::Options(), [this, node](int r) {
-        if (r == 1) model_.removeNode(node);
-        if (r == 2) model_.setKey(armed_, node);
-        if (r == 3) model_.clearKey(node);
-    });
-}
-
-void RoutingView::showAddMenu(const std::string& kind) {
-    PopupMenu menu;
-    struct Choice {
-        String label;       // what the menu says
-        std::string name;   // the new node's name
-        std::string device;
-        uint32_t channels = 2;
-    };
-    std::vector<Choice> choices;
-    auto device = [](const Json& d) { return d["name"].get<std::string>(); };
-    if (kind == "source") {
-        choices.push_back({TRANS("Microphone"), TRANS("Microphone").toStdString(), "default"});
-        choices.push_back({TRANS("Pads"), TRANS("Pads").toStdString(), "pads"});
-        choices.push_back({TRANS("Tape"), TRANS("Tape").toStdString(), "tape"});
-        for (const Json& d : model_.devices())
-            if (d.value("present", false)) {
-                if (d["flow"] == "recording") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
-                else {
-                    const String what = TRANS("What %1 plays").replace("%1", String::fromUTF8(device(d).c_str()));
-                    choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
-                }
-            }
-        choices.push_back({TRANS("An app..."), "", "app:"});
-    } else if (kind == "output") {
-        choices.push_back({TRANS("Master (this device)"), TRANS("Master").toStdString(), "master"});
-        for (const Json& d : model_.devices())
-            if (d.value("present", false) && d["flow"] == "playback") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
-    } else {
-        const String n = (kind == "channel" ? TRANS("Channel %1") : TRANS("Bus %1")).replace("%1", String(static_cast<int>(model_.nodes(kind).size()) + 1));
-        choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
-        choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
-    }
-    for (size_t i = 0; i < choices.size(); ++i) menu.addItem(static_cast<int>(i) + 1, choices[i].label);
-    menu.showMenuAsync(PopupMenu::Options(), [this, kind, choices](int r) {
-        if (r <= 0) return;
-        const Choice& c = choices[static_cast<size_t>(r - 1)];
-        const std::string& device = c.device;
-        if (device == "app:") {
-            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("The app's program name (as in Task Manager), e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
-            w->addTextEditor("exe", "Spotify.exe");
-            w->addButton(TRANS("Add"), 1);
-            w->addButton(TRANS("Cancel"), 0);
-            w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
-                const std::string exe = w->getTextEditorContents("exe").toStdString();
-                if (ok && !exe.empty()) model_.addNode("source", exe, 2, "app:" + exe);
-            }), true);
-            return;
-        }
-        model_.addNode(kind, c.name, c.channels, device);
-    });
 }
 
 // ---------------------------------------------------------------- DevicesView
@@ -1460,28 +1700,17 @@ void MidiView::paint(Graphics& g) { g.fillAll(colours::background); }
 // ---------------------------------------------------------------- PadsView / TapeView
 
 namespace {
-// The nodes whose device is device into a box; their ids into ids. Keeps the selection.
-void fillSources(Model& model, ComboBox& box, std::vector<uint32_t>& ids, const char* device) {
-    const int was = box.getSelectedItemIndex();
-    std::vector<uint32_t> now;
-    StringArray names;
-    for (const Json& n : model.nodes("source"))
-        if (n.value("device", "") == device) {
-            now.push_back(n["id"]);
-            names.add(str(n, "name"));
-        }
-    if (now == ids) return;
-    ids = now;
-    box.clear(dontSendNotification);
-    box.addItemList(names, 1);
-    box.setSelectedItemIndex(was >= 0 && was < names.size() ? was : 0, dontSendNotification);
+// A player's title: its source's name.
+void titleOf(Model& model, uint32_t node, Label& title) {
+    const auto n = model.node(node);
+    title.setText(n ? str(*n, "name") : String(), dontSendNotification);
+    title.setFont(Font(FontOptions(18.0f, Font::bold)));
 }
 }  // namespace
 
-PadsView::PadsView(Model& model) : model_(model) {
-    node_.setTextWhenNothingSelected(TRANS("Add a Pads source on the Routing page"));
-    node_.onChange = [this] { refresh(); };
-    addAndMakeVisible(node_);
+PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source) {
+    titleOf(model_, node_, title_);
+    addAndMakeVisible(title_);
     for (int b = 0; b < 4; ++b) {
         banks_[static_cast<size_t>(b)] = std::make_unique<TextButton>(String::charToString(static_cast<juce_wchar>('A' + b)));
         banks_[static_cast<size_t>(b)]->setClickingTogglesState(false);
@@ -1521,11 +1750,6 @@ PadsView::PadsView(Model& model) : model_(model) {
 
 PadsView::~PadsView() { model_.removeChangeListener(this); }
 
-uint32_t PadsView::node() const {
-    const int i = node_.getSelectedItemIndex();
-    return i >= 0 && i < static_cast<int>(nodeIds_.size()) ? nodeIds_[static_cast<size_t>(i)] : 0;
-}
-
 void PadsView::setBank(int bank) {
     bank_ = bank;
     for (int b = 0; b < 4; ++b) banks_[static_cast<size_t>(b)]->setColour(TextButton::buttonColourId, b == bank ? colours::accent.darker(0.4f) : colours::raised);
@@ -1533,9 +1757,8 @@ void PadsView::setBank(int bank) {
 }
 
 void PadsView::refresh() {
-    fillSources(model_, node_, nodeIds_, "pads");
     std::map<uint32_t, std::string> names;
-    if (node())
+    if (model_.node(node_))
         for (const Json& p : model_.controller().handle(Json{{"cmd", "pads"}, {"node", node()}}).value("pads", Json::array()))
             names[p["pad"].get<uint32_t>()] = File(String::fromUTF8(p["path"].get<std::string>().c_str())).getFileNameWithoutExtension().toStdString();
     for (int i = 0; i < 16; ++i) {
@@ -1543,7 +1766,7 @@ void PadsView::refresh() {
         auto it = names.find(pad);
         pads_[static_cast<size_t>(i)]->setButtonText(String(pad + 1) + (it != names.end() ? "\n" + String::fromUTF8(it->second.c_str()) : String()));
         pads_[static_cast<size_t>(i)]->setColour(TextButton::buttonColourId, it != names.end() ? colours::raised.brighter(0.2f) : colours::panel);
-        pads_[static_cast<size_t>(i)]->setEnabled(node() != 0);
+        pads_[static_cast<size_t>(i)]->setEnabled(model_.node(node_).has_value());
     }
 }
 
@@ -1551,7 +1774,7 @@ void PadsView::resized() {
     auto b = getLocalBounds().reduced(8);
     auto top = b.removeFromTop(30);
     for (int i = 3; i >= 0; --i) banks_[static_cast<size_t>(i)]->setBounds(top.removeFromRight(40).reduced(2, 0));
-    node_.setBounds(top.removeFromLeft(300));
+    title_.setBounds(top);
     b.removeFromTop(8);
     const int size = std::min(b.getWidth(), b.getHeight()) / 4;
     for (int i = 0; i < 16; ++i)
@@ -1560,9 +1783,8 @@ void PadsView::resized() {
 
 void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
-TapeView::TapeView(Model& model) : model_(model) {
-    node_.setTextWhenNothingSelected(TRANS("Add a Tape source on the Routing page"));
-    node_.onChange = [this] { refresh(); };
+TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source) {
+    titleOf(model_, node_, title_);
     auto send = [this](const char* cmd) { model_.run(Json{{"cmd", cmd}, {"node", node()}}); refresh(); };
     play_.onClick = [send] { send("tapePlay"); };
     pause_.onClick = [send] { send("tapePause"); };
@@ -1578,7 +1800,7 @@ TapeView::TapeView(Model& model) : model_(model) {
                               });
     };
     position_.setColour(Label::textColourId, colours::accent);
-    for (Component* c : std::initializer_list<Component*>{&node_, &add_, &play_, &pause_, &next_, &clear_, &position_}) addAndMakeVisible(c);
+    for (Component* c : std::initializer_list<Component*>{&title_, &add_, &play_, &pause_, &next_, &clear_, &position_}) addAndMakeVisible(c);
     model_.addChangeListener(this);
     refresh();
     startTimer(250);
@@ -1586,15 +1808,10 @@ TapeView::TapeView(Model& model) : model_(model) {
 
 TapeView::~TapeView() { model_.removeChangeListener(this); }
 
-uint32_t TapeView::node() const {
-    const int i = node_.getSelectedItemIndex();
-    return i >= 0 && i < static_cast<int>(nodeIds_.size()) ? nodeIds_[static_cast<size_t>(i)] : 0;
-}
-
 void TapeView::refresh() {
-    fillSources(model_, node_, nodeIds_, "tape");
-    for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setEnabled(node() != 0);
-    if (!node()) {
+    const bool there = model_.node(node_).has_value();
+    for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setEnabled(there);
+    if (!there) {
         items_.clear();
         shape_.clear();
         position_.setText({}, dontSendNotification);
@@ -1625,9 +1842,9 @@ void TapeView::refresh() {
 
 void TapeView::resized() {
     auto b = getLocalBounds().reduced(8);
+    title_.setBounds(b.removeFromTop(28));
     auto top = b.removeFromTop(30);
-    node_.setBounds(top.removeFromLeft(260));
-    for (Button* x : {&add_, &play_, &pause_, &next_, &clear_}) x->setBounds(top.removeFromLeft(100).reduced(3, 0));
+    for (Button* x : {&add_, &play_, &pause_, &next_, &clear_}) x->setBounds(top.removeFromLeft(110).reduced(3, 0));
     position_.setBounds(b.removeFromTop(28));
     for (auto& l : items_) l->setBounds(b.removeFromTop(24));
 }
@@ -1667,22 +1884,29 @@ void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 // ---------------------------------------------------------------- MainComponent
 
+// A tool in a window of its own (the view stays the console's: closing hides it).
+struct MainComponent::ToolWindow : DocumentWindow {
+    String tool;
+    ToolWindow(const String& name, const String& title, Component& view)
+        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), tool(name) {
+        setUsingNativeTitleBar(true);
+        setContentNonOwned(&view, false);
+        setResizable(true, false);
+        centreWithSize(view.getWidth(), view.getHeight());
+    }
+    void closeButtonPressed() override { setVisible(false); }
+};
+
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
-    : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), routing_(model), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), pads_(model), tape_(model) {
-    mixerPage_.addAndMakeVisible(mixer_);
-    mixerPage_.layout = [this] { mixer_.setBounds(mixerPage_.getLocalBounds()); };
-    tabs_.addTab(TRANS("Mixer"), colours::background, &mixerPage_, false);
-    tabs_.addTab(TRANS("Routing"), colours::background, &routing_, false);
-    tabs_.addTab(TRANS("Devices"), colours::background, &devices_, false);
-    tabs_.addTab(TRANS("Plugins"), colours::background, &plugins_, false);
-    tabs_.addTab(TRANS("MIDI"), colours::background, &midi_, false);
-    tabs_.addTab(TRANS("Pads"), colours::background, &pads_, false);
-    tabs_.addTab(TRANS("Tape"), colours::background, &tape_, false);
-    tabs_.addTab(TRANS("Settings"), colours::background, &settings_, false);
+    : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
+      plugins_(model, std::move(scanTool)), midi_(model) {
+    devices_.setSize(980, 460);
+    plugins_.setSize(820, 520);
+    midi_.setSize(900, 420);
+    settings_.setSize(520, 160);
+    mixer_.onTool = [this](const String& tool) { openTool(tool); };
+    addAndMakeVisible(mixer_);
     setWantsKeyboardFocus(true);
-    tabs_.setTabBarDepth(32);
-    addAndMakeVisible(tabs_);
     status_.setColour(Label::textColourId, colours::dim);
     status_.setText(info_, dontSendNotification);
     addAndMakeVisible(status_);
@@ -1690,7 +1914,31 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     setSize(1280, 760);
 }
 
-MainComponent::~MainComponent() { model_.removeChangeListener(this); }
+MainComponent::~MainComponent() {
+    tools_.clear();
+    model_.removeChangeListener(this);
+}
+
+void MainComponent::openTool(const String& tool) {
+    Component* view = tool == "devices" ? static_cast<Component*>(&devices_)
+                      : tool == "plugins" ? static_cast<Component*>(&plugins_)
+                      : tool == "midi"    ? static_cast<Component*>(&midi_)
+                      : tool == "settings" ? static_cast<Component*>(&settings_)
+                                           : nullptr;
+    if (!view) return;
+    const String title = tool == "devices" ? TRANS("Devices") : tool == "plugins" ? TRANS("Plugins") : tool == "midi" ? TRANS("MIDI") : TRANS("Settings");
+    if (tool == "midi") midi_.refresh();
+    if (tool == "devices") devices_.refresh();
+    if (showTool) return showTool(*view, title);
+    for (auto& w : tools_)
+        if (w->tool == tool) {
+            w->setVisible(true);
+            w->toFront(true);
+            return;
+        }
+    tools_.push_back(std::make_unique<ToolWindow>(tool, title, *view));
+    tools_.back()->setVisible(true);
+}
 
 void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
     const auto& error = model_.lastError();
@@ -1701,9 +1949,8 @@ void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
 void MainComponent::resized() {
     auto b = getLocalBounds();
     status_.setBounds(b.removeFromBottom(24).reduced(8, 2));
-    tabs_.setBounds(b);
+    mixer_.setBounds(b);
 }
-
 void MainComponent::paint(Graphics& g) { g.fillAll(colours::background); }
 
 bool MainComponent::keyPressed(const KeyPress& key) {

@@ -38,43 +38,49 @@ void console() {
     main.setSize(1280, 760);
     CHECK(!main.isOnDesktop());
 
-    // Nothing yet: each page still draws (its hint).
-    CHECK(drawn(main.routing().createComponentSnapshot(main.routing().getLocalBounds())) > 0.001f);
+    // One page: the desk fills the window (no tabs); nothing yet, it still draws (its hint).
+    main.resized();
+    CHECK(main.mixer().getWidth() == 1280);
+    CHECK(drawn(main.mixer().createComponentSnapshot(main.mixer().getLocalBounds())) > 0.001f);
 
-    // Building a chain through the model, then wiring it on the Routing page by clicks.
+    // Building a chain through the model, then wiring it on the desk by clicks: a source, then a
+    // strip; a strip's output jack, then another strip.
     CHECK(model.addNode("source", "Mic", 1, "default").empty());
     CHECK(model.addNode("channel", "Voice", 2).empty());
     CHECK(model.addNode("output", "Speakers", 2, "master").empty());
     model.dispatchPendingMessages();
     const uint32_t mic = idOf(model, "source"), voice = idOf(model, "channel"), speakers = idOf(model, "output");
-    main.routing().setSize(1000, 600);
-    CHECK(!main.routing().blockBounds(voice).isEmpty());
-    CHECK(main.routing().click(mic).empty() && main.routing().armed() == mic);
-    CHECK(main.routing().click(voice).empty());
+    // In the order sound flows: the source left of the channel, the channel left of the output.
+    CHECK(!main.mixer().nodeBounds(mic).isEmpty() && !main.mixer().nodeBounds(voice).isEmpty());
+    CHECK(main.mixer().nodeBounds(mic).getRight() < main.mixer().nodeBounds(voice).getX());
+    CHECK(main.mixer().nodeBounds(voice).getRight() < main.mixer().nodeBounds(speakers).getX());
+    CHECK(main.mixer().click(mic).empty() && main.mixer().armed() == mic);
+    CHECK(main.mixer().click(voice).empty());
     CHECK(model.connected(mic, voice));
-    main.routing().click(voice);
-    main.routing().click(speakers);
+    main.mixer().click(voice);
+    main.mixer().click(speakers);
     CHECK(model.connected(voice, speakers));
     // Not allowed: a source straight to an output. Refused, said why, nothing changed.
-    main.routing().click(mic);
-    main.routing().click(speakers);
-    CHECK(main.routing().armed() == 0);
+    main.mixer().click(mic);
+    main.mixer().click(speakers);
+    CHECK(main.mixer().armed() == 0);
     const std::string refused = model.lastError();
     std::printf("routing refusal: %s\n", refused.c_str());
     CHECK(!refused.empty());
     CHECK(!model.connected(mic, speakers));
     // Clicking the same pair again disconnects.
-    main.routing().click(voice);
-    CHECK(main.routing().click(speakers).empty());
+    main.mixer().click(voice);
+    CHECK(main.mixer().click(speakers).empty());
     CHECK(!model.connected(voice, speakers));
-    main.routing().click(voice);
-    main.routing().click(speakers);
-    CHECK(drawn(main.routing().createComponentSnapshot(main.routing().getLocalBounds())) > 0.01f);
+    main.mixer().click(voice);
+    main.mixer().click(speakers);
+    // Armed, then the same again: disarmed.
+    main.mixer().click(mic);
+    main.mixer().click(mic);
+    CHECK(main.mixer().armed() == 0);
 
-    // The mixer: a strip per channel and output; the fader and mute reach the engine.
+    // The strips: one per channel and output (a source has none); the fader and mute reach the engine.
     model.dispatchPendingMessages();
-    main.mixer().setSize(600, 500);
-    main.mixer().rebuild();
     CHECK(main.mixer().fader(voice) && main.mixer().fader(speakers) && !main.mixer().fader(mic));
     main.mixer().fader(voice)->setValue(-6.0, sendNotificationSync);
     CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
@@ -116,11 +122,11 @@ void console() {
     CHECK(main.mixer().loudness(speakers) && main.mixer().loudness(speakers)->getText().endsWith("LUFS"));
     CHECK(main.mixer().loudness(voice) && main.mixer().loudness(voice)->getText().isEmpty());
 
-    // The strips: moved (as a drag drops it), coloured, renamed.
+    // The strips: coloured, renamed; moved among their own kind (as a drag drops it).
     CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, speakers}));
-    main.mixer().moveStrip(speakers, 0);
+    main.mixer().moveStrip(speakers, 0);  // (the only output: nowhere else to go)
     model.dispatchPendingMessages();
-    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({speakers, voice}));
+    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, speakers}));
     CHECK(model.setColour(voice, "#3bb7b0").empty());
     CHECK(model.rename(voice, "Host").empty());
     model.dispatchPendingMessages();
@@ -128,10 +134,19 @@ void console() {
     CHECK(ui::colours::forNode(*model.node(voice)) == Colour(0xff3bb7b0));
     main.mixer().undoButton().onClick();  // the rename
     main.mixer().undoButton().onClick();  // the colour
-    main.mixer().undoButton().onClick();  // the order
     model.dispatchPendingMessages();
     CHECK(model.node(voice)->value("name", "") == "Voice" && !model.node(voice)->contains("colour"));
-    CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, speakers}));
+    {
+        CHECK(model.addNode("channel", "Game", 2).empty());
+        model.dispatchPendingMessages();
+        const uint32_t game = idOf(model, "channel", 1);
+        CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({voice, game, speakers}));
+        main.mixer().moveStrip(game, 0);
+        model.dispatchPendingMessages();
+        CHECK(main.mixer().stripOrder() == std::vector<uint32_t>({game, voice, speakers}));
+        CHECK(model.removeNode(game).empty());
+        model.dispatchPendingMessages();
+    }
     CHECK(main.editors().count() == 0);
 
     // The strip's features: FX opens its sections in a popout (caught here, so nothing opens).
@@ -203,18 +218,39 @@ void console() {
             png.writeImageToStream(c.createComponentSnapshot(c.getLocalBounds()), out);
         };
         engine.process(256);
-        main.tabs().setCurrentTabIndex(0);
-        main.setSize(1279, 760);  // (every page laid out again at the window's size)
-        main.setSize(1280, 760);
+        // A fuller desk for the picture: a second channel from what the speakers play, and a bus.
+        CHECK(model.addNode("source", "Music", 2, "app:Spotify.exe").empty());
+        CHECK(model.addNode("channel", "Music", 2).empty());
+        CHECK(model.addNode("bus", "Stream", 2).empty());
+        model.dispatchPendingMessages();
+        const uint32_t music = idOf(model, "source", 1), musicCh = idOf(model, "channel", 1), stream = idOf(model, "bus");
+        main.mixer().click(music);
+        main.mixer().click(musicCh);
+        main.mixer().click(musicCh);
+        main.mixer().click(stream);
+        main.mixer().click(voice);
+        main.mixer().click(stream);
+        main.mixer().click(stream);
+        main.mixer().click(speakers);
         model.setPan(voice, -0.4f);
         model.dispatchPendingMessages();
         main.mixer().updateMeters();
-        save(main, "mixer.png");
-        main.tabs().setCurrentTabIndex(1);
-        main.resized();
-        save(main, "routing.png");
+        save(main, "desk.png");
         save(*sections, "sections.png");
-        main.tabs().setCurrentTabIndex(0);
+        for (uint32_t n : {stream, musicCh, music}) model.removeNode(n);
+        model.dispatchPendingMessages();
+    }
+
+    // The tools: from the Tools menu, each in a window of its own (caught here, so none opens).
+    {
+        std::vector<std::string> opened;
+        main.showTool = [&](Component& view, const String& title) {
+            opened.push_back(title.toStdString());
+            CHECK(view.getWidth() > 0 && view.getHeight() > 0);
+        };
+        for (const char* tool : {"devices", "plugins", "midi", "settings"}) main.openTool(tool);
+        CHECK(opened == std::vector<std::string>({"Devices", "Plugins", "MIDI", "Settings"}));
+        CHECK(!main.devices().isShowing() && !main.midi().isShowing());  // (not on the desk)
     }
 
     // MIDI: learning a fader mapping from the page, then a control moving it.
@@ -231,23 +267,33 @@ void console() {
     main.midi().refresh();
     CHECK(main.midi().rows() == 1);
 
-    // Pads and tape pages: a pads source and a tape source appear in their pages.
+    // Pads and tape: sources on the desk, whose controls open beside them.
     CHECK(model.addNode("source", "Pads", 2, "pads").empty());
     CHECK(model.addNode("source", "Tape", 2, "tape").empty());
     model.dispatchPendingMessages();
-    main.pads().setSize(800, 600);
-    main.pads().refresh();
-    CHECK(main.pads().nodeBox().getNumItems() == 1);
-    main.pads().pad(0).onClick();  // empty: refused, said why
-    CHECK(model.lastError().find("empty") != std::string::npos);
-    main.pads().setBank(2);
-    CHECK(main.pads().pad(0).getButtonText().startsWith("33"));
-    CHECK(drawn(main.pads().createComponentSnapshot(main.pads().getLocalBounds())) > 0.05f);
-    main.tape().setSize(800, 600);
-    main.tape().refresh();
-    CHECK(main.tape().nodeBox().getNumItems() == 1 && main.tape().items() == 0);
-    main.tape().playButton().onClick();
-    CHECK(model.lastError().empty());
+    const uint32_t padsNode = idOf(model, "source", 1), tapeNode = idOf(model, "source", 2);
+    CHECK(main.mixer().playerButton(padsNode) && main.mixer().playerButton(tapeNode) && !main.mixer().playerButton(mic));
+    main.mixer().playerButton(padsNode)->onClick();
+    auto* pads = dynamic_cast<ui::PadsView*>(popout.get());
+    CHECK(pads && pads->node() == padsNode);
+    if (pads) {
+        pads->refresh();
+        pads->pad(0).onClick();  // empty: refused, said why
+        CHECK(model.lastError().find("empty") != std::string::npos);
+        pads->setBank(2);
+        CHECK(pads->pad(0).getButtonText().startsWith("33"));
+        CHECK(drawn(pads->createComponentSnapshot(pads->getLocalBounds())) > 0.05f);
+    }
+    main.mixer().playerButton(tapeNode)->onClick();
+    auto* tape = dynamic_cast<ui::TapeView*>(popout.get());
+    CHECK(tape && tape->node() == tapeNode);
+    if (tape) {
+        tape->refresh();
+        CHECK(tape->items() == 0);
+        tape->playButton().onClick();
+        CHECK(model.lastError().empty());
+    }
+    popout.reset();
 
     // Keys: the voice keyed from the mic.
     CHECK(model.setKey(mic, voice).empty() && model.keyOf(voice) == mic);
@@ -266,7 +312,7 @@ void console() {
         ui::language::apply("de");
         ui::MainComponent german(model, "faider-scan.exe", "test");
         german.setSize(1280, 760);
-        CHECK(german.tabs().getTabNames()[2] == String::fromUTF8("Ger\xc3\xa4te"));
+        CHECK(german.mixer().toolsButton().getButtonText() == "Werkzeuge");
         CHECK(german.mixer().undoButton().getButtonText() == String::fromUTF8("R\xc3\xbc" "ckg\xc3\xa4ngig"));
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
             PNGImageFormat png;

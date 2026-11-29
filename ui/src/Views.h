@@ -362,6 +362,9 @@ public:
     // front. How it's shown can be replaced (checks catch it, so nothing opens).
     void openTool(const juce::String& tool);
     std::function<void(juce::Component& view, const juce::String& title)> showTool;
+    // A tool's size when it opens; and (for checks) the size its window really gives it.
+    static juce::Rectangle<int> toolSize(const juce::String& tool);
+    juce::Rectangle<int> toolWindowContentSize(const juce::String& tool);
 
 private:
     struct ToolWindow;

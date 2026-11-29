@@ -284,6 +284,12 @@ void console() {
         for (const char* tool : {"devices", "plugins", "midi", "settings"}) main.openTool(tool);
         CHECK(opened == std::vector<std::string>({"Devices", "Plugins", "MIDI", "Settings"}));
         CHECK(!main.devices().isShowing() && !main.midi().isShowing());  // (not on the desk)
+        // A tool's window is the tool's size, not the smallest a window can be.
+        for (const char* tool : {"devices", "plugins", "midi", "settings"}) {
+            const auto got = main.toolWindowContentSize(tool), want = ui::MainComponent::toolSize(tool);
+            std::printf("tool window %s: %dx%d\n", tool, got.getWidth(), got.getHeight());
+            CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
+        }
     }
 
     // MIDI: learning a fader mapping from the page, then a control moving it.

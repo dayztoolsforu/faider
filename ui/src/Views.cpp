@@ -1994,25 +1994,51 @@ void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
 // ---------------------------------------------------------------- MainComponent
 
 // A tool in a window of its own (the view stays the console's: closing hides it).
+// It opens at the tool's own size (the view is sized first, then the window fits round it), and
+// can't be made smaller than a usable minimum.
 struct MainComponent::ToolWindow : DocumentWindow {
     String tool;
-    ToolWindow(const String& name, const String& title, Component& view)
-        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), tool(name) {
+    ToolWindow(const String& name, const String& title, Component& view, Rectangle<int> size, bool onDesktop = true)
+        : DocumentWindow(title, colours::background, DocumentWindow::closeButton, onDesktop), tool(name) {
         setUsingNativeTitleBar(true);
-        setContentNonOwned(&view, false);
+        view.setSize(size.getWidth(), size.getHeight());
+        setContentNonOwned(&view, true);  // (the window to the view's size, not the view to the window's)
         setResizable(true, false);
-        centreWithSize(view.getWidth(), view.getHeight());
+        setResizeLimits(std::min(420, size.getWidth()), std::min(160, size.getHeight()), 4000, 3000);
+        centreWithSize(getWidth(), getHeight());
     }
     void closeButtonPressed() override { setVisible(false); }
 };
 
+Rectangle<int> MainComponent::toolSize(const String& tool) {
+    if (tool == "devices") return {0, 0, 980, 460};
+    if (tool == "plugins") return {0, 0, 820, 520};
+    if (tool == "midi") return {0, 0, 900, 420};
+    return {0, 0, 520, 160};  // settings
+}
+
+Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
+    Component* view = tool == "devices" ? static_cast<Component*>(&devices_)
+                      : tool == "plugins" ? static_cast<Component*>(&plugins_)
+                      : tool == "midi"    ? static_cast<Component*>(&midi_)
+                                          : static_cast<Component*>(&settings_);
+    ToolWindow window(tool, tool, *view, toolSize(tool), false);  // (never on the desktop: nothing shows)
+    const auto size = window.getContentComponent()->getBounds();
+    window.clearContentComponent();
+    return size;
+}
+
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
       plugins_(model, std::move(scanTool)), midi_(model) {
-    devices_.setSize(980, 460);
-    plugins_.setSize(820, 520);
-    midi_.setSize(900, 420);
-    settings_.setSize(520, 160);
+    for (const char* tool : {"devices", "plugins", "midi", "settings"}) {
+        const String name(tool);
+        Component* view = name == "devices" ? static_cast<Component*>(&devices_)
+                          : name == "plugins" ? static_cast<Component*>(&plugins_)
+                          : name == "midi"    ? static_cast<Component*>(&midi_)
+                                              : static_cast<Component*>(&settings_);
+        view->setSize(toolSize(tool).getWidth(), toolSize(tool).getHeight());
+    }
     mixer_.onTool = [this](const String& tool) { openTool(tool); };
     addAndMakeVisible(mixer_);
     setWantsKeyboardFocus(true);
@@ -2045,7 +2071,7 @@ void MainComponent::openTool(const String& tool) {
             w->toFront(true);
             return;
         }
-    tools_.push_back(std::make_unique<ToolWindow>(tool, title, *view));
+    tools_.push_back(std::make_unique<ToolWindow>(tool, title, *view, toolSize(tool)));
     tools_.back()->setVisible(true);
 }
 

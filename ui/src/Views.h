@@ -438,7 +438,7 @@ private:
     juce::Rectangle<int> streamsArea_;
 };
 
-// Settings: the interface's language (from the next start).
+// Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
     SettingsView();
@@ -447,10 +447,35 @@ public:
     juce::ComboBox& languageBox() { return language_; }
 
 private:
-    juce::Label languageLabel_, note_;
+    juce::Label languageLabel_, note_, keptLabel_, kept_;
     juce::ComboBox language_;
+    juce::TextButton openFolder_;
 };
 
+// Every setting in one window, a page each, chosen on the left: General, Audio, Devices, Plugins,
+// MIDI. The pages are the console's own views (kept while the window is shut).
+class SettingsPanel : public juce::Component {
+public:
+    SettingsPanel();
+    // A page: its id ("general", "audio"...), its title, and its view (null: not available here).
+    void addPage(const juce::String& id, const juce::String& title, juce::Component* view);
+    void setPageView(const juce::String& id, juce::Component* view);
+    void show(const juce::String& id);
+    juce::String page() const { return current_; }
+    juce::Button* pageButton(const juce::String& id);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+private:
+    struct Page {
+        juce::String id, title;
+        juce::Component* view = nullptr;
+        std::unique_ptr<juce::TextButton> button;
+    };
+    std::vector<Page> pages_;
+    juce::String current_;
+    juce::Label missing_;
+};
 // The console's window: the desk, and a status line. The tools open in windows of their own.
 class MainComponent : public juce::Component, private juce::ChangeListener {
 public:
@@ -466,12 +491,14 @@ public:
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
     SettingsView& settings() { return settings_; }
+    SettingsPanel& settingsPanel() { return settingsPanel_; }
     // The Audio tool, once given what it works on (the console's start does; without it there's no
     // such tool).
     void setAudioSystem(AudioSystem* system);
     AudioView* audio() { return audio_.get(); }
-    // Opens a tool ("devices", "plugins", "midi", "settings") in its window, or brings it to the
-    // front. How it's shown can be replaced (checks catch it, so nothing opens).
+    // Opens the Settings window at a page ("general", "audio", "devices", "plugins", "midi";
+    // "settings" is general), or brings it to the front. How it's shown can be replaced (checks
+    // catch it, so nothing opens).
     void openTool(const juce::String& tool);
     std::function<void(juce::Component& view, const juce::String& title)> showTool;
     // A tool's size when it opens; and (for checks) the size its window really gives it.
@@ -490,6 +517,7 @@ private:
     MidiView midi_;
     SettingsView settings_;
     std::unique_ptr<AudioView> audio_;
+    SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};

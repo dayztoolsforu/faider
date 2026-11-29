@@ -391,36 +391,60 @@ void console() {
         std::vector<std::string> opened;
         main.showTool = [&](Component&, const String& title) { opened.push_back(title.toStdString()); };
         main.openTool("audio");
-        CHECK(opened == std::vector<std::string>({"Audio"}));
-        const auto got = main.toolWindowContentSize("audio");
-        CHECK(got.getWidth() == 980 && got.getHeight() == 620);
+        CHECK(opened == std::vector<std::string>({"Settings"}) && main.settingsPanel().page() == "audio");
+        CHECK(audio.getParentComponent() == &main.settingsPanel() && audio.getWidth() > 900);
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
             PNGImageFormat png;
-            FileOutputStream out(File(folder).getChildFile("audio.png"));
+            FileOutputStream out(File(folder).getChildFile("settings-audio.png"));
             out.setPosition(0);
             out.truncate();
-            png.writeImageToStream(audio.createComponentSnapshot(audio.getLocalBounds()), out);
+            png.writeImageToStream(main.settingsPanel().createComponentSnapshot(main.settingsPanel().getLocalBounds()), out);
         }
         main.setAudioSystem(nullptr);
         main.showTool = nullptr;
     }
 
-    // The tools: from the Tools menu, each in a window of its own (caught here, so none opens).
+    // Settings: one window, a page each (General, Audio, Devices, Plugins, MIDI); every tool opens it
+    // at its page (caught here, so nothing opens).
     {
         std::vector<std::string> opened;
         main.showTool = [&](Component& view, const String& title) {
             opened.push_back(title.toStdString());
-            CHECK(view.getWidth() > 0 && view.getHeight() > 0);
+            CHECK(&view == &main.settingsPanel() && view.getWidth() > 0 && view.getHeight() > 0);
         };
-        for (const char* tool : {"devices", "plugins", "midi", "settings"}) main.openTool(tool);
-        CHECK(opened == std::vector<std::string>({"Devices", "Plugins", "MIDI", "Settings"}));
-        CHECK(!main.devices().isShowing() && !main.midi().isShowing());  // (not on the desk)
-        // A tool's window is the tool's size, not the smallest a window can be.
-        for (const char* tool : {"devices", "plugins", "midi", "settings"}) {
-            const auto got = main.toolWindowContentSize(tool), want = ui::MainComponent::toolSize(tool);
-            std::printf("tool window %s: %dx%d\n", tool, got.getWidth(), got.getHeight());
-            CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
+        auto& panel = main.settingsPanel();
+        for (auto [tool, page] : {std::pair{"devices", "devices"}, std::pair{"plugins", "plugins"}, std::pair{"midi", "midi"},
+                                  std::pair{"settings", "general"}, std::pair{"audio", "audio"}}) {
+            main.openTool(tool);
+            CHECK(panel.page() == page && panel.pageButton(page) && panel.pageButton(page)->getToggleState());
         }
+        CHECK(opened.size() == 5 && std::all_of(opened.begin(), opened.end(), [](const std::string& t) { return t == "Settings"; }));
+        // A page's view in the window; the others out of it; Audio without its machine: said so.
+        main.openTool("devices");
+        CHECK(main.devices().getParentComponent() == &panel && main.midi().getParentComponent() != &panel);
+        main.openTool("audio");
+        CHECK(main.audio() == nullptr && main.devices().getParentComponent() != &panel);
+        // Pressing a page's button shows it.
+        panel.pageButton("plugins")->onClick();
+        CHECK(panel.page() == "plugins" && main.plugins().getParentComponent() == &panel);
+        CHECK(!main.devices().isShowing() && !main.midi().isShowing());  // (not on the desk)
+        // The window is the Settings' size, not the smallest a window can be.
+        const auto got = main.toolWindowContentSize("settings"), want = ui::MainComponent::toolSize("settings");
+        std::printf("settings window: %dx%d\n", got.getWidth(), got.getHeight());
+        CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
+    }
+
+    // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
+    {
+        ui::settings::setFile(settingsFile);
+        settingsFile.replaceWithText("{ \"clock\": \"builtin\", broken");
+        const File bad = settingsFile.getSiblingFile("settings.bad.json");
+        bad.deleteFile();
+        CHECK(ui::settings::get("clock", "default") == "default");
+        CHECK(bad.existsAsFile() && bad.loadFileAsString().contains("broken"));
+        ui::settings::set("clock", "builtin");
+        CHECK(ui::settings::get("clock") == "builtin" && !settingsFile.getSiblingFile(settingsFile.getFileName() + ".new").existsAsFile());
+        bad.deleteFile();
     }
 
     // MIDI: learning a fader mapping from the page, then a control moving it.

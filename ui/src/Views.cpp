@@ -749,11 +749,12 @@ MixerView::MixerView(Model& model, Editors* editors)
     addOutput_.onClick = [this] { showAddMenu("output"); };
     tools_.onClick = [this] {
         PopupMenu menu;
+        menu.addItem(4, TRANS("Settings..."));
+        menu.addSeparator();
         menu.addItem(5, TRANS("Audio"));
         menu.addItem(1, TRANS("Devices"));
         menu.addItem(2, TRANS("Plugins"));
         menu.addItem(3, TRANS("MIDI"));
-        menu.addItem(4, TRANS("Settings"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
             static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio"};
             if (r > 0 && r < 6 && onTool) onTool(names[r]);
@@ -2588,11 +2589,20 @@ void AudioView::paint(Graphics& g) {
     }
 }
 
-// ---------------------------------------------------------------- SettingsView
+// ---------------------------------------------------------------- SettingsView (General)
 
 SettingsView::SettingsView() {
     languageLabel_.setText(TRANS("Language"), dontSendNotification);
-    note_.setColour(Label::textColourId, colours::dim);
+    keptLabel_.setText(TRANS("Settings are kept in"), dontSendNotification);
+    for (Label* l : {&note_, &kept_}) l->setColour(Label::textColourId, colours::dim);
+    kept_.setText(settings::where().getFullPathName(), dontSendNotification);
+    kept_.setMinimumHorizontalScale(0.6f);
+    openFolder_.setButtonText(TRANS("Open the folder"));
+    openFolder_.onClick = [] {
+        const File folder = settings::where().getParentDirectory();
+        folder.createDirectory();
+        folder.startAsProcess();
+    };
     const String now = language::chosen();
     int item = 1;
     for (const auto& e : language::all()) {
@@ -2606,24 +2616,101 @@ SettingsView::SettingsView() {
         language::choose(language::all()[static_cast<size_t>(i)].code);
         note_.setText(TRANS("The new language is used from Faider's next start."), dontSendNotification);
     };
-    for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_}) addAndMakeVisible(c);
+    for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_, &keptLabel_, &kept_, &openFolder_}) addAndMakeVisible(c);
 }
 
 void SettingsView::resized() {
     auto b = getLocalBounds().reduced(12);
     auto row = b.removeFromTop(30);
-    languageLabel_.setBounds(row.removeFromLeft(140));
+    languageLabel_.setBounds(row.removeFromLeft(160));
     language_.setBounds(row.removeFromLeft(240));
     note_.setBounds(b.removeFromTop(30));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    keptLabel_.setBounds(row.removeFromLeft(160));
+    openFolder_.setBounds(row.removeFromRight(150));
+    kept_.setBounds(row.withTrimmedRight(8));
 }
 
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
+// ---------------------------------------------------------------- SettingsPanel
+
+SettingsPanel::SettingsPanel() {
+    missing_.setText(TRANS("Not available here."), dontSendNotification);
+    missing_.setColour(Label::textColourId, colours::dim);
+    missing_.setJustificationType(Justification::centred);
+    addChildComponent(missing_);
+}
+
+void SettingsPanel::addPage(const String& id, const String& title, Component* view) {
+    Page p;
+    p.id = id;
+    p.title = title;
+    p.view = view;
+    p.button = std::make_unique<TextButton>(title);
+    p.button->setClickingTogglesState(false);
+    p.button->setColour(TextButton::buttonOnColourId, colours::accent.darker(0.35f));
+    p.button->onClick = [this, id] { show(id); };
+    addAndMakeVisible(*p.button);
+    pages_.push_back(std::move(p));
+    if (current_.isEmpty()) show(id);
+    resized();
+}
+
+void SettingsPanel::setPageView(const String& id, Component* view) {
+    for (auto& p : pages_)
+        if (p.id == id) {
+            if (p.view && p.view->getParentComponent() == this) removeChildComponent(p.view);
+            p.view = view;
+        }
+    if (current_ == id) show(id);
+}
+
+void SettingsPanel::show(const String& id) {
+    const Page* chosen = nullptr;
+    for (auto& p : pages_) {
+        const bool it = p.id == id;
+        p.button->setToggleState(it, dontSendNotification);
+        if (it) chosen = &p;
+        else if (p.view && p.view->getParentComponent() == this) removeChildComponent(p.view);
+    }
+    if (!chosen) return;
+    current_ = id;
+    missing_.setVisible(chosen->view == nullptr);
+    if (chosen->view) addAndMakeVisible(chosen->view);
+    resized();
+}
+
+Button* SettingsPanel::pageButton(const String& id) {
+    for (auto& p : pages_)
+        if (p.id == id) return p.button.get();
+    return nullptr;
+}
+
+void SettingsPanel::resized() {
+    auto b = getLocalBounds();
+    auto side = b.removeFromLeft(170).reduced(10, 12);
+    for (auto& p : pages_) {
+        p.button->setBounds(side.removeFromTop(32));
+        side.removeFromTop(6);
+    }
+    for (auto& p : pages_)
+        if (p.id == current_ && p.view) p.view->setBounds(b);
+    missing_.setBounds(b);
+}
+
+void SettingsPanel::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    g.setColour(colours::panel);
+    g.fillRect(getLocalBounds().removeFromLeft(170));
+}
+
 // ---------------------------------------------------------------- MainComponent
 
-// A tool in a window of its own (the view stays the console's: closing hides it).
-// It opens at the tool's own size (the view is sized first, then the window fits round it), and
-// can't be made smaller than a usable minimum.
+// The Settings window (the panel stays the console's: closing hides it). It opens at its own size
+// (the panel is sized first, then the window fits round it), and can't be made smaller than a
+// usable minimum.
 struct MainComponent::ToolWindow : DocumentWindow {
     String tool;
     ToolWindow(const String& name, const String& title, Component& view, Rectangle<int> size, bool onDesktop = true)
@@ -2632,27 +2719,16 @@ struct MainComponent::ToolWindow : DocumentWindow {
         view.setSize(size.getWidth(), size.getHeight());
         setContentNonOwned(&view, true);  // (the window to the view's size, not the view to the window's)
         setResizable(true, false);
-        setResizeLimits(std::min(420, size.getWidth()), std::min(160, size.getHeight()), 4000, 3000);
+        setResizeLimits(std::min(760, size.getWidth()), std::min(420, size.getHeight()), 4000, 3000);
         centreWithSize(getWidth(), getHeight());
     }
     void closeButtonPressed() override { setVisible(false); }
 };
 
-Rectangle<int> MainComponent::toolSize(const String& tool) {
-    if (tool == "audio") return {0, 0, 980, 620};
-    if (tool == "devices") return {0, 0, 980, 460};
-    if (tool == "plugins") return {0, 0, 820, 520};
-    if (tool == "midi") return {0, 0, 900, 420};
-    return {0, 0, 520, 160};  // settings
-}
+Rectangle<int> MainComponent::toolSize(const String&) { return {0, 0, 1160, 700}; }
 
 Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
-    Component* view = tool == "devices"            ? static_cast<Component*>(&devices_)
-                      : tool == "plugins"          ? static_cast<Component*>(&plugins_)
-                      : tool == "midi"             ? static_cast<Component*>(&midi_)
-                      : tool == "audio" && audio_  ? static_cast<Component*>(audio_.get())
-                                                   : static_cast<Component*>(&settings_);
-    ToolWindow window(tool, tool, *view, toolSize(tool), false);  // (never on the desktop: nothing shows)
+    ToolWindow window(tool, tool, settingsPanel_, toolSize(tool), false);  // (never on the desktop: nothing shows)
     const auto size = window.getContentComponent()->getBounds();
     window.clearContentComponent();
     return size;
@@ -2661,14 +2737,13 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
       plugins_(model, std::move(scanTool)), midi_(model) {
-    for (const char* tool : {"devices", "plugins", "midi", "settings"}) {
-        const String name(tool);
-        Component* view = name == "devices" ? static_cast<Component*>(&devices_)
-                          : name == "plugins" ? static_cast<Component*>(&plugins_)
-                          : name == "midi"    ? static_cast<Component*>(&midi_)
-                                              : static_cast<Component*>(&settings_);
-        view->setSize(toolSize(tool).getWidth(), toolSize(tool).getHeight());
-    }
+    // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
+    settingsPanel_.addPage("general", TRANS("General"), &settings_);
+    settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
+    settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
+    settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
+    settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
+    settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) { openTool(tool); };
     mixer_.scanTool = plugins_.tool();
     mixer_.onScan = [this] {
@@ -2690,40 +2765,27 @@ MainComponent::~MainComponent() {
 }
 
 void MainComponent::openTool(const String& tool) {
-    Component* view = tool == "devices"  ? static_cast<Component*>(&devices_)
-                      : tool == "plugins"  ? static_cast<Component*>(&plugins_)
-                      : tool == "midi"     ? static_cast<Component*>(&midi_)
-                      : tool == "settings" ? static_cast<Component*>(&settings_)
-                      : tool == "audio"    ? static_cast<Component*>(audio_.get())
-                                           : nullptr;
-    if (!view) {
-        if (tool == "audio") model_.report(TRANS("The audio tool isn't available here.").toStdString());
+    const String page = tool == "settings" ? String("general") : tool;
+    settingsPanel_.show(page);
+    if (page == "audio" && audio_) audio_->refresh();
+    if (page == "midi") midi_.refresh();
+    if (page == "devices") devices_.refresh();
+    const String title = TRANS("Settings");
+    if (showTool) return showTool(settingsPanel_, title);
+    if (!tools_.empty()) {
+        tools_.front()->setVisible(true);
+        tools_.front()->toFront(true);
         return;
     }
-    if (tool == "audio") audio_->refresh();
-    const String title = tool == "devices" ? TRANS("Devices")
-                         : tool == "plugins" ? TRANS("Plugins")
-                         : tool == "midi"    ? TRANS("MIDI")
-                         : tool == "audio"   ? TRANS("Audio")
-                                             : TRANS("Settings");
-    if (tool == "midi") midi_.refresh();
-    if (tool == "devices") devices_.refresh();
-    if (showTool) return showTool(*view, title);
-    for (auto& w : tools_)
-        if (w->tool == tool) {
-            w->setVisible(true);
-            w->toFront(true);
-            return;
-        }
-    tools_.push_back(std::make_unique<ToolWindow>(tool, title, *view, toolSize(tool)));
+    tools_.push_back(std::make_unique<ToolWindow>("settings", title, settingsPanel_, toolSize("settings")));
     tools_.back()->setVisible(true);
 }
 
 void MainComponent::setAudioSystem(AudioSystem* system) {
+    settingsPanel_.setPageView("audio", nullptr);  // (the old view goes: the panel lets go of it first)
     audio_ = system ? std::make_unique<AudioView>(*system) : nullptr;
-    if (audio_) audio_->setSize(toolSize("audio").getWidth(), toolSize("audio").getHeight());
+    settingsPanel_.setPageView("audio", audio_.get());
 }
-
 void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
     // An error in red; else a note (plain); else what the console runs on.
     const auto& error = model_.lastError();

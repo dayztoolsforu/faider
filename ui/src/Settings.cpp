@@ -9,13 +9,21 @@ File& file() {
     static File f = File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("settings.json");
     return f;
 }
+// What's kept. A file that isn't whole JSON (damaged, edited by hand) is put aside as
+// settings.bad.json (once: a later one doesn't replace it) and the defaults are used.
 var load() {
-    var v = JSON::parse(file().loadFileAsString());
-    return v.isObject() ? v : var(new DynamicObject());
+    if (!file().existsAsFile()) return var(new DynamicObject());
+    const String text = file().loadFileAsString();
+    var v;
+    if (JSON::parse(text, v).wasOk() && v.isObject()) return v;
+    const File bad = file().getSiblingFile("settings.bad.json");
+    if (!bad.existsAsFile()) file().copyFileTo(bad);
+    return var(new DynamicObject());
 }
 }  // namespace
 
 void setFile(const File& f) { file() = f; }
+File where() { return file(); }
 
 String get(const String& key, const String& fallback) {
     const var v = load().getProperty(Identifier(key), var());
@@ -30,8 +38,11 @@ int getInt(const String& key, int fallback) {
 void set(const String& key, const var& value) {
     var v = load();
     v.getDynamicObject()->setProperty(Identifier(key), value);
+    // Written whole beside it, then moved over it: a crash part-way leaves the old one, not half a file.
     file().getParentDirectory().createDirectory();
-    file().replaceWithText(JSON::toString(v));
+    const File next = file().getSiblingFile(file().getFileName() + ".new");
+    if (next.replaceWithText(JSON::toString(v)) && next.moveFileTo(file())) return;
+    file().replaceWithText(JSON::toString(v));  // (moving failed, e.g. the file is open elsewhere: written in place)
 }
 
 }  // namespace faider::ui::settings

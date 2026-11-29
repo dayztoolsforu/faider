@@ -12,5 +12,6 @@ int getInt(const juce::String& key, int fallback);
 void set(const juce::String& key, const juce::var& value);
 // Where it's kept (checks point it elsewhere, so a real one isn't touched).
 void setFile(const juce::File& file);
+juce::File where();
 
 }  // namespace faider::ui::settings

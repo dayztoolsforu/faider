@@ -56,7 +56,7 @@ struct WindowsAudio : ui::AudioSystem {
     WindowsAudio(windows::AudioHost& h, windows::WindowsDevices& d) : host(h), devices(d) {}
 
     std::vector<Clock> clocks() override {
-        std::vector<Clock> out{{"default", TRANS("Default playback device").toStdString()}};
+        std::vector<Clock> out{{"default", TRANS("Default device").toStdString()}};
         for (const auto& d : devices.list())
             if (d.present && d.flow == faider::devices::Flow::Render) out.push_back({"device:" + d.id, d.name});
         if (windows::AsioDevice::available())
@@ -76,15 +76,15 @@ struct WindowsAudio : ui::AudioSystem {
         String what;
         switch (host.clock()) {
             case windows::AudioHost::Clock::Device: {
-                what = TRANS("Default playback device");
+                what = TRANS("Default device");
                 for (const auto& d : devices.list())
                     if (d.id == host.masterId()) what = String::fromUTF8(d.name.c_str());
                 break;
             }
             case windows::AudioHost::Clock::Asio: what = String::fromUTF8(host.asioDriver().c_str()) + " (ASIO)"; break;
-            default: what = TRANS("the built-in clock"); break;
+            default: what = TRANS("built-in clock"); break;
         }
-        return TRANS("%1, %2 Hz, blocks of %3")
+        return TRANS("%1, %2 Hz, %3 samples")
             .replace("%1", what)
             .replace("%2", String(static_cast<int>(host.engine().sampleRate())))
             .replace("%3", String(static_cast<int>(host.engine().maxFrames())))
@@ -139,14 +139,14 @@ public:
         }
         const std::string why = error;
         if (chosen != "default" && chosen != "builtin" && host_.start("", error)) {
-            info = TRANS("%1 unavailable (%2), using the default device").replace("%1", chosen).replace("%2", String(why)).toStdString();
+            info = TRANS("%1 unavailable, using default (%2)").replace("%1", chosen).replace("%2", String(why)).toStdString();
             return true;
         }
         if (host_.startBuiltIn(48000.0, 480, error)) {
-            info = TRANS("No playback device (%1), using the built-in clock").replace("%1", String(why)).toStdString();
+            info = TRANS("No playback device, using built-in clock (%1)").replace("%1", String(why)).toStdString();
             return true;
         }
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("The audio couldn't start: %1").replace("%1", String(error)));
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("Audio failed: %1").replace("%1", String(error)));
         return false;
     }
 
@@ -182,12 +182,12 @@ public:
 
         // The plugins found before (any whose file has gone left out), then the last session.
         const size_t gone = control::loadPlugins(catalog_, pluginsFile().getFullPathName().toStdString());
-        if (gone) info += "  |  " + TRANS("%1 missing plugins removed").replace("%1", String(static_cast<int>(gone))).toStdString();
+        if (gone) info += "  |  " + TRANS("%1 plugins removed").replace("%1", String(static_cast<int>(gone))).toStdString();
         const File session = sessionFile();
         if (session.existsAsFile()) {
             auto json = control::Json::parse(session.loadFileAsString().toStdString(), nullptr, false);
             const std::string why = json.is_discarded() ? "not JSON" : controller_->loadSession(json);
-            if (!why.empty()) info += "  |  the last session wasn't loaded: " + why;
+            if (!why.empty()) info += "  |  " + TRANS("Session not loaded: %1").replace("%1", String(why)).toStdString();
             if (!controller_->loadWarnings().empty()) {
                 String names;
                 for (const auto& w : controller_->loadWarnings()) names << (names.isEmpty() ? "" : ", ") << String::fromUTF8(w.c_str());
@@ -213,7 +213,7 @@ public:
         };
         content->setAudioSystem(&audio_);
         main_ = content;
-        content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("Taken by another app") : String(); };
+        content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("In use") : String(); };
         content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
         window_ = std::make_unique<Window>(content);
         makeTray();

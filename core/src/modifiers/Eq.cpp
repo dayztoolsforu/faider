@@ -20,7 +20,7 @@ public:
     static constexpr std::array<faider_param_info, 13> kParams{{
         param(LowGain, "Low", "dB", -15.0f, 15.0f, 0.0f),
         param(LowFreq, "Low frequency", "Hz", 30.0f, 500.0f, 100.0f),
-        toggle(LowBell, "Low as a bell", false),
+        toggle(LowBell, "Low bell", false),
         param(MidGain, "Mid", "dB", -15.0f, 15.0f, 0.0f),
         param(MidFreq, "Mid frequency", "Hz", 60.0f, 8000.0f, 1000.0f),
         param(MidQ, "Mid Q", "", 0.3f, 4.0f, 1.0f),
@@ -29,7 +29,7 @@ public:
         param(Mid2Q, "Mid 2 Q", "", 0.3f, 4.0f, 1.0f),
         param(HighGain, "High", "dB", -15.0f, 15.0f, 0.0f),
         param(HighFreq, "High frequency", "Hz", 1500.0f, 16000.0f, 10000.0f),
-        toggle(HighBell, "High as a bell", false),
+        toggle(HighBell, "High bell", false),
         toggle(Classic, "Classic curves", false),
     }};
 

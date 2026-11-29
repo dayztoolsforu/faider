@@ -385,7 +385,7 @@ void console() {
         // VB-CABLE: as it is; a change waits for Apply, which asks for it.
         CHECK(audio.cableRateBox().getSelectedId() == 48000 && audio.cableLatencyBox().getSelectedId() == 7168 && !audio.cableApplyButton().isEnabled());
         audio.cableRateBox().setSelectedId(44100, sendNotificationSync);
-        CHECK(audio.cableApplyButton().isEnabled() && audio.cableNote().getText() == "Not applied yet.");
+        CHECK(audio.cableApplyButton().isEnabled() && audio.cableNote().getText() == "Not applied");
         audio.cableApplyButton().onClick();
         CHECK(fake.appliedRate == 44100 && fake.appliedLatency == 7168 && audio.cableNote().getText() == "Applying...");
         std::vector<std::string> opened;
@@ -457,9 +457,9 @@ void console() {
         list = controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
         CHECK(list[0]["action"] == "mute" && list[0]["node"] == speakers);
         // What Windows said shows on its row.
-        keys.statusOf = [](size_t) { return String("Taken by another app"); };
+        keys.statusOf = [](size_t) { return String("In use"); };
         keys.refresh();
-        CHECK(keys.statusLabel(0)->getText() == "Taken by another app");
+        CHECK(keys.statusLabel(0)->getText() == "In use");
         keys.statusOf = nullptr;
         // Pressing it (as the console does when Windows reports it): the speakers muted, then not.
         const bool was = engine.muted(graph::NodeId{speakers});

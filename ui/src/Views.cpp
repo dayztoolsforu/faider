@@ -109,7 +109,7 @@ bool Editors::open(uint32_t node, uint32_t slot, const String& title) {
         }
     auto window = std::make_unique<Window>(model_, node, slot, title);
     if (!window->open) {
-        model_.report(TRANS("the editor of %1 didn't open").replace("%1", title).toStdString());
+        model_.report(TRANS("%1: editor failed").replace("%1", title).toStdString());
         return false;
     }
     Window* raw = window.get();
@@ -433,7 +433,7 @@ struct MixerView::Desk : Component {
         g.setFont(Font(FontOptions(13.0f)));
         if (owner.sources_.empty() && owner.strips_.empty()) {
             g.setColour(colours::dim);
-            g.drawFittedText(TRANS("Add a source, a channel and an output to start."),
+            g.drawFittedText(TRANS("No strips"),
                              getLocalBounds().reduced(40), Justification::centred, 3);
         } else if (owner.armed_) {
             g.setColour(colours::accent);
@@ -518,7 +518,7 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
         search.setColour(TextEditor::textColourId, colours::text);
         search.setColour(TextEditor::outlineColourId, colours::line);
         search.onTextChange = [this] { filter(); };
-        scan.setButtonText(TRANS("Scan for plugins"));
+        scan.setButtonText(TRANS("Scan"));
         scan.onClick = [this] {
             if (owner.onScan) owner.onScan();
         };
@@ -623,7 +623,7 @@ struct MixerView::Scan {
 std::string MixerView::dropSection(uint32_t node, const std::string& modifierId) {
     const auto n = model_.node(node);
     if (!n || (*n)["kind"] == "source") {
-        model_.report(TRANS("Sources have no sections").toStdString());
+        model_.report(TRANS("No sections").toStdString());
         return model_.lastError();
     }
     const std::string why = model_.addSection(node, modifierId);
@@ -662,14 +662,14 @@ void MixerView::pollScans() {
         if (s.thread.joinable()) s.thread.join();
         const String name = File(String::fromUTF8(s.path.c_str())).getFileNameWithoutExtension();
         if (s.found.empty()) {
-            model_.report(TRANS("%1: not a usable plugin (%2)").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
+            model_.report(TRANS("%1: not a plugin (%2)").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
         } else {
             for (const auto& p : s.found) model_.addPlugin(p);
             const std::string first = std::string(hosts::toString(s.found[0].format)) + ":" + s.found[0].id;
             if (s.node && s.found.size() == 1) {
                 dropSection(s.node, first);
             } else if (s.found.size() > 1) {
-                model_.note(TRANS("%1: %2 plugins added to Sections")
+                model_.note(TRANS("%1: %2 plugins added")
                                 .replace("%1", name).replace("%2", String(static_cast<int>(s.found.size()))).toStdString());
             } else {
                 model_.note(TRANS("%1 added").replace("%1", String::fromUTF8(s.found[0].name.c_str())).toStdString());
@@ -703,7 +703,7 @@ std::vector<std::string> MixerView::listedSections() const {
 MixerView::MixerView(Model& model, Editors* editors)
     : model_(model), editors_(editors), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
     model_.addChangeListener(this);
-    save_.setButtonText(TRANS("Save scene as..."));
+    save_.setButtonText(TRANS("Save scene..."));
     recall_.setButtonText(TRANS("Recall"));
     undo_.setButtonText(TRANS("Undo"));
     redo_.setButtonText(TRANS("Redo"));
@@ -716,13 +716,13 @@ MixerView::MixerView(Model& model, Editors* editors)
     glide_.addItemList({TRANS("At once"), TRANS("Glide 1 s"), TRANS("Glide 3 s"), TRANS("Glide 5 s")}, 1);
     glide_.setSelectedId(1, dontSendNotification);
     recall_.onClick = [this] {
-        if (scene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene to recall").toStdString());
+        if (scene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene").toStdString());
         static const double seconds[] = {0.0, 1.0, 3.0, 5.0};
         model_.run(Json{{"cmd", "sceneRecall"}, {"name", scene_.getText().toStdString()},
                         {"glide", seconds[std::max(0, glide_.getSelectedItemIndex())]}});
     };
     save_.onClick = [this] {
-        auto* w = new AlertWindow(TRANS("Save the mix as a scene"), String(),
+        auto* w = new AlertWindow(TRANS("Save scene"), String(),
                                   MessageBoxIconType::NoIcon);
         w->addTextEditor("name", TRANS("Scene") + " " + String(scene_.getNumItems() + 1));
         w->addButton(TRANS("Save"), 1);
@@ -861,7 +861,7 @@ void MixerView::showStripMenu(uint32_t node) {
     menu.addItem(1, TRANS("Rename..."));
     int item = 100;
     const std::string chosen = n->value("colour", std::string());
-    colours.addItem(item++, TRANS("Its kind's colour"), true, chosen.empty());
+    colours.addItem(item++, TRANS("Default"), true, chosen.empty());
     for (const auto& [name, hex] : colours::palette())
         colours.addColouredItem(item++, TRANS(name), Colour::fromString("ff" + String(hex + 1)), true, chosen == hex);
     menu.addSubMenu(TRANS("Colour"), colours);
@@ -880,9 +880,9 @@ void MixerView::showStripMenu(uint32_t node) {
                 keyIds.push_back(other["id"]);
                 keys.addItem(1000 + static_cast<int>(keyIds.size()) - 1, str(other, "name"), true, key && *key == keyIds.back());
             }
-        menu.addSubMenu(TRANS("Key from"), keys, !keyIds.empty());
-        menu.addItem(5, TRANS("Clear its key"), key.has_value());
-        if (kind == "output") menu.addItem(4, TRANS("Reset the loudness reading"));
+        menu.addSubMenu(TRANS("Sidechain"), keys, !keyIds.empty());
+        menu.addItem(5, TRANS("Clear sidechain"), key.has_value());
+        if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
     } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
         menu.addItem(6, TRANS("Open..."));
@@ -948,7 +948,7 @@ void MixerView::showAddMenu(const std::string& kind) {
             if (d.value("present", false)) {
                 if (d["flow"] == "recording") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
                 else {
-                    const String what = TRANS("What %1 plays").replace("%1", String::fromUTF8(device(d).c_str()));
+                    const String what = String::fromUTF8(device(d).c_str());
                     choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
                 }
             }
@@ -957,9 +957,9 @@ void MixerView::showAddMenu(const std::string& kind) {
             const String label = String::fromUTF8(name.c_str()) + "   (" + String::fromUTF8(exe.c_str()) + ")";
             choices.push_back({label, name, "app:" + exe, 2, true});
         }
-        choices.push_back({TRANS("Type a name..."), "", "app:", 2, true});
+        choices.push_back({TRANS("Other..."), "", "app:", 2, true});
     } else if (kind == "output") {
-        choices.push_back({TRANS("Master (this device)"), TRANS("Master").toStdString(), "master"});
+        choices.push_back({TRANS("Master"), TRANS("Master").toStdString(), "master"});
         for (const Json& d : model_.devices())
             if (d.value("present", false) && d["flow"] == "playback") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
     } else {
@@ -985,7 +985,7 @@ void MixerView::showAddMenu(const std::string& kind) {
         if (r <= 0) return;
         const Choice& c = choices[static_cast<size_t>(r - 1)];
         if (c.device == "app:") {
-            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("Program name, e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
+            auto* w = new AlertWindow(TRANS("App"), TRANS("Program name"), MessageBoxIconType::NoIcon);
             w->addTextEditor("exe", "Spotify.exe");
             w->addButton(TRANS("Add"), 1);
             w->addButton(TRANS("Cancel"), 0);
@@ -1541,7 +1541,7 @@ StackView::StackView(Model& model, uint32_t node, Editors* editors)
     model_.addChangeListener(this);
     title_.setFont(Font(FontOptions(18.0f, Font::bold)));
     addAndMakeVisible(title_);
-    remove_.setButtonText(TRANS("Remove node"));
+    remove_.setButtonText(TRANS("Remove"));
     close_.setButtonText(TRANS("Close"));
     close_.onClick = [this] {
         if (onClose_) onClose_();
@@ -1549,7 +1549,7 @@ StackView::StackView(Model& model, uint32_t node, Editors* editors)
     addChildComponent(close_);
     add_.setTextWhenNothingSelected(TRANS("Add section..."));
     preset_.setTextWhenNothingSelected(TRANS("Preset..."));
-    key_.setTextWhenNothingSelected(TRANS("Key: none"));
+    key_.setTextWhenNothingSelected(TRANS("No key"));
     preset_.addItemList({"BROADCAST", "CALLS", "CLEAN"}, 1);
     add_.onChange = [this] {
         const int i = add_.getSelectedItemIndex();
@@ -1613,7 +1613,7 @@ void StackView::rebuild() {
     }
     key_.clear(dontSendNotification);
     keyIds_.clear();
-    key_.addItem(TRANS("Key: none"), 1);
+    key_.addItem(TRANS("No key"), 1);
     for (const Json& other : model_.graph()["nodes"])
         if (other["id"] != node && other["kind"] != "output") {
             key_.addItem(TRANS("Key:") + " " + str(other, "name"), static_cast<int>(keyIds_.size()) + 2);
@@ -1976,7 +1976,7 @@ void PluginsView::scan() {
     if (scanner_ && scanner_->isThreadRunning()) return;
     // Without the scanner there's nothing to scan with: said once, not once per plugin.
     if (!File(String::fromUTF8(tool_.c_str())).existsAsFile()) {
-        status_.setText(TRANS("Plugin scanner not found: %1")
+        status_.setText(TRANS("Scanner missing: %1")
                             .replace("%1", File(String::fromUTF8(tool_.c_str())).getFileName()),
                         dontSendNotification);
         status_.setColour(Label::textColourId, colours::hot);
@@ -2040,7 +2040,7 @@ void PluginsView::timerCallback() {
                                          : TRANS("%1 plugins found, %2 failed"))
                           .replace("%1", String(static_cast<int>(found_.size())))
                           .replace("%2", String(static_cast<int>(problems_.size())));
-        if (gone) text << " " << TRANS("%1 missing plugins removed").replace("%1", String(static_cast<int>(gone)));
+        if (gone) text << " " << TRANS("%1 plugins removed").replace("%1", String(static_cast<int>(gone)));
         status_.setText(text, dontSendNotification);
     }
 }
@@ -2078,12 +2078,12 @@ MidiView::MidiView(Model& model) : model_(model) {
     slot_.onChange = [this] { fillSlots(); };
     learn_.onClick = [this] {
         const int n = node_.getSelectedItemIndex();
-        if (n < 0) return model_.report(TRANS("choose a strip to learn for").toStdString());
+        if (n < 0) return model_.report(TRANS("choose a strip").toStdString());
         static const char* actions[] = {"fader", "pan", "mute", "bypass", "param"};
         Json target = {{"action", actions[std::max(0, action_.getSelectedItemIndex())]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
         if (action_.getSelectedItemIndex() >= 3) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
         if (action_.getSelectedItemIndex() == 4) {
-            if (param_.getSelectedItemIndex() < 0) return model_.report(TRANS("choose a parameter to learn for").toStdString());
+            if (param_.getSelectedItemIndex() < 0) return model_.report(TRANS("choose a parameter").toStdString());
             target["param"] = paramIds_[static_cast<size_t>(param_.getSelectedItemIndex())];
         }
         model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
@@ -2138,8 +2138,8 @@ void MidiView::refresh() {
     const Json reply = model_.controller().handle(Json{{"cmd", "midiMappings"}});
     const Json devices = model_.controller().handle(Json{{"cmd", "midiDevices"}}).value("devices", Json::array());
     const bool learning = reply.value("learning", false);
-    learn_.setButtonText(learning ? TRANS("Waiting for a control...") : TRANS("Learn"));
-    status_.setText(devices.empty() ? TRANS("No MIDI inputs found.")
+    learn_.setButtonText(learning ? TRANS("Listening...") : TRANS("Learn"));
+    status_.setText(devices.empty() ? TRANS("No MIDI inputs")
                                     : TRANS("Inputs:") + " " + String::fromUTF8(devices.dump().c_str()).removeCharacters("[]\""),
                     dontSendNotification);
     const Json list = reply.value("mappings", Json::array());
@@ -2219,7 +2219,7 @@ PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source)
                 menu.showMenuAsync(PopupMenu::Options(), [this, pad](int r) {
                     if (r == 2) model_.run(Json{{"cmd", "padStop"}, {"node", node()}, {"pad", pad}});
                     if (r != 1) return;
-                    chooser_ = std::make_unique<FileChooser>(TRANS("A sound for pad %1").replace("%1", String(pad + 1)), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+                    chooser_ = std::make_unique<FileChooser>(TRANS("Pad %1 sound").replace("%1", String(pad + 1)), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
                     chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad](const FileChooser& fc) {
                         if (fc.getResult() != File())
                             model_.run(Json{{"cmd", "padLoad"}, {"node", node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
@@ -2280,7 +2280,7 @@ TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source)
     next_.onClick = [send] { send("tapeNext"); };
     clear_.onClick = [send] { send("tapeClear"); };
     add_.onClick = [this] {
-        chooser_ = std::make_unique<FileChooser>(TRANS("Add to the tape"), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+        chooser_ = std::make_unique<FileChooser>(TRANS("Add to tape"), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
         chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                               [this](const FileChooser& fc) {
                                   for (const File& f : fc.getResults())
@@ -2387,7 +2387,7 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
         if (asioBuffer_.getSelectedId() > 0) settings::set("asioBuffer", asioBuffer_.getSelectedId());
         choose();
     };
-    panel_.setButtonText(TRANS("Driver control panel"));
+    panel_.setButtonText(TRANS("Control panel"));
     panel_.onClick = [this] {
         if (!system_.asioControlPanel()) note_.setText(TRANS("Control panel unavailable"), dontSendNotification);
     };
@@ -2425,7 +2425,7 @@ AudioView::~AudioView() = default;
 void AudioView::choose() {
     const int i = clock_.getSelectedItemIndex();
     if (i >= 0 && static_cast<size_t>(i) < clocks_.size()) settings::set("clock", String::fromUTF8(clocks_[static_cast<size_t>(i)].key.c_str()));
-    note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())) + " " +
+    note_.setText(TRANS("Now: %1").replace("%1", String::fromUTF8(system_.clockNow().c_str())) + " " +
                       TRANS("Applies after restart"),
                   dontSendNotification);
     restart_.setVisible(true);
@@ -2452,13 +2452,13 @@ void AudioView::refresh() {
     asioBuffer_.setEnabled(running);
     asioBuffer_.setTextWhenNothingSelected(TRANS("Not running"));
     panel_.setEnabled(running);
-    if (!restart_.isVisible()) note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())), dontSendNotification);
+    if (!restart_.isVisible()) note_.setText(TRANS("Now: %1").replace("%1", String::fromUTF8(system_.clockNow().c_str())), dontSendNotification);
 
     cable_ = system_.cable();
     for (ComboBox* c : {&cableRate_, &cableLatency_}) c->setEnabled(cable_.installed);
     if (!cable_.installed) {
         cableApply_.setEnabled(false);
-        cableNote_.setText(TRANS("VB-CABLE isn't installed."), dontSendNotification);
+        cableNote_.setText(TRANS("Not installed"), dontSendNotification);
     } else if (cableChecks_ == 0) {
         if (cableRate_.indexOfItemId(cable_.sampleRate) < 0) cableRate_.addItem(String(cable_.sampleRate) + " Hz", cable_.sampleRate);
         if (cableLatency_.indexOfItemId(cable_.latency) < 0)
@@ -2476,8 +2476,8 @@ void AudioView::updateCable() {
     if (!cable_.installed || cableChecks_ > 0) return;
     const bool changed = cableRate_.getSelectedId() != cable_.sampleRate || cableLatency_.getSelectedId() != cable_.latency;
     cableApply_.setEnabled(changed);
-    cableNote_.setText(changed ? TRANS("Not applied yet.")
-                               : TRANS("Current: %1 Hz, %2 samples max.").replace("%1", String(cable_.sampleRate)).replace("%2", String(cable_.latency)),
+    cableNote_.setText(changed ? TRANS("Not applied")
+                               : TRANS("%1 Hz, %2 samples").replace("%1", String(cable_.sampleRate)).replace("%2", String(cable_.latency)),
                        dontSendNotification);
 }
 
@@ -2490,7 +2490,7 @@ void AudioView::timerCallback() {
             cable_ = now;
             updateCable();
             if (landed)
-                cableNote_.setText(TRANS("Applied: %1 Hz, %2 samples max.").replace("%1", String(now.sampleRate)).replace("%2", String(now.latency)),
+                cableNote_.setText(TRANS("Applied: %1 Hz, %2 samples").replace("%1", String(now.sampleRate)).replace("%2", String(now.latency)),
                                    dontSendNotification);
         }
     }
@@ -2734,14 +2734,14 @@ void HotkeysView::set(size_t index) {
                     node = n["id"];
                     break;
                 }
-        if (node.is_null()) return model_.report((onStrip ? TRANS("Add a channel first") : TRANS("Add a Pads source first")).toStdString());
+        if (node.is_null()) return model_.report((onStrip ? TRANS("No channels") : TRANS("No Pads source")).toStdString());
         h["node"] = node;
         if (action == "pad") h["pad"] = std::max(0, r.pad.getSelectedId() - 1);
     } else if (action == "scene") {
         const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
         if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) h["scene"] = r.targets[static_cast<size_t>(t)];
         else if (!scenes.empty()) h["scene"] = scenes[0];
-        else return model_.report(TRANS("Save a scene first").toStdString());
+        else return model_.report(TRANS("No scenes").toStdString());
     }
     model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
     refresh();
@@ -2756,7 +2756,7 @@ bool HotkeysView::keyPressed(const KeyPress& key) {
         return true;
     }
     if (!GlobalHotkeys::usable(key)) {
-        if (index < rows_.size()) rows_[index]->status.setText(TRANS("Use Ctrl, Alt or F1-F24"), dontSendNotification);
+        if (index < rows_.size()) rows_[index]->status.setText(TRANS("Needs Ctrl, Alt or an F key"), dontSendNotification);
         return true;
     }
     const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
@@ -3070,7 +3070,7 @@ SettingsView::SettingsView() {
     for (Label* l : {&note_, &kept_}) l->setColour(Label::textColourId, colours::dim);
     kept_.setText(settings::where().getFullPathName(), dontSendNotification);
     kept_.setMinimumHorizontalScale(0.6f);
-    openFolder_.setButtonText(TRANS("Open the folder"));
+    openFolder_.setButtonText(TRANS("Open folder"));
     openFolder_.onClick = [] {
         const File folder = settings::where().getParentDirectory();
         folder.createDirectory();
@@ -3110,7 +3110,7 @@ void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
 // ---------------------------------------------------------------- SettingsPanel
 
 SettingsPanel::SettingsPanel() {
-    missing_.setText(TRANS("Not available here."), dontSendNotification);
+    missing_.setText(TRANS("Unavailable"), dontSendNotification);
     missing_.setColour(Label::textColourId, colours::dim);
     missing_.setJustificationType(Justification::centred);
     addChildComponent(missing_);

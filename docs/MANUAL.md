@@ -85,11 +85,11 @@ for its menu:
 | Item | What |
 |---|---|
 | Rename | Its name |
-| Colour | Its kind's colour, or one from the palette |
+| Colour | Default, or one from the palette |
 | Move left / Move right | Its place among its kind (or drag it) |
-| Key from | A sidechain: another node's sound drives this strip's detectors |
-| Clear its key | Removes the sidechain |
-| Reset the loudness reading | Outputs: integrated loudness starts again |
+| Sidechain | Another node's sound drives this strip's detectors |
+| Clear sidechain | Removes it |
+| Reset loudness | Outputs: integrated loudness starts again |
 | In mini mixer | Shows this strip in the mini mixer |
 | Remove | Takes it out, with its routes |
 
@@ -137,7 +137,7 @@ Built in:
 **Presets.** The sections' Preset menu sets one of three starting chains: BROADCAST, CALLS or
 CLEAN.
 
-**Keys.** A gate or compressor can listen to another node through its key (strip menu > Key from).
+**Keys.** A gate or compressor can listen to another node through its key (strip menu > Sidechain).
 For example, music that dips while you talk.
 
 **Latency.** Sections that delay the sound, such as a look-ahead limiter or a plugin, are
@@ -162,7 +162,7 @@ Faider hosts **CLAP, VST3 and LV2** plugins as sections.
 
 **Scenes** keep faders, mutes, sections in or out, and parameters.
 
-- **Save scene as** names one.
+- **Save scene** names one.
 - **Recall** brings it back, at once or as a glide of 1, 3 or 5 seconds. Switches and choices
   change at once; the rest glides.
 
@@ -187,7 +187,7 @@ Faider hosts **CLAP, VST3 and LV2** plugins as sections.
 | Overlay | Shows or hides the overlay |
 | Mini mixer | Shows or hides the mini mixer |
 
-A combination another app already owns is marked **Taken by another app**. Removing a strip
+A combination another app already owns is marked **In use**. Removing a strip
 removes its hotkeys.
 
 **Tray icon.** Click it to show or hide the mini mixer. Its menu has Open, Mini mixer, Overlay and
@@ -373,8 +373,8 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <
 | Problem | What to do |
 |---|---|
 | A plugin is missing from the list | Scan again in Settings > Plugins, or drop its file onto a strip. |
-| "Plugin scanner not found" | Reinstall: faider-scan.exe has to be beside Faider Console. |
-| A hotkey shows "Taken by another app" | Choose another combination, or close the app that owns it. |
+| "Scanner missing" | Reinstall: faider-scan.exe has to be beside Faider Console. |
+| A hotkey shows "In use" | Choose another combination, or close the app that owns it. |
 | The audio started on the built-in clock | The chosen device couldn't start. The status line says why. Settings > Audio. |
 | Crackles | Settings > Audio > Streams shows which stream has underruns. Try a larger block or ASIO buffer. |
 | A session loaded without a section | Its plugin has gone. The status line names it. |

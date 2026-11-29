@@ -253,7 +253,7 @@ void keyedGate() {
     e.attachSource(NodeId{2}, quiet);
     e.attachOutput(NodeId{30}, out);
     auto gate = stackOf({builtin::gate()});
-    gate->at(0).setParam(7, 1.0f);  // Key from another channel
+    gate->at(0).setParam(7, 1.0f);  // Sidechain
     CHECK(e.setStack(NodeId{11}, gate) == EngineError::None);
     for (int i = 0; i < 200; ++i) e.process(kBlock);
     CHECK(near(out->channels[0].back(), 0.001f));

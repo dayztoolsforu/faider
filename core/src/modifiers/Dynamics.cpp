@@ -38,10 +38,10 @@ public:
         param(Release, "Release", "ms", 10.0f, 4000.0f, 150.0f),
         param(Hysteresis, "Hysteresis", "dB", 0.0f, 20.0f, 0.0f),
         toggle(Expand, "Expander", false),
-        toggle(KeyExternal, "Key from another channel", false),
-        param(KeyHpf, "Key high-pass", "Hz", 20.0f, 2000.0f, 20.0f),
-        param(KeyLpf, "Key low-pass", "Hz", 1000.0f, 20000.0f, 20000.0f),
-        toggle(KeyListen, "Listen to the key", false),
+        toggle(KeyExternal, "Sidechain", false),
+        param(KeyHpf, "Key HPF", "Hz", 20.0f, 2000.0f, 20.0f),
+        param(KeyLpf, "Key LPF", "Hz", 1000.0f, 20000.0f, 20000.0f),
+        toggle(KeyListen, "Key listen", false),
         reading(Open, "Open", "", 0.0f, 1.0f, 1.0f),
     }};
 
@@ -118,10 +118,10 @@ public:
         param(Mix, "Mix", "%", 0.0f, 100.0f, 100.0f),
         toggle(AutoMakeup, "Automatic make-up", false),
         toggle(PeakDetect, "Peak detection", true),
-        toggle(KeyExternal, "Key from another channel", false),
-        param(KeyHpf, "Key high-pass", "Hz", 20.0f, 2000.0f, 20.0f),
-        param(KeyLpf, "Key low-pass", "Hz", 1000.0f, 20000.0f, 20000.0f),
-        toggle(KeyListen, "Listen to the key", false),
+        toggle(KeyExternal, "Sidechain", false),
+        param(KeyHpf, "Key HPF", "Hz", 20.0f, 2000.0f, 20.0f),
+        param(KeyLpf, "Key LPF", "Hz", 1000.0f, 20000.0f, 20000.0f),
+        toggle(KeyListen, "Key listen", false),
         reading(Reduction, "Gain reduction", "dB", -60.0f, 0.0f, 0.0f),
     }};
 

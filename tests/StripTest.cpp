@@ -259,19 +259,19 @@ void gate() {
     // KEY: a loud key opens the gate on a quiet channel; LISTEN plays the key.
     const float keyDb = -10.0f;
     auto keyed = make(builtin::gate());
-    set(*keyed, "Key from another channel", 1.0f);
+    set(*keyed, "Sidechain", 1.0f);
     CHECK(within(runSine(*keyed, 1000.0, -70.0f, 1.0, 0.1, 2, &keyDb), -70.0f, 0.5f));
     auto unkeyed = make(builtin::gate());
     CHECK(runSine(*unkeyed, 1000.0, -70.0f, 1.5, 0.1, 2, &keyDb) < -150.0f);  // key given but not chosen
     auto listen = make(builtin::gate());
-    set(*listen, "Key from another channel", 1.0f);
-    set(*listen, "Listen to the key", 1.0f);
+    set(*listen, "Sidechain", 1.0f);
+    set(*listen, "Key listen", 1.0f);
     CHECK(within(runSine(*listen, 1000.0, -70.0f, 1.0, 0.1, 2, &keyDb), keyDb, 0.1f));
 
     // Through a Stack: the key reaches the gate, and survives the split into maxFrames chunks.
     Stack stack(kRate, 64, 2);
     CHECK(stack.insert(0, builtin::gate()) == LoadError::None);
-    stack.at(0).setParam(paramId(builtin::gate(), "Key from another channel"), 1.0f);
+    stack.at(0).setParam(paramId(builtin::gate(), "Sidechain"), 1.0f);
     Buffer in(2, kBlock), key(2, kBlock);
     float most = 0.0f;
     for (int block = 0; block < 100; ++block) {
@@ -352,7 +352,7 @@ void eq() {
 
     auto bell = make(builtin::eq());
     set(*bell, "Low", 6.0f);
-    set(*bell, "Low as a bell", 1.0f);  // a bell at 100 Hz: 30 Hz well under it barely moves
+    set(*bell, "Low bell", 1.0f);  // a bell at 100 Hz: 30 Hz well under it barely moves
     CHECK(runSine(*bell, 30.0, -20.0f, 1.0, 0.2) < -18.0f);
 }
 

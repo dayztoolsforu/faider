@@ -217,8 +217,91 @@ void LedMeter::paint(Graphics& g) {
     }
 }
 
-// ---------------------------------------------------------------- MixerView (the desk)
+// ---------------------------------------------------------------- StripMeter
 
+float StripMeter::position(float db) {
+    // -60..0 dB on a curve with -20 dB half way: the top 20 dB (where a mix lives) gets half the bar.
+    const float n = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
+    return std::pow(n, 1.7095f);
+}
+
+void StripMeter::reset() {
+    maxDb_ = -120.0f;
+    clipped_ = false;
+    repaint();
+}
+
+void StripMeter::setLevel(float gain) {
+    const float db = toDb(gain);
+    const uint32 now = Time::getMillisecondCounter();
+    bool changed = std::fabs(gain - level_) >= 1.0e-4f;
+    level_ = gain;
+    if (db >= holdDb_ || now - holdAt_ > 1500) {  // (a new peak, or the old one held long enough)
+        changed |= holdDb_ != db;
+        holdDb_ = db;
+        holdAt_ = now;
+    }
+    if (db > maxDb_ + 0.05f) {
+        maxDb_ = db;
+        changed = true;
+    }
+    if (gain >= 0.999f && !clipped_) {
+        clipped_ = true;
+        changed = true;
+    }
+    if (changed) repaint();
+}
+
+void StripMeter::paint(Graphics& g) {
+    auto b = getLocalBounds();
+    auto light = b.removeFromTop(8).reduced(1, 1);
+    b.removeFromTop(3);
+    auto readout = b.removeFromBottom(14);
+    b.removeFromBottom(3);
+    auto bar = b.removeFromLeft(8);
+    b.removeFromLeft(3);
+    const auto scale = b;
+    const auto barF = bar.toFloat();
+    auto y = [&](float db) { return barF.getBottom() - position(db) * barF.getHeight(); };
+    // The clip light.
+    g.setColour(clipped_ ? colours::hot : colours::hot.withAlpha(0.15f));
+    g.fillRoundedRectangle(light.toFloat(), 2.0f);
+    // The track, then the bar in its zones' colours.
+    g.setColour(Colour(0xff0e0f12));
+    g.fillRoundedRectangle(barF, 2.0f);
+    const float db = toDb(level_);
+    const struct {
+        float from, to;
+        Colour colour;
+    } zones[] = {{-60.0f, -18.0f, colours::good}, {-18.0f, -6.0f, colours::warn}, {-6.0f, 0.0f, colours::hot}};
+    for (const auto& z : zones) {
+        if (db <= z.from) break;
+        const float top = y(std::min(db, z.to)), bottom = y(z.from);
+        g.setColour(z.colour);
+        g.fillRect(barF.getX(), top, barF.getWidth(), bottom - top);
+    }
+    // The peak held.
+    if (holdDb_ > -60.0f) {
+        const Colour c = holdDb_ > -6.0f ? colours::hot : holdDb_ > -18.0f ? colours::warn : colours::good;
+        g.setColour(c.brighter(0.3f));
+        g.fillRect(barF.getX(), y(holdDb_) - 1.0f, barF.getWidth(), 2.0f);
+    }
+    // The scale: a mark and its number.
+    g.setFont(Font(FontOptions(9.0f)));
+    for (const int mark : {0, -6, -12, -18, -24, -36, -48, -60}) {
+        const float at = y(static_cast<float>(mark));
+        g.setColour(colours::line);
+        g.fillRect(static_cast<float>(scale.getX()) - 2.0f, at - 0.5f, 3.0f, 1.0f);
+        g.setColour(colours::dim);
+        g.drawText(String(-mark), scale.withY(roundToInt(at) - 6).withHeight(12).withTrimmedLeft(3), Justification::centredLeft, false);
+    }
+    // The highest since a click: red at or over 0 dB.
+    g.setFont(Font(FontOptions(10.0f)));
+    g.setColour(maxDb_ >= -0.05f ? colours::hot : colours::dim);
+    g.drawText(maxDb_ <= -119.0f ? String("-inf") : String(maxDb_, 1), readout, Justification::centred, false);
+}
+
+// ---------------------------------------------------------------- MixerView (the desk)
 namespace {
 constexpr int kLane = 64;          // above the strips: where the wires between them run
 constexpr int kSourceWidth = 150;  // a source's block
@@ -226,7 +309,7 @@ constexpr int kSourceHeight = 46;
 constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
 constexpr int kTrack = 9;          // between the tracks the wires run along
 constexpr int kSpacer = 24;        // a spacer's gap after a strip
-constexpr int kMinStrip = 96;      // a strip: room for M S R and the fader's value
+constexpr int kMinStrip = 108;     // a strip: room for M S R, the meter and the fader's value
 constexpr int kMaxStrip = 150;     // (a longer name is shrunk to fit)
 constexpr int kDrawerWidth = 470;  // a strip's sections, slid out beside it
 
@@ -288,7 +371,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
     Label name;
     TextButton fx{"FX"};
     Slider pan{Slider::RotaryHorizontalVerticalDrag, Slider::NoTextBox};
-    LedMeter meter;
+    StripMeter meter;
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
     Label loudness;
     TextButton mute{"M"}, solo{"S"}, rec{"R"};
@@ -338,7 +421,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
             b.removeFromTop(4);
             state.setBounds(b.removeFromTop(18));
             b.removeFromTop(6);
-            meter.setBounds(b.removeFromLeft(12));
+            meter.setBounds(b.removeFromLeft(StripMeter::kWidth));
             fader.setBounds(b);
             return;
         }
@@ -356,7 +439,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
         rec.setBounds(buttons.reduced(1, 0));
         loudness.setBounds(b.removeFromBottom(16));
         b.removeFromBottom(2);
-        meter.setBounds(b.removeFromLeft(12));
+        meter.setBounds(b.removeFromLeft(StripMeter::kWidth));
         fader.setBounds(b);
     }
     void mouseDown(const MouseEvent& e) override {
@@ -1731,7 +1814,7 @@ Button* MixerView::solo(uint32_t node) {
         if (s->id == node) return &s->solo;
     return nullptr;
 }
-LedMeter* MixerView::meter(uint32_t node) {
+StripMeter* MixerView::meter(uint32_t node) {
     for (auto& s : strips_)
         if (s->id == node) return &s->meter;
     return nullptr;

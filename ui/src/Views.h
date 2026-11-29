@@ -67,6 +67,28 @@ private:
     float level_ = 0.0f;
 };
 
+// A strip's meter: a bar on a dB scale (-60 to 0 dBFS; more room near the top), green to -18,
+// yellow to -6, red above; the scale's marks beside it; the peak held 1.5 s; a clip light (0 dBFS)
+// that stays lit; the highest peak since, as a number. A click on it clears the light and the number.
+class StripMeter : public juce::Component {
+public:
+    void setLevel(float gain);
+    float level() const { return level_; }
+    float maxDb() const { return maxDb_; }  // the highest since a reset (-120: none)
+    bool clipped() const { return clipped_; }
+    void reset();
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override { reset(); }
+    // Where a level sits on the bar: 0 (the bottom, -60 dB) .. 1 (the top, 0 dB).
+    static float position(float db);
+    static constexpr int kWidth = 34;  // the bar and its scale
+
+private:
+    float level_ = 0.0f, maxDb_ = -120.0f, holdDb_ = -120.0f;
+    juce::uint32 holdAt_ = 0;
+    bool clipped_ = false;
+};
+
 // The desk: the whole console on one page, in the order sound flows. Sources on the left, then the
 // channel strips, the buses and the outputs, with the routes between them drawn as wires. Click a
 // source (or a strip's output jack), then the strip it should feed: the route is made (or, if it's
@@ -103,7 +125,7 @@ public:
     juce::Slider* pan(uint32_t node);
     juce::Button* mute(uint32_t node);
     juce::Button* solo(uint32_t node);
-    LedMeter* meter(uint32_t node);
+    StripMeter* meter(uint32_t node);
     juce::Label* loudness(uint32_t node);
     juce::ComboBox& sceneBox() { return scene_; }
     juce::Button* fxButton(uint32_t node);

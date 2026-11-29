@@ -816,12 +816,29 @@ void console() {
         model.rename(speakers, "Speakers");
         model.dispatchPendingMessages();
     }
+    // The strip meter: -20 dB half way up; a peak held; clipping lit until a click; the highest kept.
+    {
+        CHECK(ui::StripMeter::position(0.0f) == 1.0f && ui::StripMeter::position(-60.0f) == 0.0f &&
+              std::fabs(ui::StripMeter::position(-20.0f) - 0.5f) < 0.01f);
+        auto* m = main.mixer().meter(voice);
+        CHECK(m && m->getWidth() == ui::StripMeter::kWidth && !m->clipped());
+        m->setLevel(0.5f);
+        CHECK(std::fabs(m->maxDb() + 6.02f) < 0.05f && !m->clipped());
+        m->setLevel(1.0f);
+        m->setLevel(0.1f);
+        CHECK(m->clipped() && std::fabs(m->maxDb()) < 0.05f);
+        m->mouseDown(MouseEvent(Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, m, m, Time(), {}, Time(), 1, false));
+        CHECK(!m->clipped() && m->maxDb() <= -119.0f);
+        m->setLevel(0.7f);  // (for the snapshot)
+    }
     // (FAIDER_SNAPSHOTS: the desk, Pro and Simple)
     if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
         auto& desk = main.mixer();
         desk.setSize(1200, 700);
         for (bool simple : {false, true}) {
             desk.setSimple(simple);
+            desk.meter(voice)->setLevel(0.6f);   // (-4.4 dB: into the red)
+            desk.meter(speakers)->setLevel(0.05f);  // (-26 dB: green)
             FileOutputStream out(File(folder).getChildFile(simple ? "desk-simple.png" : "desk-pro.png"));
             out.setPosition(0);
             out.truncate();

@@ -8,6 +8,7 @@
 #include "faider/control/Obs.h"
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
+#include "faider/hosts/Catalog.h"
 #include "faider/modifiers/Builtins.h"
 #include "faider/Version.h"
 
@@ -177,6 +178,23 @@ void commands() {
     CHECK(!c2.loadSession(Json{{"version", 99}}).empty());
     CHECK(ok(c2, {{"cmd", "graph"}})["nodes"].size() == 3);
     CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
+}
+
+// The plugins Faider knows go into a session, so after a restart its plugin sections can be
+// rebuilt without a scan first (listing a plugin loads nothing).
+void pluginsInSessions() {
+    engine::Engine e(48000.0, 256);
+    hosts::Catalog catalog;
+    control::Controller c(e, nullptr, &catalog);
+    catalog.add({hosts::Format::Vst3, "C:\\nowhere\\Fake.vst3", "ABCD", "Fake", "Someone", "1.0", 2, 2});
+    Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["plugins"].size() == 1 && s["plugins"][0]["id"] == "ABCD" && s["plugins"][0]["format"] == "vst3");
+    engine::Engine e2(48000.0, 256);
+    hosts::Catalog fresh;
+    control::Controller c2(e2, nullptr, &fresh);
+    CHECK(c2.loadSession(s).empty());
+    CHECK(fresh.find("vst3:ABCD") != nullptr);
+    CHECK(ok(c2, {{"cmd", "modifiers"}})["modifiers"].size() == 17);
 }
 
 // Pan, names, colours, the strips' order, loudness, and undo/redo over all of them.
@@ -775,6 +793,7 @@ int main() {
     crypto();
     commands();
     stripsAndUndo();
+    pluginsInSessions();
     midi();
     events();
     scenes();

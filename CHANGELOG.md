@@ -62,6 +62,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   dragged into a new order.
 - Small-format strips: name, FX (its sections, in a popout), pan, meter, fader, mute and record.
   They can be renamed, coloured, keyed and dragged into order among their kind.
+- Adding sections by drag and drop: the Sections list beside the desk (built-ins, extensions and
+  plugins, with a search) drags onto a strip; plugin files (.vst3, .clap, .lv2) dropped from
+  Explorer onto a strip are scanned out of process and added; a scan puts what it finds straight in
+  the list. Sessions keep the plugins they know, so plugin sections come back after a restart.
 - Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its
   own window from the Tools menu.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs

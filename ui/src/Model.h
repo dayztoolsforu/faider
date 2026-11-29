@@ -82,6 +82,13 @@ public:
         lastError_ = error;
         sendChangeMessage();
     }
+    // Something to say that isn't an error (shown until the next change).
+    void note(const std::string& text) {
+        lastError_.clear();
+        note_ = text;
+        sendChangeMessage();
+    }
+    const std::string& lastNote() const { return note_; }
     // Windows' devices changed: the device list is read again by whoever shows it.
     void devicesChanged() {
         ++deviceChanges_;
@@ -97,7 +104,7 @@ private:
     hosts::Catalog* catalog_;
     Json graph_;
     uint32_t selected_ = 0;
-    std::string lastError_;
+    std::string lastError_, note_;
     uint64_t deviceChanges_ = 0;
 };
 

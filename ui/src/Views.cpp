@@ -3,6 +3,8 @@
 #include "Language.h"
 
 #include <cmath>
+#include <optional>
+#include <thread>
 
 namespace faider::ui {
 
@@ -240,7 +242,37 @@ struct Jack : Component, SettableTooltipClient {
 // A small-format strip: its jacks and name, FX (its sections in a popout) with a dot per section
 // (lit: in), pan, meter and fader, an output's loudness, mute and record. Right-click: its menu;
 // drag it sideways: it moves among its kind.
-struct MixerView::Strip : Component, SettableTooltipClient {
+struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, FileDragAndDropTarget {
+    // Something dropped on it: a section from the list, or plugin files from Explorer.
+    std::function<void(const std::string& modifierId)> onSection;
+    std::function<void(const StringArray& files)> onFiles;
+    bool hover = false;
+    bool isInterestedInDragSource(const SourceDetails& d) override { return d.description.toString().startsWith("section:"); }
+    void itemDragEnter(const SourceDetails&) override { setHover(true); }
+    void itemDragExit(const SourceDetails&) override { setHover(false); }
+    void itemDropped(const SourceDetails& d) override {
+        setHover(false);
+        if (onSection) onSection(d.description.toString().fromFirstOccurrenceOf("section:", false, false).toStdString());
+    }
+    bool isInterestedInFileDrag(const StringArray& files) override;
+    void fileDragEnter(const StringArray&, int, int) override { setHover(true); }
+    void fileDragExit(const StringArray&) override { setHover(false); }
+    void filesDropped(const StringArray& files, int, int) override {
+        setHover(false);
+        if (onFiles) onFiles(files);
+    }
+    void setHover(bool on) {
+        hover = on;
+        repaint();
+    }
+    void paintOverChildren(Graphics& g) override {
+        if (!hover) return;
+        g.setColour(colours::accent.withAlpha(0.12f));
+        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f);
+        g.setColour(colours::accent);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f, 2.0f);
+    }
+
     uint32_t id = 0;
     std::string kind;
     Colour colour;
@@ -442,6 +474,239 @@ struct MixerView::Wires : Component {
     }
 };
 
+namespace {
+// A plugin file's format by its name (an LV2 plugin is a folder ending .lv2).
+std::optional<hosts::Format> pluginFormat(const File& f) {
+    const String ext = f.getFileExtension().toLowerCase();
+    if (ext == ".vst3") return hosts::Format::Vst3;
+    if (ext == ".clap") return hosts::Format::Clap;
+    if (ext == ".lv2" && f.isDirectory()) return hosts::Format::Lv2;
+    return std::nullopt;
+}
+}  // namespace
+
+bool MixerView::Strip::isInterestedInFileDrag(const StringArray& files) {
+    for (const String& f : files)
+        if (pluginFormat(File(f))) return true;
+    return false;
+}
+
+// The Sections list: what can go on a strip, searchable; each row drags.
+struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
+    MixerView& owner;
+    Label title;
+    TextEditor search;
+    TextButton scan;
+    ListBox list;
+    Label hint;
+    struct Item {
+        std::string id;
+        String name, tag;
+    };
+    std::vector<Item> all, shown;
+    std::string signature;
+    bool hover = false;
+
+    explicit Palette(MixerView& o) : owner(o) {
+        title.setText(TRANS("SECTIONS"), dontSendNotification);
+        title.setFont(Font(FontOptions(12.0f, Font::bold)));
+        title.setColour(Label::textColourId, colours::dim);
+        search.setTextToShowWhenEmpty(TRANS("Search..."), colours::dim);
+        search.setColour(TextEditor::backgroundColourId, colours::raised);
+        search.setColour(TextEditor::textColourId, colours::text);
+        search.setColour(TextEditor::outlineColourId, colours::line);
+        search.onTextChange = [this] { filter(); };
+        scan.setButtonText(TRANS("Scan for plugins"));
+        scan.onClick = [this] {
+            if (owner.onScan) owner.onScan();
+        };
+        list.setModel(this);
+        list.setRowHeight(26);
+        list.setColour(ListBox::backgroundColourId, colours::panel);
+        hint.setText(TRANS("Drag a section onto a strip. Drop plugin files (.vst3, .clap, .lv2) here or on a strip to add them."),
+                     dontSendNotification);
+        hint.setColour(Label::textColourId, colours::dim);
+        hint.setFont(Font(FontOptions(12.0f)));
+        hint.setJustificationType(Justification::topLeft);
+        for (Component* c : std::initializer_list<Component*>{&title, &search, &scan, &list, &hint}) addAndMakeVisible(c);
+    }
+    // Read again what's there to add (only rebuilt when it changed).
+    void refresh() {
+        const Json mods = owner.model_.modifiers();
+        std::string sig;
+        for (const Json& m : mods) sig += m["id"].get<std::string>() + ";";
+        if (sig == signature) return;
+        signature = sig;
+        all.clear();
+        for (const Json& m : mods) {
+            String tag = m.value("builtin", true) ? String() : str(m, "format").toUpperCase();
+            all.push_back({m["id"], TRANS(str(m, "name")), tag});
+        }
+        filter();
+    }
+    void filter() {
+        const String q = search.getText().trim();
+        shown.clear();
+        for (const auto& i : all)
+            if (q.isEmpty() || i.name.containsIgnoreCase(q) || i.tag.containsIgnoreCase(q) || String(i.id).containsIgnoreCase(q)) shown.push_back(i);
+        list.updateContent();
+        list.repaint();
+    }
+    int getNumRows() override { return static_cast<int>(shown.size()); }
+    void paintListBoxItem(int row, Graphics& g, int w, int h, bool selected) override {
+        if (row < 0 || static_cast<size_t>(row) >= shown.size()) return;
+        const auto& i = shown[static_cast<size_t>(row)];
+        if (selected) g.fillAll(colours::raised);
+        g.setColour(colours::good);
+        g.fillEllipse(8.0f, static_cast<float>(h) * 0.5f - 3.0f, 6.0f, 6.0f);  // (a grip: it drags)
+        g.setColour(colours::text);
+        g.setFont(Font(FontOptions(13.0f)));
+        g.drawText(i.name, 22, 0, w - 70, h, Justification::centredLeft, true);
+        g.setColour(colours::dim);
+        g.setFont(Font(FontOptions(11.0f)));
+        g.drawText(i.tag, w - 52, 0, 46, h, Justification::centredRight);
+    }
+    var getDragSourceDescription(const SparseSet<int>& rows) override {
+        if (rows.isEmpty() || static_cast<size_t>(rows[0]) >= shown.size()) return {};
+        return "section:" + String(shown[static_cast<size_t>(rows[0])].id);
+    }
+    String getTooltipForRow(int row) override {
+        return static_cast<size_t>(row) < shown.size() ? TRANS("Drag a section onto a strip. Drop plugin files (.vst3, .clap, .lv2) here or on a strip to add them.") : String();
+    }
+    bool isInterestedInFileDrag(const StringArray& files) override {
+        for (const String& f : files)
+            if (pluginFormat(File(f))) return true;
+        return false;
+    }
+    void fileDragEnter(const StringArray&, int, int) override {
+        hover = true;
+        repaint();
+    }
+    void fileDragExit(const StringArray&) override {
+        hover = false;
+        repaint();
+    }
+    void filesDropped(const StringArray& files, int, int) override {
+        hover = false;
+        repaint();
+        owner.addPluginFiles(0, files);
+    }
+    void paint(Graphics& g) override {
+        g.setColour(colours::panel);
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
+    }
+    void paintOverChildren(Graphics& g) override {
+        if (!hover) return;
+        g.setColour(colours::accent);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 4.0f, 2.0f);
+    }
+    void resized() override {
+        auto b = getLocalBounds().reduced(8);
+        title.setBounds(b.removeFromTop(18));
+        search.setBounds(b.removeFromTop(26));
+        b.removeFromTop(6);
+        scan.setBounds(b.removeFromBottom(28));
+        b.removeFromBottom(4);
+        hint.setBounds(b.removeFromBottom(58));
+        b.removeFromBottom(4);
+        list.setBounds(b);
+    }
+};
+
+// A dropped plugin file being scanned in its own process, off the message thread.
+struct MixerView::Scan {
+    uint32_t node = 0;
+    std::string path;
+    hosts::Format format = hosts::Format::Vst3;
+    std::vector<hosts::PluginInfo> found;
+    std::string error;
+    std::atomic<bool> done{false};
+    std::thread thread;
+    ~Scan() {
+        if (thread.joinable()) thread.join();
+    }
+};
+
+std::string MixerView::dropSection(uint32_t node, const std::string& modifierId) {
+    const auto n = model_.node(node);
+    if (!n || (*n)["kind"] == "source") {
+        model_.report(TRANS("Sections go on channels, buses and outputs.").toStdString());
+        return model_.lastError();
+    }
+    const std::string why = model_.addSection(node, modifierId);
+    if (why.empty()) model_.select(node);
+    return why;
+}
+
+void MixerView::addPluginFiles(uint32_t node, const StringArray& files) {
+    for (const String& f : files) {
+        const auto format = pluginFormat(File(f));
+        if (!format) continue;
+        auto s = std::make_unique<Scan>();
+        s->node = node;
+        s->path = f.toStdString();
+        s->format = *format;
+        Scan* raw = s.get();
+        const std::string tool = scanTool;
+        model_.note(TRANS("Adding %1...").replace("%1", File(f).getFileNameWithoutExtension()).toStdString());
+        s->thread = std::thread([raw, tool] {
+            raw->found = hosts::scanOutOfProcess(raw->format, raw->path, tool, raw->error);
+            raw->done = true;
+        });
+        scans_.push_back(std::move(s));
+    }
+}
+
+bool MixerView::scanning() const { return !scans_.empty(); }
+
+void MixerView::pollScans() {
+    for (auto it = scans_.begin(); it != scans_.end();) {
+        Scan& s = **it;
+        if (!s.done) {
+            ++it;
+            continue;
+        }
+        if (s.thread.joinable()) s.thread.join();
+        const String name = File(String::fromUTF8(s.path.c_str())).getFileNameWithoutExtension();
+        if (s.found.empty()) {
+            model_.report(TRANS("%1 isn't a plugin Faider can use: %2").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
+        } else {
+            for (const auto& p : s.found) model_.addPlugin(p);
+            const std::string first = std::string(hosts::toString(s.found[0].format)) + ":" + s.found[0].id;
+            if (s.node && s.found.size() == 1) {
+                dropSection(s.node, first);
+            } else if (s.found.size() > 1) {
+                model_.note(TRANS("%1 holds %2 plugins: they're in the Sections list; drag the one you want onto a strip.")
+                                .replace("%1", name).replace("%2", String(static_cast<int>(s.found.size()))).toStdString());
+            } else {
+                model_.note(TRANS("%1 is in the Sections list.").replace("%1", String::fromUTF8(s.found[0].name.c_str())).toStdString());
+            }
+        }
+        it = scans_.erase(it);
+    }
+}
+
+DragAndDropTarget* MixerView::dropTarget(uint32_t node) {
+    for (auto& s : strips_)
+        if (s->id == node) return s.get();
+    return nullptr;
+}
+
+FileDragAndDropTarget* MixerView::fileTarget(uint32_t node) {
+    if (node == 0) return palette_.get();
+    for (auto& s : strips_)
+        if (s->id == node) return s.get();
+    return nullptr;
+}
+
+TextEditor& MixerView::searchBox() { return palette_->search; }
+
+std::vector<std::string> MixerView::listedSections() const {
+    std::vector<std::string> out;
+    for (const auto& i : palette_->shown) out.push_back(i.id);
+    return out;
+}
+
 MixerView::MixerView(Model& model, Editors* editors)
     : model_(model), editors_(editors), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
     model_.addChangeListener(this);
@@ -496,6 +761,9 @@ MixerView::MixerView(Model& model, Editors* editors)
     viewport_.setViewedComponent(desk_.get(), false);
     viewport_.setScrollBarsShown(false, true);
     addAndMakeVisible(viewport_);
+    palette_ = std::make_unique<Palette>(*this);
+    addAndMakeVisible(*palette_);
+    palette_->refresh();
     refreshScenes();
     rebuild();
     startTimerHz(30);
@@ -736,6 +1004,7 @@ MixerView::~MixerView() {
 
 void MixerView::rebuild() {
     updateHistory();
+    if (palette_) palette_->refresh();
     if (armed_ && !model_.node(armed_)) armed_ = 0;
     // The strips: channels, then buses, then outputs, each kind in the chosen order.
     std::string shape;
@@ -830,6 +1099,8 @@ void MixerView::rebuild() {
             else model_.select(pick);
         };
         s->onMenu = [this, pick] { showStripMenu(pick); };
+        s->onSection = [this, pick](const std::string& id) { dropSection(pick, id); };
+        s->onFiles = [this, pick](const StringArray& files) { addPluginFiles(pick, files); };
         s->in.output = false;
         s->in.onClick = [this, pick] {
             if (armed_ && armed_ != pick) click(pick);
@@ -1079,6 +1350,8 @@ void MixerView::resized() {
     save_.setBounds(bar.removeFromRight(fit(save_, 120) + 8).reduced(4, 0));
     scene_.setBounds(bar.removeFromRight(std::min(180, std::max(100, bar.getWidth()))));
     b.removeFromTop(4);
+    palette_->setBounds(b.removeFromRight(240));
+    b.removeFromRight(6);
     viewport_.setBounds(b);
     layOut();
 }
@@ -1090,6 +1363,7 @@ void MixerView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
 void MixerView::timerCallback() {
     // A scene gliding moves faders the model hasn't seen: read them again while it does.
     if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
+    pollScans();
     updateMeters();
 }
 
@@ -1594,7 +1868,8 @@ PluginsView::PluginsView(Model& model, std::string scanTool) : model_(model), to
     list_.setRowHeight(26);
     scan_.onClick = [this] { scan(); };
     status_.setText(TRANS("Plugins are scanned in a separate process, so one that crashes can't take Faider with it. "
-                          "Double-click a plugin to add it to the sections."), dontSendNotification);
+                          "What's found goes straight into the Sections list on the desk."),
+                    dontSendNotification);
     status_.setColour(Label::textColourId, colours::dim);
     addAndMakeVisible(scan_);
     addAndMakeVisible(status_);
@@ -1649,7 +1924,10 @@ void PluginsView::scan() {
 void PluginsView::timerCallback() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (auto& p : incoming_) found_.push_back(std::move(p));
+        for (auto& p : incoming_) {
+            model_.addPlugin(p);  // (straight into the Sections list)
+            found_.push_back(std::move(p));
+        }
         for (auto& p : incomingProblems_) problems_.push_back(std::move(p));
         incoming_.clear();
         incomingProblems_.clear();
@@ -1658,9 +1936,10 @@ void PluginsView::timerCallback() {
     if (scanDone_) {
         stopTimer();
         scan_.setEnabled(true);
-        status_.setText(String(static_cast<int>(found_.size())) + " plugins found" +
-                            (problems_.empty() ? String() : ", " + String(static_cast<int>(problems_.size())) + " couldn't be read") +
-                            ". Double-click one to add it to the sections.",
+        status_.setText((problems_.empty() ? TRANS("%1 plugins found. They're in the Sections list on the desk.")
+                                           : TRANS("%1 plugins found, %2 couldn't be read. They're in the Sections list on the desk."))
+                            .replace("%1", String(static_cast<int>(found_.size())))
+                            .replace("%2", String(static_cast<int>(problems_.size()))),
                         dontSendNotification);
     }
 }
@@ -2040,6 +2319,11 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
         view->setSize(toolSize(tool).getWidth(), toolSize(tool).getHeight());
     }
     mixer_.onTool = [this](const String& tool) { openTool(tool); };
+    mixer_.scanTool = plugins_.tool();
+    mixer_.onScan = [this] {
+        openTool("plugins");
+        plugins_.scan();
+    };
     addAndMakeVisible(mixer_);
     setWantsKeyboardFocus(true);
     status_.setColour(Label::textColourId, colours::dim);
@@ -2076,9 +2360,12 @@ void MainComponent::openTool(const String& tool) {
 }
 
 void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
+    // An error in red; else a note (plain); else what the console runs on.
     const auto& error = model_.lastError();
-    status_.setColour(Label::textColourId, error.empty() ? colours::dim : colours::hot);
-    status_.setText(error.empty() ? String(info_) : String::fromUTF8(error.c_str()), dontSendNotification);
+    const auto& note = model_.lastNote();
+    status_.setColour(Label::textColourId, !error.empty() ? colours::hot : !note.empty() ? colours::text : colours::dim);
+    status_.setText(!error.empty() ? String::fromUTF8(error.c_str()) : !note.empty() ? String::fromUTF8(note.c_str()) : String(info_),
+                    dontSendNotification);
 }
 
 void MainComponent::resized() {

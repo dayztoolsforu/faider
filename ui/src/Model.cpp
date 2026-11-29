@@ -56,6 +56,7 @@ Json Model::modifiers() { return controller_.handle(Json{{"cmd", "modifiers"}}).
 
 std::string Model::run(const Json& command) {
     Json reply = controller_.handle(command);
+    note_.clear();
     lastError_ = reply.value("ok", false) ? std::string() : reply.value("error", std::string("refused"));
     const std::string cmd = command.value("cmd", "");
     if (cmd != "setParam" && cmd != "setBypassed" && cmd != "padTrigger") refresh();

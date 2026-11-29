@@ -73,9 +73,25 @@ private:
 // there already, taken away). Each strip's sections open from its FX button, and a Pads or Tape
 // source's controls open from the source. The tools (devices, plugins, MIDI, settings) are in the
 // Tools menu.
-class MixerView : public juce::Component, private juce::ChangeListener, private juce::Timer {
+class MixerView : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener, private juce::Timer {
 public:
     explicit MixerView(Model& model, Editors* editors = nullptr);
+    // ---- adding sections by drag and drop ----
+    // The Sections list beside the desk: every built-in, extension and plugin Faider knows. Drag one
+    // onto a strip and it's added as that strip's last section. Plugin files (.vst3, .clap, .lv2)
+    // dropped from Explorer onto a strip are scanned (out of process), listed, and added to it; onto
+    // the list, they're only listed.
+    std::string dropSection(uint32_t node, const std::string& modifierId);
+    void addPluginFiles(uint32_t node, const juce::StringArray& files);
+    // Finished scans of dropped files are taken in (the view's timer does it); true while any runs.
+    void pollScans();
+    bool scanning() const;
+    juce::DragAndDropTarget* dropTarget(uint32_t node);
+    juce::FileDragAndDropTarget* fileTarget(uint32_t node);
+    juce::TextEditor& searchBox();
+    std::vector<std::string> listedSections() const;  // the list's modifier ids, as filtered
+    std::string scanTool;              // faider-scan.exe
+    std::function<void()> onScan;      // the list's Scan button
     ~MixerView() override;
     void resized() override;
     void paint(juce::Graphics&) override;
@@ -133,6 +149,10 @@ private:
     struct Source;
     struct Desk;
     struct Wires;
+    struct Palette;
+    struct Scan;
+    std::unique_ptr<Palette> palette_;
+    std::vector<std::unique_ptr<Scan>> scans_;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateSections(Strip& s);
@@ -230,6 +250,7 @@ public:
     // message thread.
     void scan();
     const std::vector<hosts::PluginInfo>& found() const { return found_; }
+    const std::string& tool() const { return tool_; }
 
 private:
     void timerCallback() override;

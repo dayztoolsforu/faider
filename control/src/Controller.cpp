@@ -979,6 +979,15 @@ Json Controller::session() const {
         stacks[std::to_string(n.id.value)] = slotsJson(*stack);
     }
     s["stacks"] = stacks;
+    // The plugins Faider knows (where each is, what it is), so a session can be rebuilt after a
+    // restart without scanning first.
+    Json plugins = Json::array();
+    if (catalog_)
+        for (const auto* d : catalog_->all())
+            if (const auto* p = hosts::infoOf(d))
+                plugins.push_back({{"format", hosts::toString(p->format)}, {"path", p->path}, {"id", p->id}, {"name", p->name},
+                                   {"vendor", p->vendor}, {"version", p->version}, {"inputs", p->inputs}, {"outputs", p->outputs}});
+    s["plugins"] = plugins;
     Json midi = Json::array();
     for (const auto& m : midi_) midi.push_back(toJson(m));
     s["midi"] = midi;
@@ -1007,6 +1016,24 @@ Json Controller::session() const {
 std::string Controller::loadSession(const Json& s) {
     try {
         if (!s.is_object() || field<int>(s, "version") != 1) return "not a version 1 session";
+        // The plugins it knew, back in the catalog first (listing one loads nothing), so its
+        // stacks can find them.
+        if (catalog_ && s.contains("plugins") && s["plugins"].is_array())
+            for (const Json& p : s["plugins"]) {
+                if (!p.is_object()) continue;
+                const std::string format = p.value("format", "");
+                hosts::PluginInfo info;
+                info.format = format == "clap" ? hosts::Format::Clap : format == "lv2" ? hosts::Format::Lv2 : hosts::Format::Vst3;
+                if (format != "clap" && format != "vst3" && format != "lv2") continue;
+                info.path = p.value("path", "");
+                info.id = p.value("id", "");
+                info.name = p.value("name", info.id);
+                info.vendor = p.value("vendor", "");
+                info.version = p.value("version", "");
+                info.inputs = p.value("inputs", 0u);
+                info.outputs = p.value("outputs", 0u);
+                if (!info.path.empty() && !info.id.empty()) catalog_->add(info);
+            }
         // Everything is checked and built before anything changes.
         std::vector<graph::Edit> edits;
         for (const auto& n : engine_.graph().nodes()) edits.push_back(graph::RemoveNode{n.id});

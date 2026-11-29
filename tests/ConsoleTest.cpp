@@ -31,8 +31,8 @@ uint32_t idOf(ui::Model& m, const char* kind, size_t i = 0) { return m.nodes(kin
 
 void console() {
     engine::Engine engine(48000.0, 256);
-    control::Controller controller(engine);
-    hosts::Catalog catalog;
+    hosts::Catalog catalog;  // (shared, as the console shares it: plugins listed are plugins the controller can add)
+    control::Controller controller(engine, nullptr, &catalog);
     ui::Model model(controller, &catalog);
     ui::MainComponent main(model, "faider-scan.exe", "test");
     main.setSize(1280, 760);
@@ -333,6 +333,61 @@ void console() {
         CHECK(model.lastError().empty());
     }
     popout.reset();
+
+    // Adding sections by drag and drop: the Sections list beside the desk, a row dropped on a strip,
+    // plugin files dropped from Explorer.
+    {
+        auto& desk = main.mixer();
+        model.dispatchPendingMessages();
+        desk.rebuild();
+        CHECK(desk.listedSections().size() == 16);  // the built-ins
+        desk.searchBox().setText("gate", false);
+        desk.searchBox().onTextChange();
+        const auto listed = desk.listedSections();
+        CHECK(!listed.empty() && std::find(listed.begin(), listed.end(), "dev.faider.gate") != listed.end() &&
+              std::find(listed.begin(), listed.end(), "dev.faider.eq") == listed.end());
+        desk.searchBox().setText("", false);
+        desk.searchBox().onTextChange();
+        // A row (as the list describes it when dragged) dropped on the voice: its last section.
+        const size_t before = engine.stack(graph::NodeId{voice})->size();
+        auto* target = desk.dropTarget(voice);
+        const DragAndDropTarget::SourceDetails limiter(var("section:dev.faider.limiter"), nullptr, {});
+        CHECK(target && target->isInterestedInDragSource(limiter));
+        CHECK(target && !target->isInterestedInDragSource({var("something else"), nullptr, {}}));
+        if (target) target->itemDropped(limiter);
+        CHECK(engine.stack(graph::NodeId{voice})->size() == before + 1);
+        CHECK(std::string(engine.stack(graph::NodeId{voice})->at(before).id()) == "dev.faider.limiter");
+        CHECK(!desk.dropSection(mic, "dev.faider.gate").empty());  // (a source has no sections)
+        // A plugin file dropped on the voice: scanned in its own process. Faider's VST3 holds many
+        // plugins, so they're listed (to drag the one wanted), not all added to the strip.
+        desk.scanTool = FAIDER_SCAN_TOOL;
+        auto* files = desk.fileTarget(voice);
+        const StringArray bundle{FAIDER_VST3_BUNDLE};
+        CHECK(files && files->isInterestedInFileDrag(bundle) && !files->isInterestedInFileDrag({"C:\\notes.txt"}));
+        if (files) files->filesDropped(bundle, 0, 0);
+        for (int i = 0; i < 600 && desk.scanning(); ++i) {
+            desk.pollScans();
+            Thread::sleep(50);
+        }
+        CHECK(!desk.scanning());
+        std::printf("dropped Faider.vst3: %zu plugins listed; %s\n", catalog.size(), model.lastNote().c_str());
+        CHECK(catalog.size() > 1 && engine.stack(graph::NodeId{voice})->size() == before + 1);
+        CHECK(model.lastNote().find("Sections list") != std::string::npos);
+        model.dispatchPendingMessages();
+        CHECK(desk.listedSections().size() == 16 + catalog.size());
+        // Not a plugin at all: said so.
+        const File broken = File::getSpecialLocation(File::tempDirectory).getChildFile("Broken.vst3");
+        broken.replaceWithText("not a plugin");
+        desk.fileTarget(0)->filesDropped(StringArray{broken.getFullPathName()}, 0, 0);
+        for (int i = 0; i < 600 && desk.scanning(); ++i) {
+            desk.pollScans();
+            Thread::sleep(50);
+        }
+        std::printf("dropped a broken file: %s\n", model.lastError().c_str());
+        CHECK(model.lastError().find("Broken") != std::string::npos);
+        broken.deleteFile();
+        CHECK(model.removeSection(voice, static_cast<uint32_t>(before)).empty());
+    }
 
     // Keys: the voice keyed from the mic.
     CHECK(model.setKey(mic, voice).empty() && model.keyOf(voice) == mic);

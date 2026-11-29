@@ -122,6 +122,8 @@ void deviceClock() {
     CHECK(std::fabs(fallback - e.sampleRate()) < e.sampleRate() * 0.05);
     CHECK(host.maintain() == 1);
     CHECK(host.clock() == windows::AudioHost::Clock::Device);
+    // (a stream just reopened takes a moment to deliver its first buffers: measured once it has)
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const double back = pace(host, *counter, 1000);
     std::printf("back on the device: %.0f frames/s\n", back);
     CHECK(std::fabs(back - e.sampleRate()) < e.sampleRate() * 0.05);

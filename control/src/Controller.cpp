@@ -587,6 +587,21 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "pad" && press) return handle(Json{{"cmd", "padTrigger"}, {"node", h.node}, {"pad", h.pad}});
             if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
+        } else if (cmd == "ducks") {
+            Json list = Json::array();
+            for (const auto& d : ducks_) list.push_back(duckJson(d));
+            reply["ducks"] = list;
+        } else if (cmd == "duckAdd") {
+            ducks_.push_back(duckOf(request.at("duck")));
+            reply["index"] = ducks_.size() - 1;
+            emit({{"event", "ducks"}});
+        } else if (cmd == "duckRemove") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= ducks_.size()) return fail("no such duck");
+            engine_.setDuck(NodeId{ducks_[index].target}, 0.0f);  // (up again; any other duck on it takes over)
+            ducks_.erase(ducks_.begin() + static_cast<std::ptrdiff_t>(index));
+            runDucks();
+            emit({{"event", "ducks"}});
         } else if (cmd == "macros") {
             Json list = Json::array();
             for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
@@ -655,6 +670,7 @@ Json Controller::handleOne(const Json& request) {
             // (a node gone leaves the order too: a new node given its id later starts afresh)
             std::erase_if(order_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             std::erase_if(hotkeys_, [&](const Hotkey& h) { return h.node && !engine_.graph().find(NodeId{h.node}); });
+            std::erase_if(ducks_, [&](const Duck& d) { return !engine_.graph().find(NodeId{d.key}) || !engine_.graph().find(NodeId{d.target}); });
             bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});
@@ -1202,6 +1218,54 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
     return fromOsc(m);  // (the addresses by id)
 }
 
+// ---- ducking
+
+Controller::Duck Controller::duckOf(const Json& j) const {
+    if (!j.is_object()) throw std::runtime_error("a duck is {key, target, db?, hold?, release?}");
+    Duck d;
+    d.key = nodeIdField(j, "key");
+    d.target = nodeIdField(j, "target");
+    const graph::Node* key = engine_.graph().find(NodeId{d.key});
+    const graph::Node* target = engine_.graph().find(NodeId{d.target});
+    if (!key || !target) throw std::runtime_error("no such node");
+    if (target->kind == NodeKind::Source) throw std::runtime_error("a source can't be ducked (it has no fader)");
+    if (d.key == d.target) throw std::runtime_error("a strip can't duck itself");
+    d.db = j.value("db", -12.0f);
+    d.hold = j.value("hold", 0.3);
+    d.release = j.value("release", 1.0);
+    if (!(d.db >= -60.0f && d.db <= 0.0f)) throw std::runtime_error("db: -60..0");
+    if (!(d.hold >= 0.0 && d.hold <= 5.0)) throw std::runtime_error("hold: 0..5 seconds");
+    if (!(d.release >= 0.0 && d.release <= 10.0)) throw std::runtime_error("release: 0..10 seconds");
+    return d;
+}
+
+Json Controller::duckJson(const Duck& d) {
+    return {{"key", d.key}, {"target", d.target}, {"db", d.db}, {"hold", d.hold}, {"release", d.release}};
+}
+
+// Each duck follows its key; a target ducked by several goes down by the most.
+void Controller::runDucks() {
+    if (ducks_.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    std::map<uint32_t, float> down;
+    for (auto& d : ducks_) {
+        const double dt = d.last == std::chrono::steady_clock::time_point{} ? 0.0 : std::chrono::duration<double>(now - d.last).count();
+        d.last = now;
+        if (engine_.level(NodeId{d.key}) > 0.01f) {  // (over -40 dB: down at once)
+            d.quietSince = {};
+            d.now = d.db;
+        } else if (d.now < 0.0f) {
+            if (d.quietSince == std::chrono::steady_clock::time_point{}) d.quietSince = now;
+            if (std::chrono::duration<double>(now - d.quietSince).count() >= d.hold)
+                d.now = d.release <= 0.0 ? 0.0f : std::min(0.0f, d.now + static_cast<float>(-d.db * dt / d.release));
+        }
+        auto [it, added] = down.try_emplace(d.target, d.now);
+        if (!added) it->second = std::min(it->second, d.now);
+    }
+    for (const auto& [target, db] : down)
+        if (engine_.duck(NodeId{target}) != db) engine_.setDuck(NodeId{target}, db);
+}
+
 // ---- macros and triggers
 
 Json Controller::macroStepsOf(const Json& j) {
@@ -1420,6 +1484,7 @@ void Controller::tick() {
     sendMeters();
     checkTriggers();
     runMacros();
+    runDucks();
     engine_.refreshLatency();
     engine_.collect();
 }
@@ -1584,6 +1649,9 @@ Json Controller::session() const {
     for (const auto& [name, steps] : macros_) macros[name] = steps;
     s["macros"] = macros;
     s["triggers"] = Json(triggers_);
+    Json ducks = Json::array();
+    for (const auto& d : ducks_) ducks.push_back(duckJson(d));
+    s["ducks"] = ducks;
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -1650,6 +1718,13 @@ std::string Controller::loadSession(const Json& s) {
         for (const auto& [name, steps] : macrosIn.items()) {
             try {
                 if (!name.empty() && name.size() <= 64) macros_[name] = macroStepsOf(steps);
+            } catch (const std::exception&) {
+            }
+        }
+        ducks_.clear();
+        for (const Json& j : s.value("ducks", Json::array())) {
+            try {
+                ducks_.push_back(duckOf(j));
             } catch (const std::exception&) {
             }
         }

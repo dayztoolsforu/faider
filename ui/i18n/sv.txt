@@ -330,3 +330,5 @@ countries: se fi
 "Unmute" = "Slå på ljud"
 "Volume" = "Volym"
 "Wait" = "Vänta"
+"Duck by" = "Sänk med"
+"Duck under" = "Sänk under"

@@ -330,3 +330,5 @@ countries: br pt
 "Unmute" = "Ativar som"
 "Volume" = "Volume"
 "Wait" = "Aguardar"
+"Duck by" = "Atenuar em"
+"Duck under" = "Atenuar com"

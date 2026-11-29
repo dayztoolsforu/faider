@@ -303,6 +303,15 @@ void fadersAndMutes() {
     e.process(kBlock);
     CHECK(out->channels[0].back() == 0.0f);  // all the way down: silence
 
+    // Ducking: on top of the fader, which keeps its value; a source has none.
+    e.setFader(NodeId{10}, 0.0f);
+    CHECK(e.setDuck(NodeId{10}, -6.0206f) == EngineError::None);
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(near(out->channels[0].back(), 0.25f) && e.fader(NodeId{10}) == 0.0f && near(e.duck(NodeId{10}), -6.0206f));
+    CHECK(e.setDuck(NodeId{1}, -6.0f) == EngineError::WrongKind);
+    e.setDuck(NodeId{10}, 0.0f);
+
     // A fader survives edits elsewhere (it's carried over like the stack).
     e.setFader(NodeId{10}, -6.0206f);
     e.apply({AddNode{node(11, NodeKind::Channel)}});

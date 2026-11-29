@@ -330,3 +330,5 @@ countries: ja
 "Unmute" = "ミュート解除"
 "Volume" = "音量"
 "Wait" = "待機"
+"Duck by" = "ダッキング量"
+"Duck under" = "ダッキングのきっかけ"

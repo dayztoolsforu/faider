@@ -330,3 +330,5 @@ countries: de at ch
 "Unmute" = "Stummschaltung aufheben"
 "Volume" = "Lautstärke"
 "Wait" = "Warten"
+"Duck by" = "Absenken um"
+"Duck under" = "Absenken bei"

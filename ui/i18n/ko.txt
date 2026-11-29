@@ -330,3 +330,5 @@ countries: ko
 "Unmute" = "음소거 해제"
 "Volume" = "볼륨"
 "Wait" = "대기"
+"Duck by" = "더킹 양"
+"Duck under" = "더킹 기준"

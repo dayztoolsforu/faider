@@ -645,6 +645,55 @@ void macros() {
     // Recording without a path: the record folder's, or refused without one.
     CHECK(c.handle(Json{{"cmd", "record"}, {"node", 10}})["ok"] == false);
 }
+// Ducking: the target down while the key sounds (its fader untouched), back once the key is quiet;
+// checked; kept in sessions; gone with a node.
+void ducking() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 2}, {"kind", "source"}, {"name", "Music"}},
+             {{"op", "addNode"}, {"id", 20}, {"kind", "channel"}, {"name", "Music"}},
+             {{"op", "connect"}, {"from", 2}, {"to", 20}},
+             {{"op", "connect"}, {"from", 20}, {"to", 30}}}}});
+    struct Level : engine::SourcePort {
+        float v = 0.5f;
+        void read(float* const* ch, uint32_t channels, uint32_t frames) noexcept override {
+            for (uint32_t k = 0; k < channels; ++k) std::fill_n(ch[k], frames, v);
+        }
+    };
+    auto mic = std::make_shared<Level>();
+    e.attachSource(graph::NodeId{1}, mic);
+    CHECK(c.handle(Json{{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 1}}}})["ok"] == false);   // (a source)
+    CHECK(c.handle(Json{{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 10}}}})["ok"] == false);  // (itself)
+    CHECK(c.handle(Json{{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}, {"db", 5}}}})["ok"] == false);
+    ok(c, {{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}, {"db", -12}, {"hold", 0}, {"release", 0}}}});
+    const graph::NodeId music{20};
+    e.process(256);
+    c.tick();
+    CHECK(e.duck(music) == -12.0f && e.fader(music) == 0.0f);
+    mic->v = 0.0f;
+    for (int i = 0; i < 400; ++i) e.process(256);  // (about 2 s: the voice falls under -40 dB)
+    c.tick();
+    CHECK(e.duck(music) == 0.0f);
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["ducks"].size() == 1 && s["ducks"][0]["db"] == -12.0f);
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty() && ok(c2, {{"cmd", "ducks"}})["ducks"].size() == 1);
+    }
+    mic->v = 0.5f;
+    e.process(256);
+    c.tick();
+    CHECK(e.duck(music) == -12.0f);
+    ok(c, {{"cmd", "duckRemove"}, {"index", 0}});
+    CHECK(e.duck(music) == 0.0f && ok(c, {{"cmd", "ducks"}})["ducks"].empty());
+    ok(c, {{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}}}});
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
+    CHECK(ok(c, {{"cmd", "ducks"}})["ducks"].empty());
+}
 void midi() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -1112,6 +1161,7 @@ int main() {
     oscByName();
     oscFeedback();
     macros();
+    ducking();
     midi();
     events();
     scenes();

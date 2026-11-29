@@ -109,6 +109,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   triggers: an app starting or closing, a device connecting or going, a strip or source loud or
   silent for a time, a time of day, a scene recalled. Kept in sessions. `record` without a path
   uses the record folder.
+- Ducking: a strip down (-6 to -24 dB) while another sounds, back when it stops (hold, release),
+  without moving its fader. Strip menu: Duck under, Duck by. Kept in sessions.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

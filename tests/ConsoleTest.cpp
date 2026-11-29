@@ -699,6 +699,19 @@ void console() {
         model.dispatchPendingMessages();
     }
 
+    // Ducking from the strip menu: on (-12 dB), deeper, off again.
+    {
+        auto& desk = main.mixer();
+        desk.toggleDuck(voice, speakers);
+        auto ducks = controller.handle(control::Json{{"cmd", "ducks"}})["ducks"];
+        CHECK(ducks.size() == 1 && ducks[0]["key"] == voice && ducks[0]["target"] == speakers && ducks[0]["db"] == -12.0f);
+        desk.setDuckDepth(speakers, -18.0f);
+        ducks = controller.handle(control::Json{{"cmd", "ducks"}})["ducks"];
+        CHECK(ducks.size() == 1 && ducks[0]["db"] == -18.0f);
+        desk.toggleDuck(voice, speakers);
+        CHECK(controller.handle(control::Json{{"cmd", "ducks"}})["ducks"].empty());
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

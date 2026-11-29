@@ -899,7 +899,7 @@ void MixerView::showStripMenu(uint32_t node) {
     for (const auto& [name, hex] : colours::palette())
         colours.addColouredItem(item++, TRANS(name), Colour::fromString("ff" + String(hex + 1)), true, chosen == hex);
     menu.addSubMenu(TRANS("Colour"), colours);
-    std::vector<uint32_t> keyIds;
+    std::vector<uint32_t> keyIds, duckKeys;
     if (kind != "source") {
         std::vector<uint32_t> same;
         for (auto& s : strips_)
@@ -916,6 +916,23 @@ void MixerView::showStripMenu(uint32_t node) {
             }
         menu.addSubMenu(TRANS("Sidechain"), keys, !keyIds.empty());
         menu.addItem(5, TRANS("Clear sidechain"), key.has_value());
+        // Ducking: this strip down while another sounds, and by how much.
+        PopupMenu duckUnder, duckBy;
+        const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
+        float duckDb = 0.0f;
+        for (const Json& d : ducks)
+            if (d["target"].get<uint32_t>() == node) duckDb = d["db"].get<float>();
+        for (const Json& other : model_.graph()["nodes"])
+            if (other["id"].get<uint32_t>() != node && other["kind"] != "output") {
+                duckKeys.push_back(other["id"]);
+                const bool on = std::any_of(ducks.begin(), ducks.end(), [&](const Json& d) {
+                    return d["target"].get<uint32_t>() == node && d["key"].get<uint32_t>() == duckKeys.back();
+                });
+                duckUnder.addItem(2000 + static_cast<int>(duckKeys.size()) - 1, str(other, "name"), true, on);
+            }
+        for (int a = 0; a < 4; ++a) duckBy.addItem(3000 + a, String(-6 * (a + 1)) + " dB", duckDb < 0.0f, duckDb == -6.0f * static_cast<float>(a + 1));
+        menu.addSubMenu(TRANS("Duck under"), duckUnder, !duckKeys.empty());
+        menu.addSubMenu(TRANS("Duck by"), duckBy, duckDb < 0.0f);
         if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
     } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
@@ -923,7 +940,7 @@ void MixerView::showStripMenu(uint32_t node) {
     }
     menu.addSeparator();
     menu.addItem(7, TRANS("Remove"));
-    menu.showMenuAsync(PopupMenu::Options(), [this, node, keyIds](int r) {
+    menu.showMenuAsync(PopupMenu::Options(), [this, node, keyIds, duckKeys](int r) {
         if (r == 1) {
             const auto now = model_.node(node);
             auto* w = new AlertWindow(TRANS("Rename"), {}, MessageBoxIconType::NoIcon);
@@ -957,10 +974,39 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.setColour(node, "");
         } else if (r > 100 && r <= 100 + static_cast<int>(colours::palette().size())) {
             model_.setColour(node, colours::palette()[static_cast<size_t>(r - 101)].second);
-        } else if (r >= 1000 && static_cast<size_t>(r - 1000) < keyIds.size()) {
+        } else if (r >= 1000 && r < 2000 && static_cast<size_t>(r - 1000) < keyIds.size()) {
             model_.setKey(keyIds[static_cast<size_t>(r - 1000)], node);
+        } else if (r >= 2000 && r < 3000 && static_cast<size_t>(r - 2000) < duckKeys.size()) {
+            toggleDuck(duckKeys[static_cast<size_t>(r - 2000)], node);
+        } else if (r >= 3000 && r < 3004) {
+            setDuckDepth(node, -6.0f * static_cast<float>(r - 2999));
         }
     });
+}
+
+void MixerView::toggleDuck(uint32_t key, uint32_t target) {
+    const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
+    float db = -12.0f;  // (as deep as its other ducks, if it has any)
+    for (size_t i = 0; i < ducks.size(); ++i) {
+        if (ducks[i]["target"].get<uint32_t>() != target) continue;
+        if (ducks[i]["key"].get<uint32_t>() == key) {
+            model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
+            return;
+        }
+        db = ducks[i]["db"].get<float>();
+    }
+    model_.run(Json{{"cmd", "duckAdd"}, {"duck", {{"key", key}, {"target", target}, {"db", db}}}});
+}
+
+void MixerView::setDuckDepth(uint32_t target, float db) {
+    const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
+    for (size_t i = ducks.size(); i-- > 0;)  // (this strip's ducks again, as deep as asked)
+        if (ducks[i]["target"].get<uint32_t>() == target) {
+            Json d = ducks[i];
+            d["db"] = db;
+            model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
+            model_.run(Json{{"cmd", "duckAdd"}, {"duck", d}});
+        }
 }
 
 void MixerView::showAddMenu(const std::string& kind) {

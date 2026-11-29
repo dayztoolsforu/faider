@@ -330,3 +330,5 @@ countries: pl
 "Unmute" = "Wyłącz wyciszenie"
 "Volume" = "Głośność"
 "Wait" = "Czekaj"
+"Duck by" = "Wycisz o"
+"Duck under" = "Wyciszaj pod"

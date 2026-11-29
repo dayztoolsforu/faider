@@ -330,3 +330,5 @@ countries: it ch
 "Unmute" = "Riattiva audio"
 "Volume" = "Volume"
 "Wait" = "Attendi"
+"Duck by" = "Attenua di"
+"Duck under" = "Attenua sotto"

@@ -26,6 +26,10 @@
 //       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
 //       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
 //       "scene" (name: when it's recalled). A macro removed takes its triggers with it.
+//   {"cmd":"ducks"} / {"cmd":"duckAdd","duck":D} / {"cmd":"duckRemove","index":I}
+//       D = {key, target, db (-60..0, -12), hold (0..5 s, 0.3), release (0..10 s, 1)}: while the key
+//       is over -40 dB the target is down db at once (on top of its fader, which doesn't move);
+//       once the key has been quiet for hold, it comes back over release.
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
 //       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
@@ -256,6 +260,17 @@ private:
         bool on = false;
         std::chrono::steady_clock::time_point since{};
     };
+    struct Duck {
+        uint32_t key = 0, target = 0;
+        float db = -12.0f;
+        double hold = 0.3, release = 1.0;
+        float now = 0.0f;  // how far down it is now
+        std::chrono::steady_clock::time_point quietSince{}, last{};
+    };
+    std::vector<Duck> ducks_;
+    Duck duckOf(const Json& j) const;  // checked: throws saying what's wrong
+    static Json duckJson(const Duck& d);
+    void runDucks();
     std::map<std::string, Json> macros_;  // name -> steps
     std::vector<Json> triggers_;
     std::vector<TriggerState> triggerStates_;  // (one per trigger)

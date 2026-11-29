@@ -330,3 +330,5 @@ countries: tr
 "Unmute" = "Sesi aç"
 "Volume" = "Ses düzeyi"
 "Wait" = "Bekle"
+"Duck by" = "Kısma miktarı"
+"Duck under" = "Şunun altında kıs"

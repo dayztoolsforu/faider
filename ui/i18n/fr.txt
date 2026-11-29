@@ -330,3 +330,5 @@ countries: fr be ca ch
 "Unmute" = "Réactiver le son"
 "Volume" = "Volume"
 "Wait" = "Attendre"
+"Duck by" = "Atténuer de"
+"Duck under" = "Atténuer sous"

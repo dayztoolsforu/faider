@@ -120,6 +120,9 @@ public:
     int trackOf(uint32_t from, uint32_t to) const;
     // A strip's or source's menu (right-click on it).
     void showStripMenu(uint32_t node);
+    // Ducking from the strip menu: target down while key sounds (again: not), and how deep.
+    void toggleDuck(uint32_t key, uint32_t target);
+    void setDuckDepth(uint32_t target, float db);
     // Meters and loudness read again (the view's timer does it 30 times a second).
     void updateMeters();
     // A strip's features: its sections slide out beside it, inside the desk (the strips to its right

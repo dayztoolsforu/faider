@@ -90,6 +90,8 @@ for its menu:
 | Move left / Move right | Its place among its kind (or drag it) |
 | Sidechain | Another node's sound drives this strip's detectors |
 | Clear sidechain | Removes it |
+| Duck under | This strip goes down while the one chosen sounds (over -40 dB), and comes back when it stops |
+| Duck by | How far it goes down: -6, -12, -18 or -24 dB |
 | Reset loudness | Outputs: integrated loudness starts again |
 | In mini mixer | Shows this strip in the mini mixer |
 | Remove | Takes it out, with its routes |
@@ -152,7 +154,8 @@ Built in:
 CLEAN.
 
 **Keys.** A gate or compressor can listen to another node through its key (strip menu > Sidechain).
-For example, music that dips while you talk.
+For music that simply dips while you talk, use strip menu > Duck under instead: it lowers the
+strip without moving its fader.
 
 **Latency.** Sections that delay the sound, such as a look-ahead limiter or a plugin, are
 compensated on every path, so routes that meet again stay in time.
@@ -310,6 +313,7 @@ events: `pan`, `mute`, `param`, `bypass`, `deviceMuted`, `devices`, `graph` and 
 | Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`; `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
+| Ducking | `ducks`, `duckAdd` (key, target, db, hold, release), `duckRemove` |
 | MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
 | OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove` |
 | OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |

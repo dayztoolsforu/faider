@@ -330,3 +330,5 @@ countries: nl be
 "Unmute" = "Dempen opheffen"
 "Volume" = "Volume"
 "Wait" = "Wachten"
+"Duck by" = "Dempen met"
+"Duck under" = "Dempen onder"

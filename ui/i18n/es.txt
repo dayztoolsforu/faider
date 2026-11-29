@@ -330,3 +330,5 @@ countries: es mx ar co cl pe
 "Unmute" = "Activar sonido"
 "Volume" = "Volumen"
 "Wait" = "Esperar"
+"Duck by" = "Atenuar"
+"Duck under" = "Atenuar con"

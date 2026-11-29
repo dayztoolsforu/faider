@@ -330,3 +330,5 @@ countries: cn sg
 "Unmute" = "取消静音"
 "Volume" = "音量"
 "Wait" = "等待"
+"Duck by" = "闪避量"
+"Duck under" = "闪避于"

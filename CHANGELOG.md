@@ -86,5 +86,13 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings: one window with a page each (General, Audio, Devices, Plugins, MIDI), opened from the
   Tools menu at the page asked for. The settings file is written whole and then moved into place; a
   damaged one is set aside as settings.bad.json and the defaults are used.
+- Global hotkeys (Settings > Hotkeys), working while a game has focus: mute, hold to talk, hold to
+  mute, scene, pad, overlay, mini mixer. A combination another app owns is marked. Kept in sessions;
+  the protocol has them too.
+- A tray icon (click: the mini mixer; menu: Open, Mini mixer, Overlay, Quit), a mini mixer (fader,
+  meter and mute for the strips ticked In mini mixer, or the outputs) and an in-game overlay (mic
+  channels live or muted, a talk light and level, the first four scenes) that stays on top without
+  taking the keyboard.
+- The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

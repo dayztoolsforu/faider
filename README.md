@@ -5,7 +5,7 @@ Windows. It's organised around channels with modifier stacks, a validated routin
 the devices it plays to, and integration with other software and plugin formats.
 
 Version 0.1.0, not released yet ([CHANGELOG.md](CHANGELOG.md)). Status: [docs/PLAN.md](docs/PLAN.md).
-Writing an extension: [docs/SDK.md](docs/SDK.md).
+Using it: [docs/MANUAL.md](docs/MANUAL.md). Writing an extension: [docs/SDK.md](docs/SDK.md).
 
 ## Run it
 

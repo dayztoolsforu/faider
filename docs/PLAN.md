@@ -186,3 +186,36 @@ Everything on one page, the desk, laid out as sound flows: sources, channels, bu
 the routes drawn as wires and made by clicking (a source or an output jack, then a strip). The
 Routing tab is gone. Pads and Tape open from their source; Devices, Plugins, MIDI and Settings are
 tools in their own windows (Tools menu). *(done)*
+
+## Parity with the original Faider (planned 2026-11-29)
+
+The original (~/Documents/GitHub/faider) is the reference: what it did that this doesn't, ported
+from its code where it already solved it. Done first, by the user's choice: 17b, 18d, 19a; then
+the rest in order.
+
+1. **Safety and desk basics**
+   - 14a. Autosave within a second of a change; 60 earlier versions; a mix that won't load set aside;
+     named sessions and a timeline.
+   - 14b. Import the original's mix and settings. *(to be decided)*
+   - 14c. Crash log and minidump; an event log.
+   - 14d. Solo, cut, strip off, spacers.
+   - 14e. Meter standards (peak, true peak, RMS, VU, PPMs, K-system, momentary LUFS) and meter point.
+   - 14f. Clock hand-over to the next playback device before the built-in clock.
+2. **Mixing**
+   - 15a. Output strip default: bus compressor, mix EQ, width (new section), limiter.
+   - 15b. Combinators (parallel plugin paths). 15c. Mix-minus and stems. 15d. Test tone; headphone
+     correction (AutoEq).
+3. **Tools**
+   - 16a. Pad editor: trim, fades, choke groups, hotkeys. 16b. Recorder formats (FLAC, AIFF, OGG;
+     MP3/AAC/Opus/ALAC via ffmpeg); record all. 16c. Instant replay.
+4. **Automation**
+   - 17a. Macros and triggers. 17b. Global hotkeys and push-to-talk. *(first)* 17c. App rules.
+     17d. Talking-while-muted warning.
+5. **Setup and everyday use**
+   - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. 18c. Notices.
+     18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,
+     Windows audio boost. 18f. Runs with user rights.
+6. **Docs and release**
+   - 19a. The manual, written for what this version can do (the routing graph, plugin formats and
+     Faider as a plugin, extensions, the control protocol, OBS, Stream Deck, MIDI, OSC, the headless
+     program). *(first, after 17b and 18d)* 19b. Update check. *(waits for a release location)*

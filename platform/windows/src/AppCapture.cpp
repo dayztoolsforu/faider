@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <map>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
@@ -35,6 +36,38 @@ std::string exeOf(DWORD pid) {
     }
     CloseHandle(process);
     return exe;
+}
+
+// What the app calls itself (its file's description: "Spotify", "Google Chrome"), else its file
+// name without ".exe".
+std::string describe(DWORD pid, const std::string& exe) {
+    std::string name;
+    if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+        wchar_t path[MAX_PATH];
+        DWORD size = MAX_PATH;
+        if (QueryFullProcessImageNameW(process, 0, path, &size)) {
+            DWORD ignored = 0;
+            const DWORD bytes = GetFileVersionInfoSizeW(path, &ignored);
+            std::vector<unsigned char> data(bytes);
+            struct Language {
+                WORD language, codePage;
+            }* languages = nullptr;
+            UINT length = 0;
+            if (bytes && GetFileVersionInfoW(path, 0, bytes, data.data()) &&
+                VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&languages), &length) &&
+                length >= sizeof(Language)) {
+                wchar_t key[64];
+                swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\FileDescription", languages[0].language, languages[0].codePage);
+                wchar_t* text = nullptr;
+                UINT chars = 0;
+                if (VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&text), &chars) && text && chars > 1) name = narrow(text);
+            }
+        }
+        CloseHandle(process);
+    }
+    while (!name.empty() && (name.back() == ' ' || name.back() == '.')) name.pop_back();
+    if (name.empty()) name = exe.size() > 4 && _stricmp(exe.c_str() + exe.size() - 4, ".exe") == 0 ? exe.substr(0, exe.size() - 4) : exe;
+    return name;
 }
 
 bool sameName(const std::string& a, const std::string& b) {
@@ -86,7 +119,7 @@ std::vector<AudioApp> listAudioApps() {
                 if (seen[pid]) continue;
                 seen[pid] = true;
                 const std::string exe = exeOf(pid);
-                if (!exe.empty()) apps.push_back({pid, exe});
+                if (!exe.empty()) apps.push_back({pid, exe, describe(pid, exe)});
             }
         }
     }

@@ -11,7 +11,8 @@ namespace faider::windows {
 
 struct AudioApp {
     uint32_t processId = 0;
-    std::string exe;  // "Spotify.exe"
+    std::string exe;   // "Spotify.exe"
+    std::string name;  // what it calls itself ("Spotify"), else the exe without ".exe"
 };
 
 // Apps with an audio session on any active playback device (not Faider itself).

@@ -17,6 +17,7 @@
 #include "faider/control/WebSocket.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
+#include "faider/windows/AppCapture.h"
 #include "faider/windows/Binder.h"
 #include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
@@ -105,6 +106,11 @@ int main(int argc, char** argv) {
     }
     control::Controller controller(host.engine(), &devices, &catalog, &extensions);
     controller.setAudioOpener(windows::openAudioFile);
+    controller.setAppLister([] {
+        control::Json list = control::Json::array();
+        for (const auto& a : windows::listAudioApps()) list.push_back({{"exe", a.exe}, {"name", a.name}, {"pid", a.processId}});
+        return list;
+    });
     windows::Binder binder(host);
     binder.log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
     controller.onGraphChanged = [&] { binder.sync(); };

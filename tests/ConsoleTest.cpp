@@ -357,6 +357,12 @@ void console() {
     main.midi().refresh();
     CHECK(main.midi().rows() == 1);
 
+    // Adding an app as a source: the apps using audio are offered by name (not typed).
+    controller.setAppLister([] {
+        return control::Json::array({{{"exe", "Spotify.exe"}, {"name", "Spotify"}, {"pid", 7}}, {{"exe", "Discord.exe"}, {"name", "Discord"}, {"pid", 8}}});
+    });
+    CHECK(main.mixer().appChoices() == (std::vector<std::pair<std::string, std::string>>{{"Discord", "Discord.exe"}, {"Spotify", "Spotify.exe"}}));
+
     // Pads and tape: sources on the desk, whose controls open beside them.
     CHECK(model.addNode("source", "Pads", 2, "pads").empty());
     CHECK(model.addNode("source", "Tape", 2, "tape").empty());

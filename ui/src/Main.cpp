@@ -9,6 +9,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/Plugins.h"
 #include "faider/control/WebSocket.h"
+#include "faider/windows/AppCapture.h"
 #include "faider/windows/Binder.h"
 #include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
@@ -59,6 +60,11 @@ public:
         if (extensions) info += "  |  " + std::to_string(extensions) + " extensions";
         controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_, &extensions_);
         controller_->setAudioOpener(windows::openAudioFile);
+        controller_->setAppLister([] {
+            control::Json list = control::Json::array();
+            for (const auto& a : windows::listAudioApps()) list.push_back({{"exe", a.exe}, {"name", a.name}, {"pid", a.processId}});
+            return list;
+        });
         binder_ = std::make_unique<windows::Binder>(host_);
         controller_->onGraphChanged = [this] { binder_->sync(); };
 

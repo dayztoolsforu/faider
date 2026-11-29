@@ -935,6 +935,7 @@ void MixerView::showAddMenu(const std::string& kind) {
         std::string name;   // the new node's name
         std::string device;
         uint32_t channels = 2;
+        bool app = false;  // (in the apps submenu)
     };
     std::vector<Choice> choices;
     auto device = [](const Json& d) { return d["name"].get<std::string>(); };
@@ -950,7 +951,12 @@ void MixerView::showAddMenu(const std::string& kind) {
                     choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
                 }
             }
-        choices.push_back({TRANS("An app..."), "", "app:"});
+        // The apps using audio now, by name; or one typed (an app that isn't running yet).
+        for (const auto& [name, exe] : appChoices()) {
+            const String label = String::fromUTF8(name.c_str()) + "   (" + String::fromUTF8(exe.c_str()) + ")";
+            choices.push_back({label, name, "app:" + exe, 2, true});
+        }
+        choices.push_back({TRANS("Type a name..."), "", "app:", 2, true});
     } else if (kind == "output") {
         choices.push_back({TRANS("Master (this device)"), TRANS("Master").toStdString(), "master"});
         for (const Json& d : model_.devices())
@@ -960,7 +966,19 @@ void MixerView::showAddMenu(const std::string& kind) {
         choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
         choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
     }
-    for (size_t i = 0; i < choices.size(); ++i) menu.addItem(static_cast<int>(i) + 1, choices[i].label);
+    PopupMenu apps;
+    for (size_t i = 0; i < choices.size(); ++i) {
+        if (!choices[i].app) {
+            menu.addItem(static_cast<int>(i) + 1, choices[i].label);
+            continue;
+        }
+        if (choices[i].device == "app:") {
+            if (apps.getNumItems() == 0) apps.addItem(-1, TRANS("No apps are using audio right now"), false);
+            apps.addSeparator();
+        }
+        apps.addItem(static_cast<int>(i) + 1, choices[i].label);
+    }
+    if (kind == "source") menu.addSubMenu(TRANS("An app"), apps);
     Component* button = kind == "source" ? &addSource_ : kind == "channel" ? &addChannel_ : kind == "bus" ? static_cast<Component*>(&addBus_) : &addOutput_;
     menu.showMenuAsync(PopupMenu::Options().withTargetComponent(button), [this, kind, choices](int r) {
         if (r <= 0) return;
@@ -978,6 +996,13 @@ void MixerView::showAddMenu(const std::string& kind) {
         }
         model_.addNode(kind, c.name, c.channels, c.device);
     });
+}
+
+std::vector<std::pair<std::string, std::string>> MixerView::appChoices() {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Json& a : model_.controller().handle(Json{{"cmd", "apps"}}).value("apps", Json::array()))
+        out.push_back({a.value("name", a.value("exe", "")), a.value("exe", "")});
+    return out;
 }
 
 void MixerView::saveScene(const std::string& name) {

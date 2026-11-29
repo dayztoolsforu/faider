@@ -442,6 +442,27 @@ Json Controller::handleOne(const Json& request) {
         const auto cmd = field<std::string>(request, "cmd");
         if (cmd == "graph") {
             reply = graphJson();
+        } else if (cmd == "apps") {
+            // One entry per program (an app with several processes once), by name.
+            Json list = Json::array();
+            if (appLister_) {
+                std::map<std::string, Json> byExe;
+                for (const Json& a : appLister_()) {
+                    std::string key = a.value("exe", "");
+                    for (char& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    if (!key.empty() && !byExe.count(key)) byExe[key] = a;
+                }
+                std::vector<Json> sorted;
+                for (auto& [k, a] : byExe) sorted.push_back(a);
+                std::sort(sorted.begin(), sorted.end(), [](const Json& x, const Json& y) {
+                    std::string a = x.value("name", ""), b = y.value("name", "");
+                    for (char& ch : a) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    for (char& ch : b) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    return a < b;
+                });
+                for (auto& a : sorted) list.push_back(a);
+            }
+            reply["apps"] = list;
         } else if (cmd == "version") {
             reply = {{"version", FAIDER_VERSION}, {"protocol", FAIDER_PROTOCOL_VERSION}};
         } else if (cmd == "apply") {

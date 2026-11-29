@@ -135,7 +135,10 @@ void deviceClock() {
     CHECK(windows::processIsRunning(GetCurrentProcessId()));
     const auto apps = windows::listAudioApps();
     std::printf("%zu apps with audio sessions\n", apps.size());
-    for (const auto& a : apps) CHECK(a.processId != 0 && !a.exe.empty());
+    for (const auto& a : apps) {
+        std::printf("  %s (%s)\n", a.name.c_str(), a.exe.c_str());
+        CHECK(a.processId != 0 && !a.exe.empty() && !a.name.empty());
+    }
 
     host.stop();
     CHECK(!host.running());

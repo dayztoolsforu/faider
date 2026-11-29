@@ -84,7 +84,7 @@ add_library(faider_windows STATIC
     platform/windows/src/MidiInputs.cpp
     platform/windows/src/MediaFile.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version)
 
 # Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
 # ignored). Optional: without it, ASIO drivers are listed but not opened.

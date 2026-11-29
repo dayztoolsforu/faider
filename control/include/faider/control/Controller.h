@@ -24,6 +24,8 @@
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)
 //   {"cmd":"modifiers"}                                built-ins and catalogued plugins
 //   {"cmd":"meters"}                                   every node's levels
+//   {"cmd":"apps"}                                    the apps using audio now (one each, by name): a source's
+//       device is then "app:<exe>"
 //   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}
 //       / {"cmd":"setDefault","device":ID,"role":"console|multimedia|communications"}
 //       / {"cmd":"deviceFormats","device":ID} (the formats it takes) / {"cmd":"setFormat","device":ID,
@@ -109,6 +111,8 @@ public:
     void setMidiDevices(std::vector<std::string> names) { midiDevices_ = std::move(names); }
     // How pads and tape open files (the platform's decoder). Without it they can't load.
     void setAudioOpener(engine::AudioOpener opener) { opener_ = std::move(opener); }
+    // The apps using audio now (the platform's), for {"cmd":"apps"}: each {exe, name, pid}.
+    void setAppLister(std::function<Json()> lister) { appLister_ = std::move(lister); }
     bool learning() const { return learning_.has_value(); }
 
     // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
@@ -171,6 +175,7 @@ private:
     std::map<std::string, Json> scenes_;
     std::map<uint32_t, std::shared_ptr<engine::Recorder>> recordings_;
     engine::AudioOpener opener_;
+    std::function<Json()> appLister_;
     std::map<uint32_t, std::shared_ptr<engine::PadPlayer>> pads_;
     std::map<uint32_t, std::shared_ptr<engine::TapePlayer>> tapes_;
     void bindPlayers();

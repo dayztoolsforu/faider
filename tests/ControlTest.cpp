@@ -138,6 +138,16 @@ void commands() {
     CHECK(!st["slots"][0]["params"][0].contains("choices"));  // (depth: a number)
     CHECK(st["slots"][0]["editor"] == false);
 
+    // The apps using audio: none known without the platform's lister; with it, one per program
+    // (an app with several processes once), by name.
+    CHECK(ok(c, {{"cmd", "apps"}})["apps"].empty());
+    c.setAppLister([] {
+        return Json::array({{{"exe", "spotify.exe"}, {"name", "Spotify"}, {"pid", 30}}, {{"exe", "chrome.exe"}, {"name", "Google Chrome"}, {"pid", 10}},
+                            {{"exe", "Chrome.exe"}, {"name", "Google Chrome"}, {"pid", 11}}, {{"exe", "Discord.exe"}, {"name", "Discord"}, {"pid", 20}}});
+    });
+    const Json apps = ok(c, {{"cmd", "apps"}})["apps"];
+    CHECK(apps.size() == 3 && apps[0]["name"] == "Discord" && apps[1]["name"] == "Google Chrome" && apps[2]["name"] == "Spotify");
+
     // The version: one number everywhere (CMakeLists.txt's), the Stream Deck plugin's manifest too.
     Json v = ok(c, {{"cmd", "version"}});
     CHECK(v["version"] == FAIDER_VERSION && v["protocol"] == FAIDER_PROTOCOL_VERSION);

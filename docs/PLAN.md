@@ -215,6 +215,10 @@ the rest in order.
    - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. 18c. Notices.
      18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,
      Windows audio boost. 18f. Runs with user rights.
+     18g. Simple and Pro modes on the desk (user's choice, 2026-11-29; mockups in the "Faider
+     interface mockups" artifact). Pro: the desk as it is. Simple: the same desk and wires, each
+     strip only On/Off, volume (%) and Playing/Silent/Off; wires carrying sound lit, silent ones
+     dim. No node canvas or routing matrix: they would confuse users.
 6. **Docs and release**
    - 19a. The manual, written for what this version can do (the routing graph, plugin formats and
      Faider as a plugin, extensions, the control protocol, OBS, Stream Deck, MIDI, OSC, the headless

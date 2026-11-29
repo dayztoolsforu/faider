@@ -277,6 +277,15 @@ void fadersAndMutes() {
     CHECK(near(out->channels[0].back(), 0.5f));
     CHECK(near(e.level(NodeId{10}), 1.0f));  // (channel 1 of the script is 2x: the peak is 1.0)
     CHECK(near(e.level(NodeId{1}), 1.0f));   // a source's level: what it plays (it has no fader)
+    // Each side (the script's channel 2 is twice channel 1), a source's too.
+    CHECK(near(e.levels(NodeId{10}).first, 0.5f) && near(e.levels(NodeId{10}).second, 1.0f));
+    CHECK(near(e.levels(NodeId{1}).first, 0.5f) && near(e.levels(NodeId{1}).second, 1.0f));
+    // Panned hard left: the right side falls away (the meters fall about 26 dB a second).
+    CHECK(e.setPan(NodeId{10}, -1.0f) == EngineError::None);
+    for (int i = 0; i < 600; ++i) e.process(kBlock);
+    CHECK(e.levels(NodeId{10}).second < 0.01f && e.levels(NodeId{10}).first > 0.4f);
+    e.setPan(NodeId{10}, 0.0f);
+    for (int i = 0; i < 600; ++i) e.process(kBlock);
 
     // -6.02 dB: the next block ramps from 1 to 0.5 (no step), the one after holds 0.5.
     CHECK(e.setFader(NodeId{10}, -6.0206f) == EngineError::None);

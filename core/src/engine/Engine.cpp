@@ -208,6 +208,13 @@ bool Engine::muted(NodeId node) const {
     return it != states_.end() && it->second->muted.load();
 }
 
+std::pair<float, float> Engine::levels(NodeId node) const {
+    const NodeState* st = nullptr;
+    if (auto s = sourceLevels_.find(node.value); s != sourceLevels_.end()) st = s->second.get();
+    else if (auto it = states_.find(node.value); it != states_.end()) st = it->second.get();
+    return st ? std::pair{st->levelL.load(), st->levelR.load()} : std::pair{0.0f, 0.0f};
+}
+
 float Engine::level(NodeId node) const {
     if (auto s = sourceLevels_.find(node.value); s != sourceLevels_.end()) return s->second->level.load();
     auto it = states_.find(node.value);
@@ -316,6 +323,19 @@ void Engine::process(uint32_t frames) noexcept {
     for (uint32_t done = 0; done < frames; done += maxFrames_) runBlock(*program, std::min(maxFrames_, frames - done));
 }
 
+// A block's peaks into a node's meters: each side, and the louder (falling about 26 dB a second).
+// Mono: one side, shown on both. More than two channels: odd ones left, even ones right.
+void Engine::storeLevels(NodeState& st, const float* side, uint32_t channels, uint32_t frames) const noexcept {
+    const float left = side[0], right = channels > 1 ? side[1] : side[0];
+    const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
+    auto put = [&](std::atomic<float>& meter, float peak) {
+        meter.store(std::max(peak, meter.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+    };
+    put(st.levelL, left);
+    put(st.levelR, right);
+    put(st.level, std::max(left, right));
+}
+
 void Engine::runBlock(Program& program, uint32_t frames) noexcept {
     using graph::MixRule;
     for (size_t s = 0; s < program.steps.size(); ++s) {
@@ -327,11 +347,10 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
         if (ps.kind == graph::NodeKind::Source) {
             if (step.source) step.source->read(step.channels.data(), channels, frames);
             if (NodeState* st = step.state.get()) {  // (its level only: what it plays, before anything)
-                float peak = 0.0f;
+                float side[2] = {0.0f, 0.0f};
                 for (uint32_t c = 0; c < channels; ++c)
-                    for (uint32_t i = 0; i < frames; ++i) peak = std::max(peak, std::fabs(step.channels[c][i]));
-                const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
-                st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+                    for (uint32_t i = 0; i < frames; ++i) side[c & 1] = std::max(side[c & 1], std::fabs(step.channels[c][i]));
+                storeLevels(*st, side, channels, frames);
             }
             if (step.tap) step.tap->write(step.channels.data(), channels, frames);
             continue;
@@ -380,19 +399,20 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
             const float gain = silent || db <= kFaderMin || duck <= -60.0f ? 0.0f : std::pow(10.0f, (db + duck) / 20.0f);
             float sides[2] = {1.0f, 1.0f};
             if (channels == 2) panGains(st->pan.load(std::memory_order_relaxed), sides[0], sides[1]);
-            float peak = 0.0f;
+            float side[2] = {0.0f, 0.0f};  // (after the pan: it shows in the two sides)
             for (uint32_t c = 0; c < channels; ++c) {
                 const float target = gain * (channels == 2 ? sides[c] : 1.0f);
                 const float from = st->applied[c];
+                float peak = 0.0f;
                 for (uint32_t i = 0; i < frames; ++i) {
                     float& v = step.channels[c][i];
                     v *= from + (target - from) * static_cast<float>(i + 1) / static_cast<float>(frames);
                     peak = std::max(peak, std::fabs(v));
                 }
+                side[c & 1] = std::max(side[c & 1], peak);
                 st->applied[c] = target;
             }
-            const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
-            st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+            storeLevels(*st, side, channels, frames);
             if (st->loudness) st->loudness->process(step.channels.data(), frames);
         }
         if (step.tap) step.tap->write(step.channels.data(), channels, frames);

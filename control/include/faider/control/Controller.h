@@ -45,7 +45,7 @@
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)
 //   {"cmd":"modifiers"}                                built-ins and catalogued plugins
-//   {"cmd":"meters"}                                   every node's levels
+//   {"cmd":"meters"}                                   every node's levels (level, left, right: after the pan)
 //   {"cmd":"apps"}                                    the apps using audio now (one each, by name): a source's
 //       device is then "app:<exe>"
 //   {"cmd":"devices"} / {"cmd":"setVolume","device":ID,"value":V} / {"cmd":"setMuted",...}

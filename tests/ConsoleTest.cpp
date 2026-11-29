@@ -829,7 +829,12 @@ void console() {
         CHECK(m->clipped() && std::fabs(m->maxDb()) < 0.05f);
         m->mouseDown(MouseEvent(Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, m, m, Time(), {}, Time(), 1, false));
         CHECK(!m->clipped() && m->maxDb() <= -119.0f);
-        m->setLevel(0.7f);  // (for the snapshot)
+        // Stereo: a side each; the right clipping lights its own light.
+        m->setLevels(0.5f, 1.0f);
+        CHECK(m->stereo() && m->side(0) == 0.5f && m->side(1) == 1.0f && m->clipped(1) && !m->clipped(0));
+        m->reset();
+        m->setLevel(0.7f);
+        CHECK(!m->stereo());
     }
     // (FAIDER_SNAPSHOTS: the desk, Pro and Simple)
     if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
@@ -837,7 +842,7 @@ void console() {
         desk.setSize(1200, 700);
         for (bool simple : {false, true}) {
             desk.setSimple(simple);
-            desk.meter(voice)->setLevel(0.6f);   // (-4.4 dB: into the red)
+            desk.meter(voice)->setLevels(0.6f, 0.15f);  // (panned left: -4.4 and -16.5 dB)
             desk.meter(speakers)->setLevel(0.05f);  // (-26 dB: green)
             FileOutputStream out(File(folder).getChildFile(simple ? "desk-simple.png" : "desk-pro.png"));
             out.setPosition(0);

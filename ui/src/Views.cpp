@@ -227,66 +227,77 @@ float StripMeter::position(float db) {
 
 void StripMeter::reset() {
     maxDb_ = -120.0f;
-    clipped_ = false;
+    clipped_[0] = clipped_[1] = false;
     repaint();
 }
 
-void StripMeter::setLevel(float gain) {
-    const float db = toDb(gain);
+void StripMeter::setLevels(float left, float right, bool stereo) {
     const uint32 now = Time::getMillisecondCounter();
-    bool changed = std::fabs(gain - level_) >= 1.0e-4f;
-    level_ = gain;
-    if (db >= holdDb_ || now - holdAt_ > 1500) {  // (a new peak, or the old one held long enough)
-        changed |= holdDb_ != db;
-        holdDb_ = db;
-        holdAt_ = now;
-    }
-    if (db > maxDb_ + 0.05f) {
-        maxDb_ = db;
-        changed = true;
-    }
-    if (gain >= 0.999f && !clipped_) {
-        clipped_ = true;
-        changed = true;
+    bool changed = stereo != stereo_;
+    stereo_ = stereo;
+    const float in[2] = {left, right};
+    for (int i = 0; i < 2; ++i) {
+        const float db = toDb(in[i]);
+        changed |= std::fabs(in[i] - level_[i]) >= 1.0e-4f;
+        level_[i] = in[i];
+        if (db >= holdDb_[i] || now - holdAt_[i] > 1500) {  // (a new peak, or the old one held long enough)
+            changed |= holdDb_[i] != db;
+            holdDb_[i] = db;
+            holdAt_[i] = now;
+        }
+        if (db > maxDb_ + 0.05f) {
+            maxDb_ = db;
+            changed = true;
+        }
+        if (in[i] >= 0.999f && !clipped_[i]) {
+            clipped_[i] = true;
+            changed = true;
+        }
     }
     if (changed) repaint();
 }
 
 void StripMeter::paint(Graphics& g) {
     auto b = getLocalBounds();
-    auto light = b.removeFromTop(8).reduced(1, 1);
+    auto lights = b.removeFromTop(8);
     b.removeFromTop(3);
     auto readout = b.removeFromBottom(14);
     b.removeFromBottom(3);
-    auto bar = b.removeFromLeft(8);
+    auto bars = b.removeFromLeft(14);
     b.removeFromLeft(3);
     const auto scale = b;
-    const auto barF = bar.toFloat();
-    auto y = [&](float db) { return barF.getBottom() - position(db) * barF.getHeight(); };
-    // The clip light.
-    g.setColour(clipped_ ? colours::hot : colours::hot.withAlpha(0.15f));
-    g.fillRoundedRectangle(light.toFloat(), 2.0f);
-    // The track, then the bar in its zones' colours.
-    g.setColour(Colour(0xff0e0f12));
-    g.fillRoundedRectangle(barF, 2.0f);
-    const float db = toDb(level_);
+    const int sides = stereo_ ? 2 : 1;
+    const int barWidth = stereo_ ? 6 : 14;
     const struct {
         float from, to;
         Colour colour;
     } zones[] = {{-60.0f, -18.0f, colours::good}, {-18.0f, -6.0f, colours::warn}, {-6.0f, 0.0f, colours::hot}};
-    for (const auto& z : zones) {
-        if (db <= z.from) break;
-        const float top = y(std::min(db, z.to)), bottom = y(z.from);
-        g.setColour(z.colour);
-        g.fillRect(barF.getX(), top, barF.getWidth(), bottom - top);
+    for (int i = 0; i < sides; ++i) {
+        const auto bar = bars.withX(bars.getX() + i * (barWidth + 2)).withWidth(barWidth).toFloat();
+        const auto light = lights.withX(bars.getX() + i * (barWidth + 2)).withWidth(barWidth).toFloat().reduced(0.0f, 1.0f);
+        auto y = [&](float db) { return bar.getBottom() - position(db) * bar.getHeight(); };
+        // The clip light, the track, then the bar in its zones' colours.
+        g.setColour(clipped_[i] ? colours::hot : colours::hot.withAlpha(0.15f));
+        g.fillRoundedRectangle(light, 2.0f);
+        g.setColour(Colour(0xff0e0f12));
+        g.fillRoundedRectangle(bar, 2.0f);
+        const float db = toDb(level_[i]);
+        for (const auto& z : zones) {
+            if (db <= z.from) break;
+            const float top = y(std::min(db, z.to)), bottom = y(z.from);
+            g.setColour(z.colour);
+            g.fillRect(bar.getX(), top, bar.getWidth(), bottom - top);
+        }
+        // The peak held.
+        if (holdDb_[i] > -60.0f) {
+            const Colour c = holdDb_[i] > -6.0f ? colours::hot : holdDb_[i] > -18.0f ? colours::warn : colours::good;
+            g.setColour(c.brighter(0.3f));
+            g.fillRect(bar.getX(), y(holdDb_[i]) - 1.0f, bar.getWidth(), 2.0f);
+        }
     }
-    // The peak held.
-    if (holdDb_ > -60.0f) {
-        const Colour c = holdDb_ > -6.0f ? colours::hot : holdDb_ > -18.0f ? colours::warn : colours::good;
-        g.setColour(c.brighter(0.3f));
-        g.fillRect(barF.getX(), y(holdDb_) - 1.0f, barF.getWidth(), 2.0f);
-    }
-    // The scale: a mark and its number.
+    // The scale: a mark and its number; L and R under a stereo pair.
+    const auto barsF = bars.toFloat();
+    auto y = [&](float db) { return barsF.getBottom() - position(db) * barsF.getHeight(); };
     g.setFont(Font(FontOptions(9.0f)));
     for (const int mark : {0, -6, -12, -18, -24, -36, -48, -60}) {
         const float at = y(static_cast<float>(mark));
@@ -300,7 +311,6 @@ void StripMeter::paint(Graphics& g) {
     g.setColour(maxDb_ >= -0.05f ? colours::hot : colours::dim);
     g.drawText(maxDb_ <= -119.0f ? String("-inf") : String(maxDb_, 1), readout, Justification::centred, false);
 }
-
 // ---------------------------------------------------------------- MixerView (the desk)
 namespace {
 constexpr int kLane = 64;          // above the strips: where the wires between them run
@@ -1775,7 +1785,11 @@ void MixerView::updateMeters() {
     }
     for (auto& s : strips_) {
         const std::string key = std::to_string(s->id);
-        s->meter.setLevel(meters.contains(key) ? meters[key].value("level", 0.0f) : 0.0f);
+        // Two sides for a stereo strip (after its pan), one for mono.
+        const Json m = meters.contains(key) ? meters[key] : Json::object();
+        const auto n = model_.node(s->id);
+        if (n && n->value("channels", 2) >= 2) s->meter.setLevels(m.value("left", 0.0f), m.value("right", 0.0f));
+        else s->meter.setLevel(m.value("level", 0.0f));
         // An output's loudness: short-term on the strip; momentary and integrated in its tooltip.
         if (meters.contains(key) && meters[key].contains("loudness")) {
             const Json& l = meters[key]["loudness"];

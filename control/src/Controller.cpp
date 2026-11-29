@@ -824,13 +824,14 @@ Json Controller::handleOne(const Json& request) {
             Json nodes = Json::object();
             for (const auto& n : engine_.graph().nodes()) {
                 auto stack = engine_.stack(n.id);
+                const auto [left, right] = engine_.levels(n.id);
                 if (!stack) {  // a source: what it plays now
-                    nodes[std::to_string(n.id.value)] = {{"level", engine_.level(n.id)}};
+                    nodes[std::to_string(n.id.value)] = {{"level", engine_.level(n.id)}, {"left", left}, {"right", right}};
                     continue;
                 }
                 Json slots = Json::array();
                 for (size_t i = 0; i < stack->size(); ++i) slots.push_back(stack->at(i).level());
-                Json m = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)},
+                Json m = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)}, {"left", left}, {"right", right},
                           {"output", stack->size() ? stack->at(stack->size() - 1).level() : stack->inputLevel()}, {"slots", slots}};
                 if (const auto* l = engine_.loudness(n.id))
                     m["loudness"] = {{"momentary", l->momentary()}, {"shortTerm", l->shortTerm()}, {"integrated", l->integrated()}};

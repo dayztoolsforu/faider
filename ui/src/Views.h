@@ -68,27 +68,31 @@ private:
 };
 
 // A strip's meter: a bar on a dB scale (-60 to 0 dBFS; more room near the top), green to -18,
-// yellow to -6, red above; the scale's marks beside it; the peak held 1.5 s; a clip light (0 dBFS)
-// that stays lit; the highest peak since, as a number. A click on it clears the light and the number.
+// yellow to -6, red above; two side by side for a stereo strip (after its pan, so panning shows);
+// the scale's marks beside them; each side's peak held 1.5 s; a clip light each (0 dBFS) that
+// stays lit; the highest peak since, as a number. A click on it clears the lights and the number.
 class StripMeter : public juce::Component {
 public:
-    void setLevel(float gain);
-    float level() const { return level_; }
+    void setLevel(float gain) { setLevels(gain, gain, false); }  // mono: one bar
+    void setLevels(float left, float right, bool stereo = true);
+    float level() const { return std::max(level_[0], level_[1]); }
+    float side(int i) const { return level_[i & 1]; }
+    bool stereo() const { return stereo_; }
     float maxDb() const { return maxDb_; }  // the highest since a reset (-120: none)
-    bool clipped() const { return clipped_; }
+    bool clipped() const { return clipped_[0] || clipped_[1]; }
+    bool clipped(int i) const { return clipped_[i & 1]; }
     void reset();
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override { reset(); }
     // Where a level sits on the bar: 0 (the bottom, -60 dB) .. 1 (the top, 0 dB).
     static float position(float db);
-    static constexpr int kWidth = 34;  // the bar and its scale
+    static constexpr int kWidth = 38;  // the bars and their scale
 
 private:
-    float level_ = 0.0f, maxDb_ = -120.0f, holdDb_ = -120.0f;
-    juce::uint32 holdAt_ = 0;
-    bool clipped_ = false;
+    float level_[2] = {0.0f, 0.0f}, holdDb_[2] = {-120.0f, -120.0f}, maxDb_ = -120.0f;
+    juce::uint32 holdAt_[2] = {0, 0};
+    bool clipped_[2] = {false, false}, stereo_ = false;
 };
-
 // The desk: the whole console on one page, in the order sound flows. Sources on the left, then the
 // channel strips, the buses and the outputs, with the routes between them drawn as wires. Click a
 // source (or a strip's output jack), then the strip it should feed: the route is made (or, if it's

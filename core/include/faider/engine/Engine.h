@@ -56,6 +56,7 @@ struct NodeState {
     std::atomic<bool> soloCut{false};  // cut by another's solo
     std::atomic<bool> active{true};    // off: no processing, silent
     std::atomic<float> level{0.0f};    // post-fader peak (gain), falling about 26 dB a second
+    std::atomic<float> levelL{0.0f}, levelR{0.0f};  // the same, each side (after the pan)
     std::array<float, graph::kMaxChannels> applied{1, 1, 1, 1, 1, 1, 1, 1};  // (audio thread) each channel's last gain
     std::unique_ptr<Loudness> loudness;  // Outputs only
 };
@@ -137,7 +138,9 @@ public:
     float fader(NodeId node) const;
     bool muted(NodeId node) const;
     float pan(NodeId node) const;
-    float level(NodeId node) const;  // after the fader; a source's: as read (it has no fader)
+    float level(NodeId node) const;
+    // Left and right (after the pan; mono: the same on both).
+    std::pair<float, float> levels(NodeId node) const;  // after the fader; a source's: as read (it has no fader)
     // An Output's loudness (after its fader): null for any other node.
     const Loudness* loudness(NodeId node) const;
     void resetLoudness(NodeId node);
@@ -170,6 +173,7 @@ private:
     EngineError push(const Command& command);
     void drain(Program& program) noexcept;
     void runBlock(Program& program, uint32_t frames) noexcept;
+    void storeLevels(NodeState& st, const float* side, uint32_t channels, uint32_t frames) const noexcept;
     void publish();
 
     double sampleRate_;

@@ -87,9 +87,10 @@ and R (record). While any strip is soloed, the other channels and buses are cut,
 feed or are fed by a soloed one, so a soloed bus still hears its inputs. Outputs are never cut.
 Solo isn't kept with the mix.
 
-**Meters.** Each strip's meter is a bar on a dB scale (0 to -60, with more room for the top 20 dB):
+**Meters.** A stereo strip has two bars, left and right, measured after its pan, so panning shows. Each
+is on a dB scale (0 to -60, with more room for the top 20 dB):
 green below -18, yellow to -6, red above. A line holds the latest peak for 1.5 seconds. The light
-at the top comes on at 0 dBFS and stays on; the number below is the highest peak since. Click the
+over each bar comes on at 0 dBFS and stays on; the number below is the highest peak since. Click the
 meter to clear both. Right-click a strip
 for its menu:
 

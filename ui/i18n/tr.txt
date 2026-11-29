@@ -285,3 +285,7 @@ countries: tr
 "choose a parameter" = "bir parametre seç"
 "choose a scene" = "bir sahne seç"
 "choose a strip" = "bir kanal şeridi seç"
+"Off" = "Kapalı"
+"Pro" = "Pro"
+"Silent" = "Sessiz"
+"Simple" = "Basit"

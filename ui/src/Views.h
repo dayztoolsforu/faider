@@ -152,6 +152,17 @@ public:
     juce::Button& recallButton() { return recall_; }
     void saveScene(const std::string& name);
     void refreshScenes();
+    // Simple: each strip only On/Off, its volume (%) and what it's doing; wires lit while they carry
+    // sound; no sections, pan, recording or routing. Pro: the whole desk. Kept in settings ("mode").
+    void setSimple(bool simple);
+    bool simple() const { return simple_; }
+    juce::Button& simpleButton() { return simpleKey_; }
+    juce::Button& proButton() { return proKey_; }
+    // What a node is doing ("Playing", "Silent", "Off": muted), and whether a route carries sound,
+    // from the last meter reading.
+    juce::String activity(uint32_t node) const;
+    bool carrying(uint32_t from) const;
+    juce::Label* stateLabel(uint32_t node);
 
 private:
     struct Strip;
@@ -190,6 +201,12 @@ private:
     juce::ComboBox scene_, glide_;
     juce::TextButton save_, recall_, undo_, redo_, tools_;
     juce::TextButton addSource_, addChannel_, addBus_, addOutput_;
+    juce::TextButton simpleKey_, proKey_;
+    bool simple_ = false;
+    std::map<uint32_t, float> levels_;  // each node's last level (gain)
+    std::string activity_;               // what was lit (wires drawn again when it changes)
+    void applyMode();                    // shows and hides what the mode has
+    void styleMute(Strip& s);
 };
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:

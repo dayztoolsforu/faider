@@ -288,6 +288,8 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
     Label loudness;
     TextButton mute{"M"}, rec{"R"};
+    Label state;              // Simple: what it's doing
+    bool simple = false;
     std::vector<bool> sections;  // in (true) or out, in order
     bool selected = false, dragging = false;
     Rectangle<int> dots;
@@ -305,7 +307,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
         g.fillRect(getLocalBounds().reduced(1).removeFromTop(3));
         // A dot per section, five to a row (two rows: the FX count says if there are more).
         const float d = 7.0f;
-        for (size_t i = 0; i < sections.size() && i < 10; ++i) {
+        for (size_t i = 0; i < sections.size() && i < 10 && !simple; ++i) {
             const float x = static_cast<float>(dots.getX()) + static_cast<float>(i % 5) * (d + 3.0f);
             const float y = static_cast<float>(dots.getY()) + static_cast<float>(i / 5) * (d + 3.0f);
             g.setColour(sections[i] ? colours::good : colours::line);
@@ -319,6 +321,16 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
         in.setBounds(top.removeFromLeft(14).withSizeKeepingCentre(14, 14));
         out.setBounds(top.removeFromRight(14).withSizeKeepingCentre(14, 14));
         name.setBounds(top);
+        if (simple) {  // On/Off, what it's doing, the volume
+            b.removeFromTop(6);
+            mute.setBounds(b.removeFromTop(32).reduced(2, 0));
+            b.removeFromTop(4);
+            state.setBounds(b.removeFromTop(18));
+            b.removeFromTop(6);
+            meter.setBounds(b.removeFromLeft(12));
+            fader.setBounds(b);
+            return;
+        }
         fx.setBounds(b.removeFromTop(22).reduced(2, 0));
         b.removeFromTop(4);
         // Always room for two rows of dots, the pan and the loudness, so every strip's fader lines up.
@@ -361,9 +373,9 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
 // Click it to start a route from it; a Pads or Tape source opens its controls from its button.
 struct MixerView::Source : Component {
     uint32_t id = 0;
-    String device;
+    String device, state;  // state: Simple shows it in place of the device
     Colour colour;
-    bool armed = false, selected = false, dragging = false;
+    bool armed = false, selected = false, dragging = false, simple = false, playing = false;
     Label name;
     Jack out;
     TextButton open;
@@ -379,9 +391,9 @@ struct MixerView::Source : Component {
             g.setColour(colours::accent);
             g.drawRoundedRectangle(r, 5.0f, armed ? 2.0f : 1.5f);
         }
-        g.setColour(colours::dim);
+        g.setColour(simple && playing ? colours::good : colours::dim);
         g.setFont(Font(FontOptions(11.0f)));
-        g.drawText(device, getLocalBounds().reduced(12, 4).withTrimmedRight(open.isVisible() ? 60 : 16), Justification::bottomLeft, true);
+        g.drawText(simple ? state : device, getLocalBounds().reduced(12, 4).withTrimmedRight(open.isVisible() ? 60 : 16), Justification::bottomLeft, true);
     }
     void resized() override {
         auto b = getLocalBounds().reduced(10, 4);
@@ -463,7 +475,9 @@ struct MixerView::Wires : Component {
             const bool picked = owner.model_.selected() && (from == owner.model_.selected() || to == owner.model_.selected());
             Colour c = colours::forNode(owner.model_.node(from).value_or(Json::object()));
             if (lit) c = colours::accent;
-            g.setColour(c.withAlpha(lit || picked ? 1.0f : 0.6f));
+            // Simple: lit while it carries sound, dim while it doesn't.
+            const float alpha = owner.simple_ ? (owner.carrying(from) ? 1.0f : 0.2f) : lit || picked ? 1.0f : 0.6f;
+            g.setColour(c.withAlpha(alpha));
             if (e.value("key", false)) {
                 Path dashed;
                 const float dashes[] = {5.0f, 4.0f};
@@ -754,8 +768,22 @@ MixerView::MixerView(Model& model, Editors* editors)
             if (r > 0 && r < 9 && onTool) onTool(names[r]);
         });
     };
-    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &scene_, &glide_,
-                                                          &save_, &recall_, &tools_})
+    simpleKey_.setButtonText(TRANS("Simple"));
+    proKey_.setButtonText(TRANS("Pro"));
+    for (TextButton* k : {&simpleKey_, &proKey_}) {
+        k->setClickingTogglesState(true);
+        k->setRadioGroupId(7001);
+        k->setColour(TextButton::buttonOnColourId, colours::accent);
+        k->setColour(TextButton::textColourOnId, colours::background);
+    }
+    simpleKey_.setConnectedEdges(Button::ConnectedOnRight);
+    proKey_.setConnectedEdges(Button::ConnectedOnLeft);
+    simple_ = settings::get("mode") == "simple";
+    (simple_ ? simpleKey_ : proKey_).setToggleState(true, dontSendNotification);
+    simpleKey_.onClick = [this] { setSimple(true); };
+    proKey_.onClick = [this] { setSimple(false); };
+    for (Component* c : std::initializer_list<Component*>{&simpleKey_, &proKey_, &undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_,
+                                                          &scene_, &glide_, &save_, &recall_, &tools_})
         addAndMakeVisible(c);
     viewport_.setViewedComponent(desk_.get(), false);
     viewport_.setScrollBarsShown(false, true);
@@ -840,6 +868,11 @@ Path MixerView::wirePath(uint32_t from, uint32_t to) const {
 
 std::string MixerView::click(uint32_t node) {
     if (!model_.node(node)) return "no such node";
+    if (simple_) {  // (no routing in Simple: a click picks)
+        armed_ = 0;
+        model_.select(node);
+        return {};
+    }
     if (armed_ == 0 || armed_ == node) {
         armed_ = armed_ == node ? 0 : node;
         model_.select(node);
@@ -1057,6 +1090,7 @@ void MixerView::rebuild() {
                 if (!s->fader.isMouseButtonDown()) s->fader.setValue(n->value("fader", 0.0), dontSendNotification);
                 if (!s->pan.isMouseButtonDown()) s->pan.setValue(n->value("pan", 0.0), dontSendNotification);
                 s->mute.setToggleState(n->value("muted", false), dontSendNotification);
+                styleMute(*s);
                 s->selected = model_.selected() == s->id;
                 s->out.lit = armed_ == s->id;
                 s->out.repaint();
@@ -1069,6 +1103,7 @@ void MixerView::rebuild() {
             b->selected = model_.selected() == b->id;
             b->repaint();
         }
+        applyMode();
         layOut();  // (the routes may have changed: their tracks are worked out again)
         return;
     }
@@ -1180,7 +1215,14 @@ void MixerView::rebuild() {
         s->mute.setClickingTogglesState(true);
         s->mute.setToggleState(n.value("muted", false), dontSendNotification);
         s->mute.setColour(TextButton::buttonOnColourId, colours::hot);
-        s->mute.onClick = [this, id, m = &s->mute] { model_.setMute(id, m->getToggleState()); };
+        s->mute.onClick = [this, id, m = &s->mute, st = s.get()] {
+            model_.setMute(id, m->getToggleState());
+            styleMute(*st);
+        };
+        s->state.setJustificationType(Justification::centred);
+        s->state.setFont(Font(FontOptions(12.0f)));
+        s->state.setInterceptsMouseClicks(false, false);
+        s->addChildComponent(s->state);
         s->rec.setClickingTogglesState(true);
         s->rec.setColour(TextButton::buttonOnColourId, colours::hot);
         s->rec.onClick = [this, id, name = str(n, "name"), r = &s->rec] {
@@ -1207,7 +1249,98 @@ void MixerView::rebuild() {
     }
     desk_->addAndMakeVisible(*wires_);
     wires_->toFront(false);
+    applyMode();
     layOut();
+}
+
+void MixerView::setSimple(bool simple) {
+    simple_ = simple;
+    settings::set("mode", simple ? "simple" : "pro");
+    (simple ? simpleKey_ : proKey_).setToggleState(true, dontSendNotification);
+    armed_ = 0;
+    if (simple && drawer_) {  // (no sections in Simple)
+        drawer_.reset();
+        drawerNode_ = 0;
+        drawerShown_ = drawerTarget_ = 0.0f;
+    }
+    applyMode();
+    resized();
+}
+
+void MixerView::styleMute(Strip& s) {
+    if (simple_) {
+        // On (not muted) lit; Off dark.
+        const bool off = s.mute.getToggleState();
+        s.mute.setButtonText(off ? TRANS("Off") : TRANS("On"));
+        s.mute.setColour(TextButton::buttonColourId, colours::good);
+        s.mute.setColour(TextButton::buttonOnColourId, colours::raised);
+        s.mute.setColour(TextButton::textColourOffId, colours::background);
+        s.mute.setColour(TextButton::textColourOnId, colours::dim);
+    } else {
+        s.mute.setButtonText("M");
+        s.mute.removeColour(TextButton::buttonColourId);
+        s.mute.setColour(TextButton::buttonOnColourId, colours::hot);
+        s.mute.removeColour(TextButton::textColourOffId);
+        s.mute.removeColour(TextButton::textColourOnId);
+    }
+}
+
+void MixerView::applyMode() {
+    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &glide_, &save_})
+        c->setVisible(!simple_);
+    if (palette_) palette_->setVisible(!simple_);
+    for (auto& s : strips_) {
+        s->simple = simple_;
+        for (Component* c : std::initializer_list<Component*>{&s->fx, &s->pan, &s->rec, &s->loudness}) c->setVisible(!simple_);
+        s->state.setVisible(simple_);
+        if (simple_) {
+            // The volume as the fader's place along its travel.
+            s->fader.textFromValueFunction = [f = &s->fader](double v) {
+                return String(roundToInt(f->valueToProportionOfLength(v) * 100.0)) + "%";
+            };
+            s->fader.valueFromTextFunction = [f = &s->fader](const String& text) {
+                return f->proportionOfLengthToValue(jlimit(0.0, 1.0, text.retainCharacters("0123456789.").getDoubleValue() / 100.0));
+            };
+            s->fader.setTextValueSuffix({});  // (JUCE adds it after the text function too)
+        } else {
+            s->fader.textFromValueFunction = nullptr;
+            s->fader.valueFromTextFunction = nullptr;
+            s->fader.setTextValueSuffix(" dB");
+        }
+        s->fader.updateText();
+        styleMute(*s);
+        s->resized();
+        s->repaint();
+    }
+    for (auto& b : sources_) {
+        b->simple = simple_;
+        b->repaint();
+    }
+    activity_.clear();
+    updateMeters();
+}
+
+namespace {
+constexpr float kSounding = 0.001f;  // -60 dB: below it, silent
+}
+
+String MixerView::activity(uint32_t node) const {
+    const auto n = model_.node(node);
+    if (!n) return {};
+    if (n->value("muted", false)) return TRANS("Off");
+    const auto it = levels_.find(node);
+    return it != levels_.end() && it->second > kSounding ? TRANS("Playing") : TRANS("Silent");
+}
+
+bool MixerView::carrying(uint32_t from) const {
+    const auto it = levels_.find(from);
+    return it != levels_.end() && it->second > kSounding;  // (a strip's level is after its fader and mute)
+}
+
+Label* MixerView::stateLabel(uint32_t node) {
+    for (auto& s : strips_)
+        if (s->id == node) return &s->state;
+    return nullptr;
 }
 
 void MixerView::layOut() {
@@ -1403,6 +1536,9 @@ void MixerView::resized() {
     auto bar = b.removeFromTop(30).reduced(0, 2);
     // Buttons as wide as their words (they're longer in some languages).
     auto fit = [&](TextButton& t, int least) { return std::max(least, t.getBestWidthForHeight(bar.getHeight()) + 8); };
+    simpleKey_.setBounds(bar.removeFromLeft(fit(simpleKey_, 64)));
+    proKey_.setBounds(bar.removeFromLeft(fit(proKey_, 52)));
+    bar.removeFromLeft(16);
     undo_.setBounds(bar.removeFromLeft(fit(undo_, 64)));
     bar.removeFromLeft(4);
     redo_.setBounds(bar.removeFromLeft(fit(redo_, 64)));
@@ -1418,8 +1554,10 @@ void MixerView::resized() {
     save_.setBounds(bar.removeFromRight(fit(save_, 120) + 8).reduced(4, 0));
     scene_.setBounds(bar.removeFromRight(std::min(180, std::max(100, bar.getWidth()))));
     b.removeFromTop(4);
-    palette_->setBounds(b.removeFromRight(240));
-    b.removeFromRight(6);
+    if (!simple_) {  // (Simple has no Sections list: the desk takes the room)
+        palette_->setBounds(b.removeFromRight(240));
+        b.removeFromRight(6);
+    }
     viewport_.setBounds(b);
     layOut();
 }
@@ -1438,6 +1576,33 @@ void MixerView::timerCallback() {
 
 void MixerView::updateMeters() {
     const Json meters = model_.meters();
+    levels_.clear();
+    for (auto it = meters.begin(); it != meters.end(); ++it)
+        levels_[static_cast<uint32_t>(std::stoul(it.key()))] = it->value("level", 0.0f);
+    if (simple_) {
+        // What each is doing, and the wires again when what's lit has changed.
+        std::string lit;
+        for (auto& s : strips_) {
+            const String a = activity(s->id);
+            s->state.setText(a, dontSendNotification);
+            s->state.setColour(Label::textColourId, a == TRANS("Playing") ? colours::good : colours::dim);
+            lit += a.toStdString() + ";";
+        }
+        for (auto& b : sources_) {
+            const String a = activity(b->id);
+            const bool playing = a == TRANS("Playing");
+            if (b->state != a || b->playing != playing) {
+                b->state = a;
+                b->playing = playing;
+                b->repaint();
+            }
+            lit += a.toStdString() + ";";
+        }
+        if (lit != activity_) {
+            activity_ = lit;
+            wires_->repaint();
+        }
+    }
     for (auto& s : strips_) {
         const std::string key = std::to_string(s->id);
         s->meter.setLevel(meters.contains(key) ? meters[key].value("level", 0.0f) : 0.0f);

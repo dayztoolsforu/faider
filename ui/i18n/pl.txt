@@ -285,3 +285,7 @@ countries: pl
 "choose a parameter" = "wybierz parametr"
 "choose a scene" = "wybierz scenę"
 "choose a strip" = "wybierz tor"
+"Off" = "Wył."
+"Pro" = "Pro"
+"Silent" = "Cisza"
+"Simple" = "Prosty"

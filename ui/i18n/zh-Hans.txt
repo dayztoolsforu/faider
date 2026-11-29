@@ -285,3 +285,7 @@ countries: cn sg
 "choose a parameter" = "选择参数"
 "choose a scene" = "选择场景"
 "choose a strip" = "选择通道条"
+"Off" = "关"
+"Pro" = "专业"
+"Silent" = "无声"
+"Simple" = "简单"

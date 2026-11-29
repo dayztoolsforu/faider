@@ -285,3 +285,7 @@ countries: de at ch
 "choose a parameter" = "wähle einen Parameter"
 "choose a scene" = "wähle eine Szene"
 "choose a strip" = "wähle einen Kanalzug"
+"Off" = "Aus"
+"Pro" = "Pro"
+"Silent" = "Still"
+"Simple" = "Einfach"

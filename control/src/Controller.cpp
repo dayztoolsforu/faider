@@ -649,7 +649,10 @@ Json Controller::handleOne(const Json& request) {
             Json nodes = Json::object();
             for (const auto& n : engine_.graph().nodes()) {
                 auto stack = engine_.stack(n.id);
-                if (!stack) continue;
+                if (!stack) {  // a source: what it plays now
+                    nodes[std::to_string(n.id.value)] = {{"level", engine_.level(n.id)}};
+                    continue;
+                }
                 Json slots = Json::array();
                 for (size_t i = 0; i < stack->size(); ++i) slots.push_back(stack->at(i).level());
                 Json m = {{"input", stack->inputLevel()}, {"level", engine_.level(n.id)},

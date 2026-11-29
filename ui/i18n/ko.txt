@@ -285,3 +285,7 @@ countries: ko
 "choose a parameter" = "파라미터 선택"
 "choose a scene" = "장면 선택"
 "choose a strip" = "스트립 선택"
+"Off" = "끔"
+"Pro" = "프로"
+"Silent" = "무음"
+"Simple" = "간단"

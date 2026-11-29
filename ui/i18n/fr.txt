@@ -285,3 +285,7 @@ countries: fr be ca ch
 "choose a parameter" = "choisis un paramètre"
 "choose a scene" = "choisis une scène"
 "choose a strip" = "choisis une tranche"
+"Off" = "Désactivé"
+"Pro" = "Pro"
+"Silent" = "Silencieux"
+"Simple" = "Simple"

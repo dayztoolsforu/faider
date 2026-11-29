@@ -98,6 +98,19 @@ recordings, players, device changes, and MIDI, OSC and OBS settings.
 
 **Tools.** The Tools menu opens Settings at a page, and the mini mixer and the overlay.
 
+**Simple and Pro.** The switch at the top left. Pro is the whole desk. Simple keeps the same desk
+and wires, with less on each strip:
+
+| Simple shows | What |
+|---|---|
+| On / Off | The strip on or muted |
+| Volume | The fader, as a percentage of its travel |
+| Playing / Silent / Off | What the strip or source is doing now |
+| Wires | Lit while they carry sound, dim while they don't |
+
+Sections, pan, recording, the Sections list, adding and routing are in Pro. Faider remembers the
+mode.
+
 ## Sources
 
 | Source | What |

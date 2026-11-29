@@ -415,6 +415,7 @@ void hotkeys() {
     CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "talk"}, {"node", 1}}}})["ok"] == false);  // (a source)
     CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "talk"}, {"node", 77}}}})["ok"] == false);
     CHECK(ok(c, {{"cmd", "hotkeys"}})["hotkeys"].size() == 3);
+    CHECK(ok(c, {{"cmd", "meters"}})["meters"]["1"].contains("level"));  // (a source's level too)
     // Hold to talk: on while held, off again when let go.
     ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
     ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});

@@ -537,6 +537,33 @@ void console() {
         CHECK(overlay.sceneKeys() == before);
     }
 
+    // Simple and Pro: Simple hides sections, pan, recording and routing; each strip is On/Off, its
+    // volume in % and what it's doing. Pro brings it all back. The mode is kept in settings.
+    {
+        auto& desk = main.mixer();
+        model.setMute(voice, false);
+        model.dispatchPendingMessages();
+        CHECK(!desk.simple());
+        desk.simpleButton().onClick();
+        CHECK(desk.simple() && ui::settings::get("mode") == "simple");
+        CHECK(!desk.fxButton(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.stateLabel(voice)->isVisible());
+        CHECK(desk.mute(voice)->getButtonText() == "On");
+        CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("%"));
+        desk.updateMeters();
+        CHECK(desk.stateLabel(voice)->getText() == "Silent" && desk.activity(mic) == "Silent" && !desk.carrying(mic));
+        desk.mute(voice)->setToggleState(true, dontSendNotification);
+        desk.mute(voice)->onClick();
+        CHECK(engine.muted(graph::NodeId{voice}) && desk.mute(voice)->getButtonText() == "Off" && desk.activity(voice) == "Off");
+        CHECK(desk.click(mic).empty() && desk.armed() == 0);  // (no routing in Simple)
+        desk.proButton().onClick();
+        CHECK(!desk.simple() && ui::settings::get("mode") == "pro");
+        CHECK(desk.fxButton(voice)->isVisible() && desk.pan(voice)->isVisible() && !desk.stateLabel(voice)->isVisible());
+        CHECK(desk.mute(voice)->getButtonText() == "M");
+        CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("dB"));
+        model.setMute(voice, false);
+        model.dispatchPendingMessages();
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

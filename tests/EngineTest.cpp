@@ -276,6 +276,7 @@ void fadersAndMutes() {
     e.process(kBlock);
     CHECK(near(out->channels[0].back(), 0.5f));
     CHECK(near(e.level(NodeId{10}), 1.0f));  // (channel 1 of the script is 2x: the peak is 1.0)
+    CHECK(near(e.level(NodeId{1}), 1.0f));   // a source's level: what it plays (it has no fader)
 
     // -6.02 dB: the next block ramps from 1 to 0.5 (no step), the one after holds 0.5.
     CHECK(e.setFader(NodeId{10}, -6.0206f) == EngineError::None);

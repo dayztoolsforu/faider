@@ -285,3 +285,7 @@ countries: ja
 "choose a parameter" = "パラメーターを選択"
 "choose a scene" = "シーンを選択"
 "choose a strip" = "ストリップを選択"
+"Off" = "オフ"
+"Pro" = "プロ"
+"Silent" = "無音"
+"Simple" = "シンプル"

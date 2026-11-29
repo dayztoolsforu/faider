@@ -285,3 +285,7 @@ countries: br pt
 "choose a parameter" = "escolha um parâmetro"
 "choose a scene" = "escolha uma cena"
 "choose a strip" = "escolha uma faixa"
+"Off" = "Desligado"
+"Pro" = "Pro"
+"Silent" = "Silêncio"
+"Simple" = "Simples"

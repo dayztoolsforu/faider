@@ -285,3 +285,7 @@ countries: nl be
 "choose a parameter" = "kies een parameter"
 "choose a scene" = "kies een scène"
 "choose a strip" = "kies een strip"
+"Off" = "Uit"
+"Pro" = "Pro"
+"Silent" = "Stil"
+"Simple" = "Eenvoudig"

@@ -285,3 +285,7 @@ countries: se fi
 "choose a parameter" = "välj en parameter"
 "choose a scene" = "välj en scen"
 "choose a strip" = "välj en kanalremsa"
+"Off" = "Av"
+"Pro" = "Pro"
+"Silent" = "Tyst"
+"Simple" = "Enkel"

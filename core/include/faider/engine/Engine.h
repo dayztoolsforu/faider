@@ -124,7 +124,7 @@ public:
     float fader(NodeId node) const;
     bool muted(NodeId node) const;
     float pan(NodeId node) const;
-    float level(NodeId node) const;  // after the fader
+    float level(NodeId node) const;  // after the fader; a source's: as read (it has no fader)
     // An Output's loudness (after its fader): null for any other node.
     const Loudness* loudness(NodeId node) const;
     void resetLoudness(NodeId node);
@@ -164,6 +164,7 @@ private:
     graph::Graph graph_;
     std::map<uint32_t, std::shared_ptr<modifiers::Stack>> stacks_;
     std::map<uint32_t, std::shared_ptr<NodeState>> states_;
+    std::map<uint32_t, std::shared_ptr<NodeState>> sourceLevels_;  // sources: only their level (no fader, pan or mute)
     std::map<uint32_t, std::shared_ptr<SourcePort>> sources_;
     std::map<uint32_t, std::shared_ptr<OutputPort>> outputs_;
     std::map<uint32_t, std::shared_ptr<OutputPort>> taps_;

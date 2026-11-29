@@ -285,3 +285,7 @@ countries: es mx ar co cl pe
 "choose a parameter" = "elige un parámetro"
 "choose a scene" = "elige una escena"
 "choose a strip" = "elige una tira"
+"Off" = "Apagado"
+"Pro" = "Pro"
+"Silent" = "Silencio"
+"Simple" = "Sencillo"

@@ -53,6 +53,7 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     // thread is past every Program that used them).
     std::erase_if(stacks_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(states_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
+    std::erase_if(sourceLevels_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(sources_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(outputs_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
     std::erase_if(taps_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
@@ -64,6 +65,8 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
             auto state = std::make_shared<NodeState>();
             if (n.kind == graph::NodeKind::Output) state->loudness = std::make_unique<Loudness>(sampleRate_, n.channels);
             states_[n.id.value] = std::move(state);
+        } else if (n.kind == graph::NodeKind::Source && !sourceLevels_.count(n.id.value)) {
+            sourceLevels_[n.id.value] = std::make_shared<NodeState>();
         }
     publish();
     return std::nullopt;
@@ -169,6 +172,7 @@ bool Engine::muted(NodeId node) const {
 }
 
 float Engine::level(NodeId node) const {
+    if (auto s = sourceLevels_.find(node.value); s != sourceLevels_.end()) return s->second->level.load();
     auto it = states_.find(node.value);
     return it == states_.end() ? 0.0f : it->second->level.load();
 }
@@ -228,6 +232,7 @@ void Engine::publish() {
         if (auto it = sources_.find(ps.id.value); it != sources_.end()) step.source = it->second;
         if (auto it = outputs_.find(ps.id.value); it != outputs_.end()) step.output = it->second;
         if (auto it = states_.find(ps.id.value); it != states_.end()) step.state = it->second;
+        if (auto it = sourceLevels_.find(ps.id.value); it != sourceLevels_.end()) step.state = it->second;
         if (auto it = taps_.find(ps.id.value); it != taps_.end()) step.tap = it->second;
         for (const graph::PlanInput& in : ps.inputs) {
             const graph::PlanStep& from = program->plan.steps[in.step];
@@ -284,6 +289,13 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
 
         if (ps.kind == graph::NodeKind::Source) {
             if (step.source) step.source->read(step.channels.data(), channels, frames);
+            if (NodeState* st = step.state.get()) {  // (its level only: what it plays, before anything)
+                float peak = 0.0f;
+                for (uint32_t c = 0; c < channels; ++c)
+                    for (uint32_t i = 0; i < frames; ++i) peak = std::max(peak, std::fabs(step.channels[c][i]));
+                const float fall = std::pow(10.0f, -26.0f * static_cast<float>(frames / sampleRate_) / 20.0f);
+                st->level.store(std::max(peak, st->level.load(std::memory_order_relaxed) * fall), std::memory_order_relaxed);
+            }
             if (step.tap) step.tap->write(step.channels.data(), channels, frames);
             continue;
         }

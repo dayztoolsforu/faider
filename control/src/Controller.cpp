@@ -905,6 +905,10 @@ Json Controller::handleOne(const Json& request) {
             oscTargets_.push_back({host, static_cast<uint16_t>(port), meters});
         } else if (cmd == "oscSync") {
             oscSync();
+        } else if (cmd == "oscLog") {
+            Json messages = Json::array();
+            for (const Json& m : oscLog_) messages.push_back(m);
+            reply["messages"] = messages;
         } else if (cmd == "oscTargetRemove") {
             const auto index = field<size_t>(request, "index");
             if (index >= oscTargets_.size()) return fail("no such target");
@@ -1159,11 +1163,32 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
     return fromOsc(m);  // (the addresses by id)
 }
 
+// One OSC message in: run, and logged with what came of it (Settings > Automation shows the log).
+void Controller::serveOsc(const OscMessage& m) {
+    std::string args;
+    for (const auto& a : m.args) {
+        if (!args.empty()) args += " ";
+        if (auto* i = std::get_if<int32_t>(&a)) args += std::to_string(*i);
+        else if (auto* f = std::get_if<float>(&a)) args += Json(*f).dump();
+        else if (auto* b = std::get_if<bool>(&a)) args += *b ? "T" : "F";
+        else if (auto* s = std::get_if<std::string>(&a)) args += "\"" + *s + "\"";
+    }
+    Json entry = {{"address", m.address}, {"args", args}};
+    if (auto command = oscCommand(m)) {
+        const Json reply = handle(*command);
+        entry["result"] = reply.value("ok", false) ? std::string("ok") : reply.value("error", std::string("refused"));
+    } else {
+        entry["result"] = "unknown";
+    }
+    oscLog_.push_back(std::move(entry));
+    while (oscLog_.size() > 50) oscLog_.pop_front();
+}
+
 void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
         for (const auto& m : ws->take()) ws->send(m.client, handle(m.text));
     if (osc)
         for (const auto& m : osc->take())
-            if (auto command = oscCommand(m)) handle(*command);
+            serveOsc(m);
     if (obs_->connected()) obsBridge_->pump(0);  // OBS events -> Faider commands (which may add events)
     std::vector<Json> events;
     events.swap(pending_);

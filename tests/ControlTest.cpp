@@ -526,6 +526,7 @@ void oscFeedback() {
             if (m.address == address) return &m;
         return nullptr;
     };
+    const graph::NodeId voice10{10};
     // A fader moved: its dB and its volume, by name.
     ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -12.0f}});
     auto got = collect([&](const auto& g) { return find(g, "/faider/strip/Voice/volume") != nullptr; });
@@ -550,6 +551,20 @@ void oscFeedback() {
     got = collect([&](const auto& g) { return find(g, "/faider/source/Mic/activity") != nullptr; });
     CHECK(find(got, "/faider/strip/Voice/level") && find(got, "/faider/source/Mic/level"));
     CHECK(find(got, "/faider/source/Mic/activity") && std::get<std::string>(find(got, "/faider/source/Mic/activity")->args[0]) == "silent");
+    // What came in, logged with what came of it (a real packet, through serve).
+    control::OscServer in;
+    CHECK(in.start(0, error));
+    control::sendOsc("127.0.0.1", in.port(), {"/faider/strip/Voice/mute", {true}});
+    control::sendOsc("127.0.0.1", in.port(), {"/faider/nothing", {int32_t{1}}});
+    Json log;
+    for (int i = 0; i < 200 && log.size() < 2; ++i) {
+        c.serve(nullptr, &in);
+        log = ok(c, {{"cmd", "oscLog"}})["messages"];
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(log.size() == 2 && log[0]["address"] == "/faider/strip/Voice/mute" && log[0]["args"] == "T" && log[0]["result"] == "ok");
+    CHECK(log[1]["result"] == "unknown" && e.muted(voice10));
+    in.stop();
     // Kept in a session, with its rate.
     const Json s = ok(c, {{"cmd", "session"}})["session"];
     CHECK(s["oscTargets"][0]["meters"] == 30);

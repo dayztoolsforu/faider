@@ -53,6 +53,7 @@
 //       /mute, /on, /pan, /section/<n>/in, /section/<n>/<p>: the addresses OSC takes, below). With
 //       "meters" (1..30 a second): /faider/strip/<name>/level f:0..1 and /activity s:playing|silent|off,
 //       sources' as /faider/source/<name>/...
+//   {"cmd":"oscLog"}                                 the last 50 OSC messages in: {address, args, result: "ok"|why|"unknown"}
 //   {"cmd":"oscSync"} (OSC: /faider/sync)            every strip's state, by name, to every target
 //   {"cmd":"obsConnect","host"?,"port"?,"password"?} / {"cmd":"obsStatus"} / {"cmd":"obsRules"}
 //       / {"cmd":"obsRuleAdd","from":"obs","event":E,"match":{...},"command":{...}}
@@ -85,6 +86,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -125,6 +127,8 @@ public:
 
     // Answers everything waiting on the servers (either may be null), then housekeeping.
     void serve(WebSocketServer* ws, OscServer* osc);
+    // One OSC message: run (by oscCommand) and logged (oscLog). serve does it for each that came in.
+    void serveOsc(const OscMessage& message);
     // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step.
     void tick();
 
@@ -229,6 +233,7 @@ private:
     };
     std::vector<OscTarget> oscTargets_;
     std::string recordFolder_;
+    std::deque<Json> oscLog_;  // the last OSC messages in (newest last)
     std::string oscName(uint32_t node) const;                  // a node's name, fit for an OSC address
     std::vector<OscMessage> namedOsc(const Json& event) const;  // an event's messages by name
     void oscSync();

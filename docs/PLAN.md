@@ -214,7 +214,7 @@ the rest in order.
    - Automation (added 2026-11-29, user: "osc controlling or otherwise"; first, before 14a):
      17e. OSC by name for everything (strips, routes, scenes, pads, tape, recording, sections,
      /faider/cmd). *(done)* 17f. OSC feedback (values, optional meters and activity, /faider/sync). *(done)*
-     17g. Settings > Automation: OSC port and targets, OBS connection and rules, an OSC monitor.
+     17g. Settings > Automation: OSC port and targets, OBS connection and rules, an OSC monitor. *(done)*
      Then 17a (macros and triggers), 17h. Ducking as a trigger rule (Voice playing: Music -12 dB),
      17i. Control-surface templates (TouchOSC / Open Stage Control from the mix).
 5. **Setup and everyday use**

@@ -489,6 +489,54 @@ private:
     int capturing_ = -1;
 };
 
+// Settings > Automation. OSC: the port Faider listens on, where changes go (with meters if wanted),
+// what came in. OBS: the connection (the password is never kept) and its rules, with forms for the
+// two common ones (an OBS scene recalls a Faider scene; a strip's mute mutes an OBS input).
+class AutomationView : public juce::Component, private juce::Timer {
+public:
+    explicit AutomationView(Model& model);
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    // The console's: the OSC port now, and changing it (empty: done; else why not).
+    std::function<int()> oscPort;
+    std::function<std::string(int port)> setOscPort;
+    // For checks.
+    juce::TextEditor& portBox() { return port_; }
+    juce::Button& applyPortButton() { return applyPort_; }
+    juce::TextEditor& targetHostBox() { return host_; }
+    juce::TextEditor& targetPortBox() { return targetPort_; }
+    juce::ComboBox& metersBox() { return meters_; }
+    juce::Button& addTargetButton() { return addTarget_; }
+    size_t targets() const { return targets_.size(); }
+    juce::Button* removeTargetButton(size_t i);
+    juce::String monitorText() const { return monitor_.getText(); }
+    juce::TextEditor& obsHostBox() { return obsHost_; }
+    juce::TextEditor& obsPasswordBox() { return obsPassword_; }
+    juce::Label& obsStateLabel() { return obsState_; }
+    juce::TextEditor& obsSceneBox() { return obsScene_; }
+    juce::ComboBox& faiderSceneBox() { return faiderScene_; }
+    juce::Button& addSceneRuleButton() { return addSceneRule_; }
+    juce::ComboBox& stripBox() { return strip_; }
+    juce::TextEditor& obsInputBox() { return obsInput_; }
+    juce::Button& addMuteRuleButton() { return addMuteRule_; }
+    size_t rules() const { return rules_.size(); }
+    juce::String ruleText(size_t i) const;
+    juce::Button* removeRuleButton(size_t i);
+
+private:
+    struct Row;
+    void timerCallback() override { refresh(); }
+    Model& model_;
+    juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_;
+    juce::TextEditor port_, host_, targetPort_, obsHost_, obsPort_, obsPassword_, obsScene_, obsInput_;
+    juce::TextButton applyPort_, addTarget_, connect_, addSceneRule_, addMuteRule_;
+    juce::ComboBox meters_, faiderScene_, strip_;
+    std::vector<std::unique_ptr<Row>> targets_, rules_;
+    std::vector<uint32_t> stripIds_;
+    std::string shape_;
+};
+
 // The mini mixer (tray, hotkey or Tools): a fader, meter and mute for each strip ticked In mini
 // mixer on its menu (the outputs if none). Open brings up the console; Pin keeps it on top.
 class MiniMixer : public juce::Component, private juce::ChangeListener, private juce::Timer {
@@ -613,6 +661,7 @@ public:
     SettingsView& settings() { return settings_; }
     SettingsPanel& settingsPanel() { return settingsPanel_; }
     HotkeysView& hotkeys() { return hotkeys_; }
+    AutomationView& automation() { return automation_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
@@ -640,6 +689,7 @@ private:
     MidiView midi_;
     SettingsView settings_;
     HotkeysView hotkeys_;
+    AutomationView automation_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

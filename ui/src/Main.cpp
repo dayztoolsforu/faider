@@ -201,7 +201,8 @@ public:
         savePlugins();
         std::string error;
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
-        if (osc_.start(7291, error)) info += "  |  OSC 7291";
+        oscPort_ = ui::settings::getInt("oscPort", 7291);
+        if (osc_.start(static_cast<uint16_t>(oscPort_), error)) info += "  |  OSC " + std::to_string(oscPort_);
 
         controller_->setMidiDevices(midi_.openAll());
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
@@ -216,6 +217,20 @@ public:
             else if (model_) model_->report(TRANS("Restart failed").toStdString());
         };
         content->setAudioSystem(&audio_);
+        content->automation().oscPort = [this] { return oscPort_; };
+        content->automation().setOscPort = [this](int port) -> std::string {
+            // Listening on the new port, or (if it can't) on the old one again.
+            osc_.stop();
+            std::string why;
+            if (!osc_.start(static_cast<uint16_t>(port), why)) {
+                std::string ignored;
+                osc_.start(static_cast<uint16_t>(oscPort_), ignored);
+                return TRANS("Port %1: %2").replace("%1", String(port)).replace("%2", String(why)).toStdString();
+            }
+            oscPort_ = port;
+            ui::settings::set("oscPort", port);
+            return {};
+        };
         main_ = content;
         content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("In use") : String(); };
         content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
@@ -437,6 +452,7 @@ private:
     std::unique_ptr<MiniWindow> mini_;
     std::unique_ptr<ui::Overlay> overlay_;
     uint64_t ticks_ = 0;
+    int oscPort_ = 7291;
 };
 
 }  // namespace

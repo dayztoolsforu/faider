@@ -760,12 +760,13 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(2, TRANS("Plugins"));
         menu.addItem(3, TRANS("MIDI"));
         menu.addItem(6, TRANS("Hotkeys"));
+        menu.addItem(9, TRANS("Automation"));
         menu.addSeparator();
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay"};
-            if (r > 0 && r < 9 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation"};
+            if (r > 0 && r < 10 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -2951,6 +2952,269 @@ ComboBox* HotkeysView::targetBox(size_t row) { return row < rows_.size() ? &rows
 ComboBox* HotkeysView::padBox(size_t row) { return row < rows_.size() ? &rows_[row]->pad : nullptr; }
 Label* HotkeysView::statusLabel(size_t row) { return row < rows_.size() ? &rows_[row]->status : nullptr; }
 
+// ---------------------------------------------------------------- AutomationView
+
+struct AutomationView::Row : Component {
+    Label text;
+    TextButton remove;
+    Row() {
+        remove.setButtonText(TRANS("Remove"));
+        addAndMakeVisible(text);
+        addAndMakeVisible(remove);
+    }
+    void resized() override {
+        auto b = getLocalBounds();
+        remove.setBounds(b.removeFromRight(80).reduced(0, 3));
+        text.setBounds(b);
+    }
+};
+
+AutomationView::AutomationView(Model& model) : model_(model) {
+    for (auto [label, text] : {std::pair{&oscTitle_, "OSC"}, {&obsTitle_, "OBS"}}) {
+        label->setText(text, dontSendNotification);
+        label->setFont(Font(FontOptions(15.0f, Font::bold)));
+    }
+    for (auto [label, text] : {std::pair{&targetsTitle_, TRANS("Targets")}, {&monitorTitle_, TRANS("Received")}, {&rulesTitle_, TRANS("Rules")}}) {
+        label->setText(text.toUpperCase(), dontSendNotification);
+        label->setFont(Font(FontOptions(11.0f, Font::bold)));
+        label->setColour(Label::textColourId, colours::dim);
+    }
+    portLabel_.setText(TRANS("Port"), dontSendNotification);
+    port_.setInputRestrictions(5, "0123456789");
+    applyPort_.setButtonText(TRANS("Apply"));
+    applyPort_.onClick = [this] {
+        const int p = port_.getText().getIntValue();
+        if (p < 1 || p > 65535) return model_.report(TRANS("Port: 1-65535").toStdString());
+        if (!setOscPort) return;
+        if (const std::string why = setOscPort(p); !why.empty()) model_.report(why);
+        refresh();
+    };
+    host_.setTextToShowWhenEmpty(TRANS("Host"), colours::dim);
+    host_.setText("127.0.0.1", dontSendNotification);
+    targetPort_.setTextToShowWhenEmpty(TRANS("Port"), colours::dim);
+    targetPort_.setInputRestrictions(5, "0123456789");
+    meters_.addItemList({TRANS("No meters"), TRANS("Meters 10/s"), TRANS("Meters 30/s")}, 1);
+    meters_.setSelectedId(1, dontSendNotification);
+    addTarget_.setButtonText(TRANS("Add"));
+    addTarget_.onClick = [this] {
+        static const int rates[] = {0, 10, 30};
+        if (model_.run(Json{{"cmd", "oscTargetAdd"}, {"host", host_.getText().trim().toStdString()}, {"port", targetPort_.getText().getIntValue()},
+                            {"meters", rates[std::max(0, meters_.getSelectedItemIndex())]}}).empty())
+            targetPort_.clear();
+        refresh();
+    };
+    monitor_.setJustificationType(Justification::topLeft);
+    monitor_.setFont(Font(FontOptions(Font::getDefaultMonospacedFontName(), 12.0f, Font::plain)));
+    monitor_.setColour(Label::backgroundColourId, colours::panel);
+    obsHost_.setTextToShowWhenEmpty(TRANS("Host"), colours::dim);
+    obsPort_.setTextToShowWhenEmpty(TRANS("Port"), colours::dim);
+    obsPort_.setInputRestrictions(5, "0123456789");
+    obsPassword_.setTextToShowWhenEmpty(TRANS("Password"), colours::dim);
+    obsPassword_.setPasswordCharacter(static_cast<juce_wchar>(0x2022));
+    connect_.setButtonText(TRANS("Connect"));
+    connect_.onClick = [this] {
+        model_.run(Json{{"cmd", "obsConnect"}, {"host", obsHost_.getText().trim().toStdString()}, {"port", obsPort_.getText().getIntValue()},
+                        {"password", obsPassword_.getText().toStdString()}});
+        obsPassword_.clear();  // (never kept)
+        refresh();
+    };
+    obsScene_.setTextToShowWhenEmpty(TRANS("OBS scene"), colours::dim);
+    faiderScene_.setTextWhenNothingSelected(TRANS("Scene..."));
+    addSceneRule_.setButtonText(TRANS("Add"));
+    addSceneRule_.onClick = [this] {
+        const String scene = obsScene_.getText().trim();
+        if (scene.isEmpty() || faiderScene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene").toStdString());
+        model_.run(Json{{"cmd", "obsRuleAdd"}, {"from", "obs"}, {"event", "CurrentProgramSceneChanged"}, {"match", {{"sceneName", scene.toStdString()}}},
+                        {"command", {{"cmd", "sceneRecall"}, {"name", faiderScene_.getText().toStdString()}}}});
+        obsScene_.clear();
+        refresh();
+    };
+    strip_.setTextWhenNothingSelected(TRANS("Strip..."));
+    obsInput_.setTextToShowWhenEmpty(TRANS("OBS input"), colours::dim);
+    addMuteRule_.setButtonText(TRANS("Add"));
+    addMuteRule_.onClick = [this] {
+        const int s = strip_.getSelectedItemIndex();
+        const String input = obsInput_.getText().trim();
+        if (s < 0 || input.isEmpty()) return model_.report(TRANS("choose a strip").toStdString());
+        model_.run(Json{{"cmd", "obsRuleAdd"}, {"from", "faider"}, {"match", {{"event", "mute"}, {"node", stripIds_[static_cast<size_t>(s)]}}},
+                        {"request", "SetInputMute"}, {"data", {{"inputName", input.toStdString()}, {"inputMuted", "$muted"}}}});
+        obsInput_.clear();
+        refresh();
+    };
+    obsState_.setColour(Label::textColourId, colours::dim);
+    for (TextEditor* e : {&port_, &host_, &targetPort_, &obsHost_, &obsPort_, &obsPassword_, &obsScene_, &obsInput_}) {
+        e->setJustification(Justification::centredLeft);
+        e->setIndents(8, 0);
+    }
+    for (Component* c : std::initializer_list<Component*>{&oscTitle_, &obsTitle_, &targetsTitle_, &monitorTitle_, &rulesTitle_, &portLabel_,
+                                                          &monitor_, &obsState_, &port_, &host_, &targetPort_, &obsHost_, &obsPort_,
+                                                          &obsPassword_, &obsScene_, &obsInput_, &applyPort_, &addTarget_, &connect_,
+                                                          &addSceneRule_, &addMuteRule_, &meters_, &faiderScene_, &strip_})
+        addAndMakeVisible(c);
+    const Json status = model_.controller().handle(Json{{"cmd", "obsStatus"}});
+    obsHost_.setText(String::fromUTF8(status.value("host", std::string("127.0.0.1")).c_str()), dontSendNotification);
+    obsPort_.setText(String(status.value("port", 4455)), dontSendNotification);
+    refresh();
+    startTimer(250);
+}
+
+Button* AutomationView::removeTargetButton(size_t i) { return i < targets_.size() ? &targets_[i]->remove : nullptr; }
+Button* AutomationView::removeRuleButton(size_t i) { return i < rules_.size() ? &rules_[i]->remove : nullptr; }
+String AutomationView::ruleText(size_t i) const { return i < rules_.size() ? rules_[i]->text.getText() : String(); }
+
+void AutomationView::refresh() {
+    auto& c = model_.controller();
+    if (oscPort && !port_.hasKeyboardFocus(false)) port_.setText(String(oscPort()), dontSendNotification);
+    const Json targets = c.handle(Json{{"cmd", "oscTargets"}}).value("targets", Json::array());
+    const Json rules = c.handle(Json{{"cmd", "obsRules"}});
+    const Json scenes = c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
+    const Json nodes = model_.graph()["nodes"];
+    const std::string shape = targets.dump() + rules.dump() + scenes.dump() + nodes.dump();
+    if (shape != shape_) {
+        shape_ = shape;
+        auto nameOf = [&](uint32_t id) {
+            for (const Json& n : nodes)
+                if (n["id"].get<uint32_t>() == id) return str(n, "name");
+            return String(static_cast<int>(id));
+        };
+        targets_.clear();
+        for (size_t i = 0; i < targets.size(); ++i) {
+            const Json& t = targets[i];
+            auto row = std::make_unique<Row>();
+            const int m = t.value("meters", 0);
+            row->text.setText(String::fromUTF8(t.value("host", std::string()).c_str()) + ":" + String(t.value("port", 0)) +
+                                  (m > 0 ? "   " + TRANS("Meters") + " " + String(m) + "/s" : String()),
+                              dontSendNotification);
+            row->remove.onClick = [this, i] {
+                model_.run(Json{{"cmd", "oscTargetRemove"}, {"index", i}});
+                refresh();
+            };
+            addAndMakeVisible(*row);
+            targets_.push_back(std::move(row));
+        }
+        rules_.clear();
+        auto addRule = [&](const String& text, const char* from, size_t index) {
+            auto row = std::make_unique<Row>();
+            row->text.setText(text, dontSendNotification);
+            row->remove.onClick = [this, from, index] {
+                model_.run(Json{{"cmd", "obsRuleRemove"}, {"from", from}, {"index", index}});
+                refresh();
+            };
+            addAndMakeVisible(*row);
+            rules_.push_back(std::move(row));
+        };
+        const String arrow = String::fromUTF8("  \xe2\x86\x92  ");
+        const Json fromObs = rules.value("fromObs", Json::array()), fromFaider = rules.value("fromFaider", Json::array());
+        for (size_t i = 0; i < fromObs.size(); ++i) {
+            const Json& r = fromObs[i];
+            const std::string event = r.value("event", "");
+            const Json command = r.value("command", Json::object());
+            const String text = event == "CurrentProgramSceneChanged" && command.value("cmd", "") == "sceneRecall"
+                                    ? "OBS " + str(r.value("match", Json::object()), "sceneName") + arrow + str(command, "name")
+                                    : "OBS " + String(event) + arrow + String(command.value("cmd", std::string()));
+            addRule(text, "obs", i);
+        }
+        for (size_t i = 0; i < fromFaider.size(); ++i) {
+            const Json& r = fromFaider[i];
+            const Json match = r.value("match", Json::object());
+            const String text = match.value("event", "") == "mute" && match.contains("node") && r.value("request", "") == "SetInputMute"
+                                    ? nameOf(match["node"].get<uint32_t>()) + " " + TRANS("Mute") + arrow + "OBS " + str(r.value("data", Json::object()), "inputName")
+                                    : String(match.value("event", std::string())) + arrow + "OBS " + String(r.value("request", std::string()));
+            addRule(text, "faider", i);
+        }
+        const String scene = faiderScene_.getText();
+        faiderScene_.clear(dontSendNotification);
+        for (size_t i = 0; i < scenes.size(); ++i) {
+            faiderScene_.addItem(String::fromUTF8(scenes[i].get<std::string>().c_str()), static_cast<int>(i) + 1);
+            if (faiderScene_.getItemText(static_cast<int>(i)) == scene) faiderScene_.setSelectedId(static_cast<int>(i) + 1, dontSendNotification);
+        }
+        const int was = strip_.getSelectedItemIndex();
+        strip_.clear(dontSendNotification);
+        stripIds_.clear();
+        for (const Json& n : nodes)
+            if (n["kind"] != "source") {
+                stripIds_.push_back(n["id"]);
+                strip_.addItem(str(n, "name"), static_cast<int>(stripIds_.size()));
+            }
+        if (was >= 0 && was < static_cast<int>(stripIds_.size())) strip_.setSelectedItemIndex(was, dontSendNotification);
+        resized();
+    }
+    // The last messages in, newest first.
+    const Json log = c.handle(Json{{"cmd", "oscLog"}}).value("messages", Json::array());
+    String text;
+    for (size_t i = log.size(); i-- > 0 && log.size() - i <= 14;) {
+        const Json& m = log[i];
+        const std::string result = m.value("result", "");
+        text << String::fromUTF8(m.value("address", std::string()).c_str()) << "  " << String::fromUTF8(m.value("args", std::string()).c_str())
+             << (result == "ok" ? String() : "   (" + (result == "unknown" ? TRANS("unknown") : String::fromUTF8(result.c_str())) + ")") << "\n";
+    }
+    monitor_.setText(text, dontSendNotification);
+    const bool connected = c.handle(Json{{"cmd", "obsStatus"}}).value("connected", false);
+    obsState_.setText(connected ? TRANS("Connected") : TRANS("Not connected"), dontSendNotification);
+    obsState_.setColour(Label::textColourId, connected ? colours::good : colours::dim);
+}
+
+void AutomationView::resized() {
+    auto b = getLocalBounds().reduced(16, 14);
+    auto left = b.removeFromLeft((b.getWidth() - 24) / 2);
+    b.removeFromLeft(24);
+    auto right = b;
+    auto line = [](Rectangle<int>& col, int h = 30) {
+        auto r = col.removeFromTop(h);
+        col.removeFromTop(6);
+        return r;
+    };
+    // OSC
+    oscTitle_.setBounds(line(left, 24));
+    auto r = line(left);
+    portLabel_.setBounds(r.removeFromLeft(50));
+    port_.setBounds(r.removeFromLeft(90));
+    r.removeFromLeft(8);
+    applyPort_.setBounds(r.removeFromLeft(80));
+    left.removeFromTop(6);
+    targetsTitle_.setBounds(line(left, 18));
+    for (auto& t : targets_) t->setBounds(line(left));
+    r = line(left);
+    host_.setBounds(r.removeFromLeft(140));
+    r.removeFromLeft(6);
+    targetPort_.setBounds(r.removeFromLeft(70));
+    r.removeFromLeft(6);
+    addTarget_.setBounds(r.removeFromRight(70));
+    r.removeFromRight(6);
+    meters_.setBounds(r);
+    left.removeFromTop(6);
+    monitorTitle_.setBounds(line(left, 18));
+    monitor_.setBounds(left);
+    // OBS
+    obsTitle_.setBounds(line(right, 24));
+    r = line(right);
+    obsHost_.setBounds(r.removeFromLeft(130));
+    r.removeFromLeft(6);
+    obsPort_.setBounds(r.removeFromLeft(64));
+    r.removeFromLeft(6);
+    connect_.setBounds(r.removeFromRight(86));
+    r.removeFromRight(6);
+    obsPassword_.setBounds(r);
+    obsState_.setBounds(line(right, 20));
+    right.removeFromTop(6);
+    rulesTitle_.setBounds(line(right, 18));
+    for (auto& rule : rules_) rule->setBounds(line(right));
+    r = line(right);
+    obsScene_.setBounds(r.removeFromLeft(150));
+    r.removeFromLeft(6);
+    addSceneRule_.setBounds(r.removeFromRight(70));
+    r.removeFromRight(6);
+    faiderScene_.setBounds(r);
+    r = line(right);
+    strip_.setBounds(r.removeFromLeft(150));
+    r.removeFromLeft(6);
+    addMuteRule_.setBounds(r.removeFromRight(70));
+    r.removeFromRight(6);
+    obsInput_.setBounds(r);
+}
+
+void AutomationView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- MiniMixer
 
 struct MiniMixer::Column : Component {
@@ -3374,7 +3638,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
@@ -3382,6 +3646,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
     settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
+    settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
         if (tool == "mini" || tool == "overlay") {
@@ -3416,6 +3681,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "midi") midi_.refresh();
     if (page == "devices") devices_.refresh();
     if (page == "hotkeys") hotkeys_.refresh();
+    if (page == "automation") automation_.refresh();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {

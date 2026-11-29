@@ -581,6 +581,69 @@ void console() {
         model.dispatchPendingMessages();
     }
 
+    // Settings > Automation: the OSC port (changed through the console), targets, what came in;
+    // OBS rules from the two forms, shown by name and removable.
+    {
+        auto& page = main.automation();
+        int port = 7291;
+        page.oscPort = [&] { return port; };
+        page.setOscPort = [&](int p) -> std::string {
+            if (p == 1) return "in use";
+            port = p;
+            return {};
+        };
+        main.openTool("automation");
+        page.refresh();
+        CHECK(page.portBox().getText() == "7291");
+        page.portBox().setText("9000", dontSendNotification);
+        page.applyPortButton().onClick();
+        CHECK(port == 9000);
+        page.portBox().setText("1", dontSendNotification);
+        page.applyPortButton().onClick();
+        CHECK(port == 9000 && model.lastError() == "in use");
+        page.targetPortBox().setText("9001", dontSendNotification);
+        page.metersBox().setSelectedItemIndex(2, dontSendNotification);
+        page.addTargetButton().onClick();
+        CHECK(page.targets() == 1);
+        auto targets = controller.handle(control::Json{{"cmd", "oscTargets"}})["targets"];
+        CHECK(targets.size() == 1 && targets[0]["port"] == 9001 && targets[0]["meters"] == 30);
+        page.removeTargetButton(0)->onClick();
+        CHECK(page.targets() == 0 && controller.handle(control::Json{{"cmd", "oscTargets"}})["targets"].empty());
+        controller.serveOsc({"/faider/strip/Voice/fader", {-3.0f}});
+        page.refresh();
+        CHECK(page.monitorText().contains("/faider/strip/Voice/fader"));
+        model.setFader(voice, 0.0f);
+        // An OBS scene recalls a Faider scene; a strip's mute mutes an OBS input.
+        CHECK(page.obsStateLabel().getText() == "Not connected");
+        page.obsSceneBox().setText("Gaming", dontSendNotification);
+        page.faiderSceneBox().setSelectedItemIndex(0, dontSendNotification);
+        const String scene = page.faiderSceneBox().getText();
+        page.addSceneRuleButton().onClick();
+        page.stripBox().setSelectedItemIndex(0, dontSendNotification);
+        const String strip = page.stripBox().getText();
+        page.obsInputBox().setText("Mic/Aux", dontSendNotification);
+        page.addMuteRuleButton().onClick();
+        CHECK(page.rules() == 2);
+        CHECK(page.ruleText(0) == String::fromUTF8("OBS Gaming  \xe2\x86\x92  ") + scene);
+        CHECK(page.ruleText(1) == strip + String::fromUTF8(" Mute  \xe2\x86\x92  OBS Mic/Aux"));
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            controller.handle(control::Json{{"cmd", "oscTargetAdd"}, {"host", "192.168.1.20"}, {"port", 8000}, {"meters", 10}});
+            page.refresh();
+            page.setSize(990, 700);
+            FileOutputStream out(File(folder).getChildFile("automation.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(page.createComponentSnapshot(page.getLocalBounds()), out);
+            controller.handle(control::Json{{"cmd", "oscTargetRemove"}, {"index", 0}});
+            page.refresh();
+        }
+        const auto rules = controller.handle(control::Json{{"cmd", "obsRules"}});
+        CHECK(rules["fromFaider"][0]["data"]["inputMuted"] == "$muted");
+        page.removeRuleButton(0)->onClick();
+        page.removeRuleButton(0)->onClick();
+        CHECK(page.rules() == 0);
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

@@ -229,6 +229,7 @@ Tools > Settings. One window, a page for each:
 | Plugins | Scan folders, the plugin list, failed plugins |
 | MIDI | Mappings and learn |
 | Hotkeys | System-wide keys |
+| Automation | OSC (port, targets, what came in) and OBS (connection, rules) |
 
 **Audio.**
 
@@ -295,7 +296,7 @@ The full form of each command is in `control/include/faider/control/Controller.h
 
 ### OSC
 
-OSC comes in on UDP port 7291. Strips, sources and scenes are named in the address: case, spaces,
+OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in). Strips, sources and scenes are named in the address: case, spaces,
 `_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's id works too. Where a strip
 and a source share a name, the strip is meant. Sections and pads count from 1.
 
@@ -350,8 +351,10 @@ both directions:
 - **Faider to OBS:** when a Faider event matches, make an OBS request. For example, when the mic
   channel is muted, mute the mic in OBS.
 
-Rules are set through the protocol (`obsRuleAdd`). The console has no OBS page yet. The OBS
-password is used to connect and never stored.
+Settings > Automation connects to OBS and lists the rules, with forms for the two common ones:
+an OBS scene recalls a Faider scene, and a strip's mute mutes an OBS input. Other rules are set
+through the protocol (`obsRuleAdd`) and listed there too. The OBS password is used to connect and
+never stored.
 
 ### Stream Deck
 

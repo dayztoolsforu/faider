@@ -101,6 +101,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   are ignored by one-shot addresses. The addresses by id still work.
 - OSC feedback by name (the addresses OSC takes), /faider/sync for a surface that has just started,
   and meters per target (level and playing/silent/off, 1-30 a second), kept in sessions.
+- Settings > Automation: the OSC port, OSC targets (with meters), the last OSC messages in (and what
+  came of each: {"cmd":"oscLog"}), the OBS connection and its rules, with forms for an OBS scene
+  recalling a Faider scene and a strip's mute muting an OBS input.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

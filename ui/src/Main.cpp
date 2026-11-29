@@ -218,7 +218,8 @@ public:
         std::string error;
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
         oscPort_ = ui::settings::getInt("oscPort", 7291);
-        if (osc_.start(static_cast<uint16_t>(oscPort_), error)) info += "  |  OSC " + std::to_string(oscPort_);
+        oscNetwork_ = ui::settings::getInt("oscNetwork", 0) != 0;
+        if (osc_.start(static_cast<uint16_t>(oscPort_), error, oscNetwork_)) info += "  |  OSC " + std::to_string(oscPort_);
 
         controller_->setMidiDevices(midi_.openAll());
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
@@ -250,14 +251,29 @@ public:
         };
         content->setAudioSystem(&audio_);
         content->mix().setStore(&store_);
+        content->automation().oscNetwork = [this] { return oscNetwork_; };
+        content->automation().setOscNetwork = [this](bool on) -> std::string {
+            // The same port, for this PC only or for other devices too (Windows may ask to allow it).
+            osc_.stop();
+            std::string why;
+            if (!osc_.start(static_cast<uint16_t>(oscPort_), why, on)) {
+                std::string ignored;
+                osc_.start(static_cast<uint16_t>(oscPort_), ignored, oscNetwork_);
+                return why;
+            }
+            oscNetwork_ = on;
+            ui::settings::set("oscNetwork", on ? 1 : 0);
+            log_.add(on ? "OSC from other devices: on" : "OSC from other devices: off");
+            return {};
+        };
         content->automation().oscPort = [this] { return oscPort_; };
         content->automation().setOscPort = [this](int port) -> std::string {
             // Listening on the new port, or (if it can't) on the old one again.
             osc_.stop();
             std::string why;
-            if (!osc_.start(static_cast<uint16_t>(port), why)) {
+            if (!osc_.start(static_cast<uint16_t>(port), why, oscNetwork_)) {
                 std::string ignored;
-                osc_.start(static_cast<uint16_t>(oscPort_), ignored);
+                osc_.start(static_cast<uint16_t>(oscPort_), ignored, oscNetwork_);
                 return TRANS("Port %1: %2").replace("%1", String(port)).replace("%2", String(why)).toStdString();
             }
             oscPort_ = port;
@@ -490,6 +506,7 @@ private:
     ui::SessionStore store_{sessionFile().getParentDirectory()};
     ui::EventLog log_{sessionFile().getParentDirectory().getChildFile("logs")};
     int oscPort_ = 7291;
+    bool oscNetwork_ = false;
 };
 
 }  // namespace

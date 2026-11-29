@@ -477,9 +477,10 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
 
 // A source's block: where sound comes from (a device, an app, what a device plays, pads, tape).
 // Click it to start a route from it; a Pads or Tape source opens its controls from its button.
-struct MixerView::Source : Component {
+struct MixerView::Source : Component, SettableTooltipClient {
     uint32_t id = 0;
     String device, state;  // state: Simple shows it in place of the device
+    // (SettableTooltipClient: its node number, for Stream Deck and scripts)
     Colour colour;
     bool armed = false, selected = false, dragging = false, simple = false, playing = false;
     Label name;
@@ -1285,6 +1286,7 @@ void MixerView::rebuild() {
                     : device.rfind("app:", 0) == 0 ? String::fromUTF8(device.substr(4).c_str())
                                                    : String();
         b->name.setText(str(n, "name"), dontSendNotification);
+        b->setTooltip(TRANS("Node %1").replace("%1", String(n["id"].get<uint32_t>())));
         b->name.setFont(Font(FontOptions(14.0f)));
         b->name.setInterceptsMouseClicks(false, false);
         b->addAndMakeVisible(b->name);
@@ -1318,6 +1320,7 @@ void MixerView::rebuild() {
         s->kind = n["kind"];
         s->colour = colours::forNode(n);
         s->name.setText(str(n, "name"), dontSendNotification);
+        s->setTooltip(TRANS("Node %1").replace("%1", String(n["id"].get<uint32_t>())));
         s->name.setJustificationType(Justification::centred);
         s->name.setFont(Font(FontOptions(13.0f)));
         s->name.setMinimumHorizontalScale(0.6f);
@@ -1797,7 +1800,7 @@ void MixerView::updateMeters() {
             const float s3 = l.value("shortTerm", -120.0f);
             s->loudness.setText(text(s3) + " LUFS", dontSendNotification);
             s->loudness.setColour(Label::textColourId, s3 > -9.0f ? colours::hot : s3 > -14.0f ? colours::warn : colours::dim);
-            s->setTooltip(TRANS("Loudness") + ": M " + text(l.value("momentary", -120.0f)) + "  S " + text(s3) + "  I " +
+            s->setTooltip(TRANS("Node %1").replace("%1", String(s->id)) + "   " + TRANS("Loudness") + ": M " + text(l.value("momentary", -120.0f)) + "  S " + text(s3) + "  I " +
                           text(l.value("integrated", -120.0f)) + " LUFS");
         }
     }
@@ -3191,6 +3194,18 @@ AutomationView::AutomationView(Model& model) : model_(model) {
         if (const std::string why = setOscPort(p); !why.empty()) model_.report(why);
         refresh();
     };
+    network_.setButtonText(TRANS("From other devices"));
+    network_.onClick = [this] {
+        if (!setOscNetwork) return;
+        if (const std::string why = setOscNetwork(network_.getToggleState()); !why.empty()) model_.report(why);
+        refresh();
+    };
+    // This PC's addresses on the network: what a tablet sends to.
+    StringArray addresses;
+    for (const auto& a : IPAddress::getAllAddresses(false))
+        if (a != IPAddress::local() && !a.toString().startsWith("169.254")) addresses.add(a.toString());
+    address_.setText(addresses.isEmpty() ? String() : TRANS("This PC") + ": " + addresses.joinIntoString(", "), dontSendNotification);
+    address_.setColour(Label::textColourId, colours::dim);
     host_.setTextToShowWhenEmpty(TRANS("Host"), colours::dim);
     host_.setText("127.0.0.1", dontSendNotification);
     targetPort_.setTextToShowWhenEmpty(TRANS("Port"), colours::dim);
@@ -3249,7 +3264,7 @@ AutomationView::AutomationView(Model& model) : model_(model) {
         e->setIndents(8, 0);
     }
     for (Component* c : std::initializer_list<Component*>{&oscTitle_, &obsTitle_, &targetsTitle_, &monitorTitle_, &rulesTitle_, &portLabel_,
-                                                          &monitor_, &obsState_, &port_, &host_, &targetPort_, &obsHost_, &obsPort_,
+                                                          &monitor_, &obsState_, &network_, &address_, &port_, &host_, &targetPort_, &obsHost_, &obsPort_,
                                                           &obsPassword_, &obsScene_, &obsInput_, &applyPort_, &addTarget_, &connect_,
                                                           &addSceneRule_, &addMuteRule_, &meters_, &faiderScene_, &strip_})
         addAndMakeVisible(c);
@@ -3267,6 +3282,8 @@ String AutomationView::ruleText(size_t i) const { return i < rules_.size() ? rul
 void AutomationView::refresh() {
     auto& c = model_.controller();
     if (oscPort && !port_.hasKeyboardFocus(false)) port_.setText(String(oscPort()), dontSendNotification);
+    if (oscNetwork) network_.setToggleState(oscNetwork(), dontSendNotification);
+    address_.setVisible(network_.getToggleState());
     const Json targets = c.handle(Json{{"cmd", "oscTargets"}}).value("targets", Json::array());
     const Json rules = c.handle(Json{{"cmd", "obsRules"}});
     const Json scenes = c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
@@ -3373,6 +3390,9 @@ void AutomationView::resized() {
     port_.setBounds(r.removeFromLeft(90));
     r.removeFromLeft(8);
     applyPort_.setBounds(r.removeFromLeft(80));
+    r = line(left);
+    network_.setBounds(r.removeFromLeft(190));
+    address_.setBounds(r);
     left.removeFromTop(6);
     targetsTitle_.setBounds(line(left, 18));
     for (auto& t : targets_) t->setBounds(line(left));

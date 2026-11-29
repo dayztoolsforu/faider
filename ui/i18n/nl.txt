@@ -345,3 +345,6 @@ countries: nl be
 "Switch on" = "Inschakelen"
 "spacer" = "ruimte"
 "switch" = "aan/uit"
+"From other devices" = "Van andere apparaten"
+"Node %1" = "Knooppunt %1"
+"This PC" = "Deze pc"

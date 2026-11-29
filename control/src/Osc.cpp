@@ -123,14 +123,15 @@ std::string buildOsc(const OscMessage& m) {
     return out + body;
 }
 
-bool OscServer::start(uint16_t port, std::string& error) {
+bool OscServer::start(uint16_t port, std::string& error, bool network) {
     stop();
     static WinsockUser winsock;
     SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_addr.s_addr = htonl(network ? INADDR_ANY : INADDR_LOOPBACK);  // (network: other devices too)
+    network_ = network;
     if (s == INVALID_SOCKET || bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == SOCKET_ERROR) {
         if (s != INVALID_SOCKET) closesocket(s);
         error = "OSC port " + std::to_string(port) + " is in use";

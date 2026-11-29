@@ -530,6 +530,11 @@ public:
     // The console's: the OSC port now, and changing it (empty: done; else why not).
     std::function<int()> oscPort;
     std::function<std::string(int port)> setOscPort;
+    // And whether other devices (a tablet) may send it OSC, and changing that.
+    std::function<bool()> oscNetwork;
+    std::function<std::string(bool on)> setOscNetwork;
+    juce::ToggleButton& networkToggle() { return network_; }
+    juce::String addressText() const { return address_.getText(); }
     // For checks.
     juce::TextEditor& portBox() { return port_; }
     juce::Button& applyPortButton() { return applyPort_; }
@@ -557,7 +562,8 @@ private:
     struct Row;
     void timerCallback() override { refresh(); }
     Model& model_;
-    juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_;
+    juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_, address_;
+    juce::ToggleButton network_;
     juce::TextEditor port_, host_, targetPort_, obsHost_, obsPort_, obsPassword_, obsScene_, obsInput_;
     juce::TextButton applyPort_, addTarget_, connect_, addSceneRule_, addMuteRule_;
     juce::ComboBox meters_, faiderScene_, strip_;

@@ -345,3 +345,6 @@ countries: br pt
 "Switch on" = "Ligar"
 "spacer" = "espaço"
 "switch" = "liga/desliga"
+"From other devices" = "De outros dispositivos"
+"Node %1" = "Nó %1"
+"This PC" = "Este PC"

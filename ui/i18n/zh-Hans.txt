@@ -345,3 +345,6 @@ countries: cn sg
 "Switch on" = "开启"
 "spacer" = "空隙"
 "switch" = "开关"
+"From other devices" = "来自其他设备"
+"Node %1" = "节点 %1"
+"This PC" = "此电脑"

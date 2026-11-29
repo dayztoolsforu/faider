@@ -345,3 +345,6 @@ countries: it ch
 "Switch on" = "Accendi"
 "spacer" = "spazio"
 "switch" = "accensione"
+"From other devices" = "Da altri dispositivi"
+"Node %1" = "Nodo %1"
+"This PC" = "Questo PC"

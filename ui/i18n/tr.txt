@@ -345,3 +345,6 @@ countries: tr
 "Switch on" = "Aç"
 "spacer" = "boşluk"
 "switch" = "aç/kapat"
+"From other devices" = "Diğer aygıtlardan"
+"Node %1" = "Düğüm %1"
+"This PC" = "Bu bilgisayar"

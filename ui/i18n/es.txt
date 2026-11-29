@@ -345,3 +345,6 @@ countries: es mx ar co cl pe
 "Switch on" = "Encender"
 "spacer" = "espacio"
 "switch" = "encendido"
+"From other devices" = "Desde otros dispositivos"
+"Node %1" = "Nodo %1"
+"This PC" = "Este PC"

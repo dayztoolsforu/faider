@@ -594,9 +594,21 @@ void console() {
             port = p;
             return {};
         };
+        bool network = false;
+        page.oscNetwork = [&] { return network; };
+        page.setOscNetwork = [&](bool on) -> std::string {
+            network = on;
+            return {};
+        };
         main.openTool("automation");
         page.refresh();
-        CHECK(page.portBox().getText() == "7291");
+        CHECK(page.portBox().getText() == "7291" && !page.networkToggle().getToggleState());
+        page.networkToggle().setToggleState(true, dontSendNotification);
+        page.networkToggle().onClick();
+        CHECK(network && page.networkToggle().getToggleState());
+        page.networkToggle().setToggleState(false, dontSendNotification);
+        page.networkToggle().onClick();
+        CHECK(!network);
         page.portBox().setText("9000", dontSendNotification);
         page.applyPortButton().onClick();
         CHECK(port == 9000);
@@ -807,6 +819,9 @@ void console() {
     // Strips as wide as their content: room for M S R, wider for a longer name, never huge.
     {
         auto& desk = main.mixer();
+        // Each strip says its node number (Stream Deck and scripts need it).
+        auto* tip = dynamic_cast<SettableTooltipClient*>(desk.fader(voice)->getParentComponent());
+        CHECK(tip && tip->getTooltip().contains(String(static_cast<int>(voice))));
         CHECK(desk.nodeBounds(voice).getWidth() >= 96 && desk.nodeBounds(voice).getWidth() <= 150);
         CHECK(desk.mute(voice)->getWidth() >= 24);
         model.rename(speakers, "Headset and speakers");

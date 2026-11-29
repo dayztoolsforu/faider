@@ -495,7 +495,7 @@ flowchart LR
         <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
         <ol class="steps">
           <li><input type="checkbox" id="sd-1"><label for="sd-1">In Stream Deck, find the <b>Faider</b> category and drag an action onto a key.</label></li>
-          <li><input type="checkbox" id="sd-2"><label for="sd-2"><b>Set parameter</b>: Node, Slot, Parameter, Value. <b>Toggle section</b>: Node, Slot. <b>Mute device</b>: Device id.</label></li>
+          <li><input type="checkbox" id="sd-2"><label for="sd-2"><b>Set parameter</b>: Node, Slot, Parameter, Value. <b>Toggle section</b>: Node, Slot. <b>Mute device</b>: Device id.<span class="sub">A strip's node number is in its tooltip: hover over the strip.</span></label></li>
           <li><input type="checkbox" id="sd-3"><label for="sd-3">Press the key and watch the strip in Faider.</label></li>
         </ol>
       </div>
@@ -515,7 +515,8 @@ flowchart LR
         <h3>OSC apps (TouchOSC, Open Stage Control, a DAW)</h3>
         <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
         <ol class="steps">
-          <li><input type="checkbox" id="os-1"><label for="os-1">Point the app's OSC output at <code>127.0.0.1</code>, port <code>7291</code> (Settings &gt; Automation can change the port).</label></li>
+          <li><input type="checkbox" id="os-0"><label for="os-0">For a tablet or phone: Settings &gt; Automation &gt; tick <b>From other devices</b>.<span class="sub">The page shows this PC's address. If Windows asks, allow Faider on private networks. An app on this PC doesn't need it.</span></label></li>
+          <li><input type="checkbox" id="os-1"><label for="os-1">Point the app's OSC output at this PC (<code>127.0.0.1</code> from the same PC, or the address shown), port <code>7291</code>.</label></li>
           <li><input type="checkbox" id="os-2"><label for="os-2">Give each control an address from the builder below, for example <code>/faider/strip/Voice/fader</code>.</label></li>
           <li><input type="checkbox" id="os-3"><label for="os-3">For feedback: Settings &gt; Automation &gt; Targets: the app's host and its receive port, and meters if wanted. <b>Add</b>.</label></li>
           <li><input type="checkbox" id="os-4"><label for="os-4">Have the app send <code>/faider/sync</code> when it starts, so its controls show Faider's current state.</label></li>
@@ -553,13 +554,14 @@ ws.onmessage = (m) => console.log(JSON.parse(m.data));  // replies and events</c
       <div class="guide" data-guide="headless" role="tabpanel" hidden>
         <h3>A streaming PC with no screen</h3>
         <p><code>faider.exe</code> runs the same engine and protocol without a window.</p>
-<pre><code>faider [--clock] [--master &lt;device id&gt;] [--port &lt;ws&gt;] [--osc &lt;osc&gt;] [--session &lt;file&gt;] [--version]</code></pre>
+<pre><code>faider [--clock] [--master &lt;device id&gt;] [--port &lt;ws&gt;] [--osc &lt;osc&gt;] [--osc-network] [--session &lt;file&gt;] [--version]</code></pre>
         <div class="tablewrap"><table>
           <thead><tr><th>Option</th><th>What</th></tr></thead>
           <tbody>
             <tr><td><code>--clock</code></td><td>Runs on the built-in clock, with no audio device</td></tr>
             <tr><td><code>--master</code></td><td>The playback device that runs the audio</td></tr>
             <tr><td><code>--port</code>, <code>--osc</code></td><td>Other ports than 7290 and 7291</td></tr>
+            <tr><td><code>--osc-network</code></td><td>OSC from other devices too</td></tr>
             <tr><td><code>--session</code></td><td>Another mix file</td></tr>
             <tr><td><code>--version</code></td><td>Prints the version</td></tr>
           </tbody>
@@ -571,7 +573,7 @@ ws.onmessage = (m) => console.log(JSON.parse(m.data));  // replies and events</c
     <!-- ============================================================ REFERENCE -->
     <section class="doc" id="osc" data-group="Reference" data-title="OSC addresses">
       <h2>OSC addresses</h2>
-      <p>Strips, sources and scenes are named in the address. Case, spaces, <code>_</code> and <code>-</code> don't matter (<code>Headset_mix</code> is "Headset mix"), and a node's number works too. Where a strip and a source share a name, the strip is meant. Sections and pads count from 1.</p>
+      <p>Faider takes OSC from programs on this PC; tick <b>From other devices</b> in Settings &gt; Automation for a tablet or phone. Strips, sources and scenes are named in the address. Case, spaces, <code>_</code> and <code>-</code> don't matter (<code>Headset_mix</code> is "Headset mix"), and a node's number works too. Where a strip and a source share a name, the strip is meant. Sections and pads count from 1.</p>
       <div class="builder" aria-label="Address builder">
         <h4 style="margin:0">Build an address</h4>
         <div class="fields">

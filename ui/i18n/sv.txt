@@ -345,3 +345,6 @@ countries: se fi
 "Switch on" = "Slå på"
 "spacer" = "mellanrum"
 "switch" = "på/av"
+"From other devices" = "Från andra enheter"
+"Node %1" = "Nod %1"
+"This PC" = "Den här datorn"

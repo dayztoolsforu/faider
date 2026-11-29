@@ -345,3 +345,6 @@ countries: de at ch
 "Switch on" = "Einschalten"
 "spacer" = "Abstand"
 "switch" = "Ein/Aus"
+"From other devices" = "Von anderen Geräten"
+"Node %1" = "Knoten %1"
+"This PC" = "Dieser PC"

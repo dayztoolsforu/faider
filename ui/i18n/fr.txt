@@ -345,3 +345,6 @@ countries: fr be ca ch
 "Switch on" = "Activer"
 "spacer" = "espace"
 "switch" = "marche/arrêt"
+"From other devices" = "Depuis d'autres appareils"
+"Node %1" = "Nœud %1"
+"This PC" = "Ce PC"

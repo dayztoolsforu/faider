@@ -568,6 +568,17 @@ void oscFeedback() {
     // Kept in a session, with its rate.
     const Json s = ok(c, {{"cmd", "session"}})["session"];
     CHECK(s["oscTargets"][0]["meters"] == 30);
+    // Open to other devices: still reached from this PC.
+    control::OscServer open;
+    CHECK(open.start(0, error, true) && open.network());
+    control::sendOsc("127.0.0.1", open.port(), {"/faider/undo", {}});
+    std::vector<control::OscMessage> heard;
+    for (int i = 0; i < 100 && heard.empty(); ++i) {
+        heard = open.take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(heard.size() == 1 && heard[0].address == "/faider/undo");
+    open.stop();
     listener.stop();
 }
 // Macros: checked; steps run in turn, a wait holding the rest; nesting stops; run by OSC and hotkey.

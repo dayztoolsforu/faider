@@ -345,3 +345,6 @@ countries: ja
 "Switch on" = "オンにする"
 "spacer" = "間隔"
 "switch" = "オン/オフ"
+"From other devices" = "他のデバイスから"
+"Node %1" = "ノード %1"
+"This PC" = "この PC"

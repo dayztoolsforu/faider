@@ -354,7 +354,7 @@ The full form of each command is in `control/include/faider/control/Controller.h
 
 ### OSC
 
-OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in). Strips, sources and scenes are named in the address: case, spaces,
+OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in), from programs on this PC; tick **From other devices** there for a tablet or phone (the page shows this PC's address). Strips, sources and scenes are named in the address: case, spaces,
 `_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's id works too. Where a strip
 and a source share a name, the strip is meant. Sections and pads count from 1.
 
@@ -419,7 +419,7 @@ never stored.
 ### Stream Deck
 
 The Stream Deck plugin has three actions: **Set parameter**, **Toggle section** and **Mute
-device**.
+device**. A strip's node number is in its tooltip.
 
 ### MIDI
 
@@ -448,7 +448,7 @@ How to write one: [SDK.md](SDK.md).
 server, or scripts.
 
 ```
-faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <file>] [--version]
+faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--osc-network] [--session <file>] [--version]
 ```
 
 | Option | What |
@@ -456,6 +456,7 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <
 | `--clock` | Runs on the built-in clock, with no audio device |
 | `--master` | The playback device that runs the audio |
 | `--port`, `--osc` | Other ports than 7290 and 7291 |
+| `--osc-network` | OSC from other devices too |
 | `--session` | Another session file |
 | `--version` | Prints the version |
 

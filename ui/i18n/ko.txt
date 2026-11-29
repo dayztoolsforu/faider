@@ -345,3 +345,6 @@ countries: ko
 "Switch on" = "켜기"
 "spacer" = "간격"
 "switch" = "켜기/끄기"
+"From other devices" = "다른 장치에서"
+"Node %1" = "노드 %1"
+"This PC" = "이 PC"

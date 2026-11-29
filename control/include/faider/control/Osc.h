@@ -32,7 +32,10 @@ std::string buildOsc(const OscMessage& message);
 class OscServer {
 public:
     ~OscServer() { stop(); }
-    bool start(uint16_t port, std::string& error);  // 0: any free port
+    // 0: any free port. Without network, only programs on this PC reach it; with it, any device
+    // that can reach this PC (a tablet on the same network) can.
+    bool start(uint16_t port, std::string& error, bool network = false);
+    bool network() const { return network_; }
     void stop();
     uint16_t port() const { return port_; }
     std::vector<OscMessage> take();
@@ -40,6 +43,7 @@ public:
 
 private:
     uint16_t port_ = 0;
+    bool network_ = false;
     uintptr_t socket_ = ~uintptr_t(0);
     std::thread thread_;
     std::atomic<bool> stop_{false};

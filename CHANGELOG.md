@@ -120,6 +120,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   menu, undoable, kept. OSC /solo.
 - Strip meters: left and right bars for a stereo strip (after the pan, so panning shows), on a dB scale with its marks, the peak held, a clip light that stays, and the
   highest peak as a number (a click clears them).
+- OSC from other devices (a tablet): Settings > Automation, off by default, showing this PC's
+  address; faider.exe --osc-network. Each strip's and source's node number in its tooltip.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

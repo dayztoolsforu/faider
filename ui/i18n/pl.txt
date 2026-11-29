@@ -345,3 +345,6 @@ countries: pl
 "Switch on" = "Włącz"
 "spacer" = "odstęp"
 "switch" = "wł./wył."
+"From other devices" = "Z innych urządzeń"
+"Node %1" = "Węzeł %1"
+"This PC" = "Ten komputer"

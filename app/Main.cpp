@@ -2,7 +2,8 @@
 // ws://127.0.0.1:7290 (and OSC on udp 127.0.0.1:7291). There is no window yet; the console UI
 // (milestone 7) and the Stream Deck plugin talk to it, as can anything that speaks the protocol.
 //
-//   faider [--clock] [--master <device id>] [--port <ws port>] [--osc <osc port>] [--session <file>]
+//   faider [--clock] [--master <device id>] [--port <ws port>] [--osc <osc port>] [--osc-network] [--session <file>]
+//   (--osc-network: OSC from other devices too, not only this PC)
 //
 // The session (graph and stacks) is loaded at start and saved on exit, by default in
 // %APPDATA%\Faider-next\session.json. A node's "device" says what it's bound to:
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
     bool clock = false;
     std::string master;
     uint16_t wsPort = 7290, oscPort = 7291;
+    bool oscNetwork = false;
     std::filesystem::path sessionFile = defaultSession();
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -73,12 +75,13 @@ int main(int argc, char** argv) {
         else if (a == "--master") master = next();
         else if (a == "--port") wsPort = static_cast<uint16_t>(std::stoi(next()));
         else if (a == "--osc") oscPort = static_cast<uint16_t>(std::stoi(next()));
+        else if (a == "--osc-network") oscNetwork = true;
         else if (a == "--session") sessionFile = next();
         else if (a == "--version") {
             std::printf("faider %s (control protocol %d)\n", FAIDER_VERSION, FAIDER_PROTOCOL_VERSION);
             return 0;
         } else {
-            std::printf("usage: faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <file>] [--version]\n");
+            std::printf("usage: faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--osc-network] [--session <file>] [--version]\n");
             return 2;
         }
     }
@@ -138,8 +141,8 @@ int main(int argc, char** argv) {
     control::OscServer osc;
     if (!ws.start(wsPort, error)) std::printf("control: %s\n", error.c_str());
     else std::printf("control: ws://127.0.0.1:%u\n", ws.port());
-    if (!osc.start(oscPort, error)) std::printf("osc: %s\n", error.c_str());
-    else std::printf("osc: udp 127.0.0.1:%u\n", osc.port());
+    if (!osc.start(oscPort, error, oscNetwork)) std::printf("osc: %s\n", error.c_str());
+    else std::printf("osc: udp %s:%u\n", oscNetwork ? "any address" : "127.0.0.1", osc.port());
     windows::DeviceWatcher watcher;
     std::printf(watcher.watching() ? "devices: watching for changes\n" : "devices: no change notifications (checked every 2 s)\n");
     std::printf("Ctrl+C to quit.\n");

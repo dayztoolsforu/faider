@@ -6,6 +6,7 @@
 
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
+#include "../ui/src/SessionStore.h"
 #include "../ui/src/Settings.h"
 #include "../ui/src/Views.h"
 
@@ -710,6 +711,49 @@ void console() {
         CHECK(ducks.size() == 1 && ducks[0]["db"] == -18.0f);
         desk.toggleDuck(voice, speakers);
         CHECK(controller.handle(control::Json{{"cmd", "ducks"}})["ducks"].empty());
+    }
+
+    // The mix kept: written only when it's changed, the newest 60 versions, a damaged file set aside
+    // (not written over); Settings > Mix saves by name, opens, and goes back to a version.
+    {
+        const File folder = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-store-test");
+        folder.deleteRecursively();
+        ui::SessionStore store(folder);
+        store.versionEvery = RelativeTime(0);
+        std::string why;
+        CHECK(!store.load(why) && why.empty());
+        const auto now = controller.session();
+        CHECK(store.save(now) && store.file().existsAsFile() && !store.save(now));
+        CHECK(store.versions().size() == 1);
+        for (int i = 0; i < 65; ++i) store.keepVersion(control::Json{{"n", i}});
+        CHECK(store.versions().size() == 60 && store.read(store.versions().front().file).value()["n"] == 64);
+        store.file().replaceWithText("{ broken");
+        ui::SessionStore again(folder);
+        CHECK(!again.load(why) && why.find("session.bad-") != std::string::npos && !again.file().existsAsFile());
+        CHECK(folder.findChildFiles(File::findFiles, false, "session.bad-*.json").size() == 1);
+
+        auto& page = main.mix();
+        page.setStore(&again);
+        main.openTool("mix");
+        page.nameBox().setText("Stream night", dontSendNotification);
+        page.saveAsButton().onClick();
+        CHECK(page.savedMixes() == 1 && page.savedName(0) == "Stream night");
+        model.rename(voice, "Changed");
+        model.dispatchPendingMessages();
+        page.openButton(0)->onClick();
+        CHECK(model.node(voice) && model.node(voice)->value("name", "") == "Voice");
+        // The mix before opening was kept: back to it.
+        page.refresh();
+        CHECK(page.versions() >= 2);
+        page.restoreButton(1)->onClick();
+        CHECK(model.node(voice)->value("name", "") == "Changed");
+        model.rename(voice, "Voice");
+        page.refresh();
+        page.removeButton(0)->onClick();
+        CHECK(page.savedMixes() == 0);
+        page.setStore(nullptr);
+        model.dispatchPendingMessages();
+        folder.deleteRecursively();
     }
 
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.

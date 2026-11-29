@@ -195,7 +195,7 @@ the rest in order.
 
 1. **Safety and desk basics**
    - 14a. Autosave within a second of a change; 60 earlier versions; a mix that won't load set aside;
-     named sessions and a timeline.
+     named sessions and a timeline. *(done)*
    - 14b. Import the original's mix and settings. *(to be decided)*
    - 14c. Crash log and minidump; an event log.
    - 14d. Solo, cut, strip off, spacers.
@@ -216,7 +216,8 @@ the rest in order.
      /faider/cmd). *(done)* 17f. OSC feedback (values, optional meters and activity, /faider/sync). *(done)*
      17g. Settings > Automation: OSC port and targets, OBS connection and rules, an OSC monitor. *(done)*
      Then 17a (macros and triggers) *(done)*, 17h. Ducking (Voice playing: Music -12 dB) *(done: duck rules, strip menu)*,
-     17i. Control-surface templates (TouchOSC / Open Stage Control from the mix).
+     17i. Control-surface templates (TouchOSC / Open Stage Control from the mix). *(skipped for now:
+     neither format could be verified; the user may supply a sample session later)*
 5. **Setup and everyday use**
    - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. 18c. Notices.
      18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,

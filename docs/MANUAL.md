@@ -15,6 +15,7 @@ change while it plays, and control from other software.
 - [Scenes and recording](#scenes-and-recording)
 - [Hotkeys, tray, mini mixer and overlay](#hotkeys-tray-mini-mixer-and-overlay)
 - [Macros](#macros)
+- [Mix and history](#mix-and-history)
 - [Settings](#settings)
 - [Control from other software](#control-from-other-software)
 - [Faider in a DAW](#faider-in-a-daw)
@@ -56,7 +57,8 @@ Faider was rebuilt from scratch. What changed:
      the output.
 4. Speak: the meters move. Open **FX** on the channel to add sections.
 
-The mix is saved when Faider closes and loaded when it starts.
+Faider saves the mix within a second of each change and loads it when it starts. Settings > Mix
+saves mixes by name, opens them, and goes back to any of the last 60 versions.
 
 ## The desk
 
@@ -241,6 +243,19 @@ one; add its steps and what runs it.
 
 Removing a macro removes what runs it. Macros are kept with the mix.
 
+## Mix and history
+
+Settings > Mix:
+
+| | |
+|---|---|
+| Save as | Keeps the mix as it is under a name |
+| Saved | Mixes kept by name: Open, Remove |
+| History | The last 60 versions: Restore |
+
+Opening a mix or restoring a version keeps the mix you had as a version first, so you can always go
+back.
+
 ## Settings
 
 Tools > Settings. One window, a page for each:
@@ -255,6 +270,7 @@ Tools > Settings. One window, a page for each:
 | Hotkeys | System-wide keys |
 | Automation | OSC (port, targets, what came in) and OBS (connection, rules) |
 | Macros | Macros and what runs them |
+| Mix | Save as, saved mixes, and the history of earlier versions |
 
 **Audio.**
 
@@ -431,7 +447,9 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <
 
 | File | What |
 |---|---|
-| `%APPDATA%\Faider-next\session.json` | The mix |
+| `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change. One that won't load is kept as `session.bad-<time>.json`. |
+| `%APPDATA%\Faider-next\history` | The last 60 versions: one every 2 minutes while it changes, and at start and exit |
+| `%APPDATA%\Faider-next\mixes` | Mixes saved by name |
 | `%APPDATA%\Faider-next\settings.json` | The console's own settings. A damaged file is set aside as `settings.bad.json`. |
 | `%APPDATA%\Faider-next\plugins.json` | The plugins found |
 | `%APPDATA%\Faider-next\Extensions` | Extensions |

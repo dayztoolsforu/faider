@@ -2,6 +2,7 @@
 
 #include "Hotkeys.h"
 #include "Language.h"
+#include "SessionStore.h"
 #include "Settings.h"
 
 #include <cmath>
@@ -762,12 +763,13 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(6, TRANS("Hotkeys"));
         menu.addItem(9, TRANS("Automation"));
         menu.addItem(10, TRANS("Macros"));
+        menu.addItem(11, TRANS("Mix"));
         menu.addSeparator();
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros"};
-            if (r > 0 && r < 11 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix"};
+            if (r > 0 && r < 12 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -3610,6 +3612,149 @@ void MacrosView::resized() {
 
 void MacrosView::paint(Graphics& g) { g.fillAll(colours::background); }
 
+// ---------------------------------------------------------------- MixView
+
+struct MixView::Row : Component {
+    Label text;
+    TextButton first, second;
+    void resized() override {
+        auto b = getLocalBounds();
+        if (second.isVisible()) {
+            second.setBounds(b.removeFromRight(80).reduced(0, 3));
+            b.removeFromRight(6);
+        }
+        first.setBounds(b.removeFromRight(80).reduced(0, 3));
+        text.setBounds(b);
+    }
+};
+
+MixView::MixView(Model& model) : model_(model) {
+    for (auto [label, text] : {std::pair{&savedTitle_, TRANS("Saved")}, {&historyTitle_, TRANS("History")}}) {
+        label->setText(text.toUpperCase(), dontSendNotification);
+        label->setFont(Font(FontOptions(11.0f, Font::bold)));
+        label->setColour(Label::textColourId, colours::dim);
+    }
+    name_.setTextToShowWhenEmpty(TRANS("Name"), colours::dim);
+    name_.setJustification(Justification::centredLeft);
+    name_.setIndents(8, 0);
+    saveAs_.setButtonText(TRANS("Save as"));
+    saveAs_.onClick = [this] {
+        if (!store_ || name_.getText().trim().isEmpty()) return;
+        if (store_->saveAs(model_.controller().session(), name_.getText())) name_.clear();
+        else model_.report(TRANS("Not saved").toStdString());
+        refresh();
+    };
+    empty_.setText(TRANS("No saved mixes"), dontSendNotification);
+    empty_.setColour(Label::textColourId, colours::dim);
+    historyView_.setViewedComponent(&historyList_, false);
+    historyView_.setScrollBarsShown(true, false);
+    for (Component* c : std::initializer_list<Component*>{&savedTitle_, &historyTitle_, &empty_, &name_, &saveAs_, &historyView_})
+        addAndMakeVisible(c);
+    startTimer(1000);
+}
+
+void MixView::setStore(SessionStore* store) {
+    store_ = store;
+    shape_.clear();
+    refresh();
+}
+
+String MixView::savedName(size_t i) const { return i < saved_.size() ? saved_[i]->text.getText() : String(); }
+Button* MixView::openButton(size_t i) { return i < saved_.size() ? &saved_[i]->first : nullptr; }
+Button* MixView::removeButton(size_t i) { return i < saved_.size() ? &saved_[i]->second : nullptr; }
+String MixView::versionText(size_t i) const { return i < history_.size() ? history_[i]->text.getText() : String(); }
+Button* MixView::restoreButton(size_t i) { return i < history_.size() ? &history_[i]->first : nullptr; }
+
+// Another mix in place of this one: this one kept as a version first.
+void MixView::open(const Json& session) {
+    if (!store_) return;
+    store_->keepVersion(model_.controller().session());
+    if (model_.run(Json{{"cmd", "loadSession"}, {"session", session}}).empty()) {
+        store_->keepVersion(model_.controller().session());
+        store_->save(model_.controller().session());
+    }
+    shape_.clear();
+    refresh();
+}
+
+void MixView::refresh() {
+    if (!store_) return;
+    const auto named = store_->named();
+    const auto versions = store_->versions();
+    std::string shape;
+    for (const auto& f : named) shape += f.getFileName().toStdString() + ";";
+    for (const auto& v : versions) shape += v.file.getFileName().toStdString() + ";";
+    if (shape == shape_) return;
+    shape_ = shape;
+    saved_.clear();
+    for (const File& f : named) {
+        auto row = std::make_unique<Row>();
+        row->text.setText(f.getFileNameWithoutExtension(), dontSendNotification);
+        row->first.setButtonText(TRANS("Open"));
+        row->first.onClick = [this, f] {
+            if (auto json = store_->read(f)) open(*json);
+            else model_.report(TRANS("Not a mix").toStdString());
+        };
+        row->second.setButtonText(TRANS("Remove"));
+        row->second.onClick = [this, f] {
+            f.deleteFile();
+            refresh();
+        };
+        for (Component* c : std::initializer_list<Component*>{&row->text, &row->first, &row->second}) row->addAndMakeVisible(c);
+        addAndMakeVisible(*row);
+        saved_.push_back(std::move(row));
+    }
+    history_.clear();
+    const Time today = Time::getCurrentTime();
+    for (const auto& v : versions) {
+        auto row = std::make_unique<Row>();
+        const bool sameDay = v.time.getYear() == today.getYear() && v.time.getDayOfYear() == today.getDayOfYear();
+        row->text.setText(v.time.formatted(sameDay ? "%H:%M:%S" : "%Y-%m-%d %H:%M"), dontSendNotification);
+        row->first.setButtonText(TRANS("Restore"));
+        const File f = v.file;
+        row->first.onClick = [this, f] {
+            if (auto json = store_->read(f)) open(*json);
+        };
+        row->second.setVisible(false);
+        row->addAndMakeVisible(row->text);
+        row->addAndMakeVisible(row->first);
+        historyList_.addAndMakeVisible(*row);
+        history_.push_back(std::move(row));
+    }
+    empty_.setVisible(saved_.empty());
+    resized();
+}
+
+void MixView::resized() {
+    auto b = getLocalBounds().reduced(16, 14);
+    auto left = b.removeFromLeft((b.getWidth() - 24) / 2);
+    b.removeFromLeft(24);
+    auto r = left.removeFromTop(30);
+    left.removeFromTop(12);
+    saveAs_.setBounds(r.removeFromRight(90));
+    r.removeFromRight(6);
+    name_.setBounds(r);
+    savedTitle_.setBounds(left.removeFromTop(18));
+    left.removeFromTop(6);
+    empty_.setBounds(left.withHeight(30));
+    for (auto& row : saved_) {
+        row->setBounds(left.removeFromTop(30));
+        left.removeFromTop(6);
+    }
+    historyTitle_.setBounds(b.removeFromTop(18));
+    b.removeFromTop(6);
+    historyView_.setBounds(b);
+    const int w = b.getWidth() - historyView_.getScrollBarThickness() - 4;
+    historyList_.setSize(w, static_cast<int>(history_.size()) * 36);
+    int y = 0;
+    for (auto& row : history_) {
+        row->setBounds(0, y, w, 30);
+        y += 36;
+    }
+}
+
+void MixView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- MiniMixer
 
 struct MiniMixer::Column : Component {
@@ -4033,7 +4178,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), mix_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
@@ -4043,6 +4188,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
     settingsPanel_.addPage("macros", TRANS("Macros"), &macros_);
+    settingsPanel_.addPage("mix", TRANS("Mix"), &mix_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
         if (tool == "mini" || tool == "overlay") {
@@ -4079,6 +4225,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "hotkeys") hotkeys_.refresh();
     if (page == "automation") automation_.refresh();
     if (page == "macros") macros_.refresh();
+    if (page == "mix") mix_.refresh();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {

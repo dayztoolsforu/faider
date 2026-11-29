@@ -592,6 +592,43 @@ private:
     std::vector<size_t> triggerIndex_;  // each row's place in the controller's list
 };
 
+class SessionStore;
+
+// Settings > Mix: save the mix by name; open a saved one; go back to an earlier version (the mix as
+// it is is kept as a version first, so that can be undone the same way).
+class MixView : public juce::Component, private juce::Timer {
+public:
+    explicit MixView(Model& model);
+    void setStore(SessionStore* store);  // the console's (without one there's nothing to show)
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    // For checks.
+    juce::TextEditor& nameBox() { return name_; }
+    juce::Button& saveAsButton() { return saveAs_; }
+    size_t savedMixes() const { return saved_.size(); }
+    juce::String savedName(size_t i) const;
+    juce::Button* openButton(size_t i);
+    juce::Button* removeButton(size_t i);
+    size_t versions() const { return history_.size(); }
+    juce::String versionText(size_t i) const;
+    juce::Button* restoreButton(size_t i);
+
+private:
+    struct Row;
+    void timerCallback() override { refresh(); }
+    void open(const Json& session);
+    Model& model_;
+    SessionStore* store_ = nullptr;
+    juce::Label savedTitle_, historyTitle_, empty_;
+    juce::TextEditor name_;
+    juce::TextButton saveAs_;
+    std::vector<std::unique_ptr<Row>> saved_, history_;
+    juce::Component historyList_;
+    juce::Viewport historyView_;
+    std::string shape_;
+};
+
 // The mini mixer (tray, hotkey or Tools): a fader, meter and mute for each strip ticked In mini
 // mixer on its menu (the outputs if none). Open brings up the console; Pin keeps it on top.
 class MiniMixer : public juce::Component, private juce::ChangeListener, private juce::Timer {
@@ -718,6 +755,7 @@ public:
     HotkeysView& hotkeys() { return hotkeys_; }
     AutomationView& automation() { return automation_; }
     MacrosView& macros() { return macros_; }
+    MixView& mix() { return mix_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
@@ -747,6 +785,7 @@ private:
     HotkeysView hotkeys_;
     AutomationView automation_;
     MacrosView macros_;
+    MixView mix_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

@@ -4,6 +4,7 @@
 #include "Hotkeys.h"
 #include "Language.h"
 #include "Model.h"
+#include "SessionStore.h"
 #include "Settings.h"
 #include "Views.h"
 
@@ -187,11 +188,18 @@ public:
         // The plugins found before (any whose file has gone left out), then the last session.
         const size_t gone = control::loadPlugins(catalog_, pluginsFile().getFullPathName().toStdString());
         if (gone) info += "  |  " + TRANS("%1 plugins removed").replace("%1", String(static_cast<int>(gone))).toStdString();
-        const File session = sessionFile();
-        if (session.existsAsFile()) {
-            auto json = control::Json::parse(session.loadFileAsString().toStdString(), nullptr, false);
-            const std::string why = json.is_discarded() ? "not JSON" : controller_->loadSession(json);
-            if (!why.empty()) info += "  |  " + TRANS("Session not loaded: %1").replace("%1", String(why)).toStdString();
+        // The last mix. One that won't load is set aside (never written over), and Faider starts empty.
+        std::string unread;
+        if (auto json = store_.load(unread)) {
+            if (const std::string why = controller_->loadSession(*json); !why.empty()) {
+                const File aside = store_.setAside();
+                unread = why + " (" + aside.getFileName().toStdString() + ")";
+            } else {
+                store_.keepVersion(controller_->session());  // (where this run starts: a version to go back to)
+            }
+        }
+        {
+            if (!unread.empty()) info += "  |  " + TRANS("Session not loaded: %1").replace("%1", String(unread)).toStdString();
             if (!controller_->loadWarnings().empty()) {
                 String names;
                 for (const auto& w : controller_->loadWarnings()) names << (names.isEmpty() ? "" : ", ") << String::fromUTF8(w.c_str());
@@ -217,6 +225,7 @@ public:
             else if (model_) model_->report(TRANS("Restart failed").toStdString());
         };
         content->setAudioSystem(&audio_);
+        content->mix().setStore(&store_);
         content->automation().oscPort = [this] { return oscPort_; };
         content->automation().setOscPort = [this](int port) -> std::string {
             // Listening on the new port, or (if it can't) on the old one again.
@@ -243,9 +252,9 @@ public:
     void shutdown() override {
         stopTimer();
         if (controller_) {
-            const File session = sessionFile();
-            session.getParentDirectory().createDirectory();
-            session.replaceWithText(String(controller_->session().dump(2)));
+            const control::Json last = controller_->session();
+            store_.save(last);
+            store_.keepVersion(last);  // (where this run ended)
         }
         hotkeys_.clear();
         tray_.reset();
@@ -419,6 +428,7 @@ private:
         if (!messages.empty()) model_->sync();
         controller_->serve(&ws_, &osc_);
         if (ticks_ % 50 == 0) syncHotkeys();
+        if (ticks_ % 200 == 0) store_.save(controller_->session());  // (about once a second: only if it changed)
         // Devices: at once when Windows says something changed; every 2 s anyway.
         const bool changed = watcher_.take();
         if (changed || ++ticks_ % 400 == 0) {
@@ -452,6 +462,7 @@ private:
     std::unique_ptr<MiniWindow> mini_;
     std::unique_ptr<ui::Overlay> overlay_;
     uint64_t ticks_ = 0;
+    ui::SessionStore store_{sessionFile().getParentDirectory()};
     int oscPort_ = 7291;
 };
 

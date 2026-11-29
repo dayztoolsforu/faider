@@ -8,6 +8,7 @@
 
 #include <juce_events/juce_events.h>
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -66,6 +67,11 @@ public:
     std::string applyPreset(uint32_t node, const std::string& preset);  // BROADCAST, CALLS, CLEAN
 
     std::string addPlugin(const hosts::PluginInfo& info);  // to the catalog: then it's a section like any
+    // A full scan of `folders` finished: what was found is kept, what was in them before and wasn't
+    // found (or whose file has gone) is forgotten. Returns how many were forgotten.
+    size_t finishScan(const std::vector<hosts::PluginInfo>& found, const std::vector<std::string>& folders);
+    // The plugin list changed (the console saves it).
+    std::function<void()> onPluginsChanged;
 
     // A section's own editor (a hosted plugin's window), as a child of parent (an HWND).
     bool openEditor(uint32_t node, uint32_t slot, void* parent, uint32_t& width, uint32_t& height);

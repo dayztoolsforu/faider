@@ -2,6 +2,7 @@
 
 #include "faider/Version.h"
 #include "faider/control/Crypto.h"
+#include "faider/control/Plugins.h"
 #include "faider/control/Obs.h"
 
 #include <algorithm>
@@ -210,7 +211,7 @@ Json Controller::slotsJson(const modifiers::Stack& stack) const {
             faider_param_info p{};
             if (m.paramInfo(k, p) && !(p.flags & FAIDER_PARAM_OUTPUT)) params[std::to_string(p.id)] = m.param(p.id);
         }
-        Json slot = {{"modifier", m.id()}, {"bypassed", m.bypassed.load()}, {"params", params}};
+        Json slot = {{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"params", params}};
         std::vector<uint8_t> state;
         if (m.saveState(state) && !state.empty()) slot["state"] = base64(state.data(), state.size());
         slots.push_back(slot);
@@ -231,13 +232,20 @@ Json Controller::stackJson(uint32_t node) const {
     return slots;
 }
 
-std::string Controller::buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out) const {
+std::string Controller::buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out,
+                                   std::vector<std::string>* leftOut) const {
     if (!slots.is_array()) return "\"slots\" isn't a list";
     auto stack = std::make_shared<modifiers::Stack>(engine_.sampleRate(), engine_.maxFrames(), node.channels);
     for (size_t i = 0; i < slots.size(); ++i) {
         const Json& s = slots[i];
         const std::string id = field<std::string>(s, "modifier");
         const auto* d = findModifier(id);
+        // A plugin that has gone: left out (and said), so the rest of the session still loads.
+        const bool plugin = id.rfind("clap:", 0) == 0 || id.rfind("vst3:", 0) == 0 || id.rfind("lv2:", 0) == 0;
+        if (!d && plugin && leftOut) {
+            leftOut->push_back(node.name + ": " + s.value("name", id.substr(id.find(':') + 1)));
+            continue;
+        }
         if (!d) return "slot " + std::to_string(i) + ": no modifier \"" + id + "\"";
         if (auto e = stack->insert(stack->size(), d); e != modifiers::LoadError::None)
             return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
@@ -981,13 +989,7 @@ Json Controller::session() const {
     s["stacks"] = stacks;
     // The plugins Faider knows (where each is, what it is), so a session can be rebuilt after a
     // restart without scanning first.
-    Json plugins = Json::array();
-    if (catalog_)
-        for (const auto* d : catalog_->all())
-            if (const auto* p = hosts::infoOf(d))
-                plugins.push_back({{"format", hosts::toString(p->format)}, {"path", p->path}, {"id", p->id}, {"name", p->name},
-                                   {"vendor", p->vendor}, {"version", p->version}, {"inputs", p->inputs}, {"outputs", p->outputs}});
-    s["plugins"] = plugins;
+    s["plugins"] = catalog_ ? pluginsJson(*catalog_) : Json::array();
     Json midi = Json::array();
     for (const auto& m : midi_) midi.push_back(toJson(m));
     s["midi"] = midi;
@@ -1018,22 +1020,9 @@ std::string Controller::loadSession(const Json& s) {
         if (!s.is_object() || field<int>(s, "version") != 1) return "not a version 1 session";
         // The plugins it knew, back in the catalog first (listing one loads nothing), so its
         // stacks can find them.
-        if (catalog_ && s.contains("plugins") && s["plugins"].is_array())
-            for (const Json& p : s["plugins"]) {
-                if (!p.is_object()) continue;
-                const std::string format = p.value("format", "");
-                hosts::PluginInfo info;
-                info.format = format == "clap" ? hosts::Format::Clap : format == "lv2" ? hosts::Format::Lv2 : hosts::Format::Vst3;
-                if (format != "clap" && format != "vst3" && format != "lv2") continue;
-                info.path = p.value("path", "");
-                info.id = p.value("id", "");
-                info.name = p.value("name", info.id);
-                info.vendor = p.value("vendor", "");
-                info.version = p.value("version", "");
-                info.inputs = p.value("inputs", 0u);
-                info.outputs = p.value("outputs", 0u);
-                if (!info.path.empty() && !info.id.empty()) catalog_->add(info);
-            }
+        // (only those whose files are still there: a plugin that's gone stays gone)
+        if (catalog_ && s.contains("plugins")) addPlugins(*catalog_, s["plugins"]);
+        loadWarnings_.clear();
         // Everything is checked and built before anything changes.
         std::vector<graph::Edit> edits;
         for (const auto& n : engine_.graph().nodes()) edits.push_back(graph::RemoveNode{n.id});
@@ -1059,7 +1048,7 @@ std::string Controller::loadSession(const Json& s) {
                 const graph::Node* node = check.value().find(id);
                 if (!node || node->kind == NodeKind::Source) return "a stack for node " + key + ", which can't have one";
                 std::shared_ptr<modifiers::Stack> stack;
-                if (auto why = buildStack(*node, slots, stack); !why.empty()) return "node " + key + ": " + why;
+                if (auto why = buildStack(*node, slots, stack, &loadWarnings_); !why.empty()) return "node " + key + ": " + why;
                 stacks.emplace_back(id, std::move(stack));
             }
         std::vector<MidiMapping> midi;

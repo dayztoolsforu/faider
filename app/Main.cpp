@@ -13,6 +13,7 @@
 #include "faider/control/Controller.h"
 #include "faider/control/Osc.h"
 #include "faider/Version.h"
+#include "faider/control/Plugins.h"
 #include "faider/control/WebSocket.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
@@ -108,12 +109,18 @@ int main(int argc, char** argv) {
     binder.log = [](const std::string& s) { std::printf("%s\n", s.c_str()); };
     controller.onGraphChanged = [&] { binder.sync(); };
 
+    // The plugins found before (the console's list; any whose file has gone left out).
+    const std::string pluginsFile = (sessionFile.parent_path() / "plugins.json").string();
+    if (const size_t gone = control::loadPlugins(catalog, pluginsFile)) std::printf("plugins: %zu gone, taken off the list\n", gone);
+    std::printf("plugins: %zu known\n", catalog.size());
+
     if (std::ifstream in{sessionFile}) {
         std::stringstream text;
         text << in.rdbuf();
         auto json = control::Json::parse(text.str(), nullptr, false);
         const std::string why = json.is_discarded() ? "not JSON" : controller.loadSession(json);
         std::printf(why.empty() ? "session: %s\n" : "session: %s wasn't loaded (%s)\n", sessionFile.string().c_str(), why.c_str());
+        for (const auto& w : controller.loadWarnings()) std::printf("session: not found, so left out: %s\n", w.c_str());
     }
 
     windows::MidiInputs midi;
@@ -147,6 +154,8 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(sessionFile.parent_path());
     std::ofstream(sessionFile) << controller.session().dump(2);
     std::printf("session saved: %s\n", sessionFile.string().c_str());
+    std::string why;
+    if (!control::savePlugins(catalog, pluginsFile, why)) std::printf("plugins: %s\n", why.c_str());
     ws.stop();
     osc.stop();
     host.stop();

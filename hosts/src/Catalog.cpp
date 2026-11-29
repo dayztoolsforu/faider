@@ -26,6 +26,14 @@ struct Catalog::Entry {
     PluginInfo info;
     std::string modifierId;
     faider_modifier_descriptor descriptor{};
+    bool retired = false;
+    void point() {  // (the descriptor's strings are the entry's own)
+        descriptor.id = modifierId.c_str();
+        descriptor.name = info.name.c_str();
+        descriptor.vendor = info.vendor.c_str();
+        descriptor.version = info.version.c_str();
+        descriptor.context = &info;
+    }
 };
 
 Catalog::Catalog() = default;
@@ -33,7 +41,13 @@ Catalog::~Catalog() = default;
 
 const faider_modifier_descriptor* Catalog::add(const PluginInfo& info) {
     const std::string id = std::string(toString(info.format)) + ":" + info.id;
-    if (auto* existing = find(id)) return existing;
+    for (auto& e : entries_)
+        if (e->modifierId == id) {
+            e->info = info;  // (moved, or a new version: where it is now)
+            e->retired = false;
+            e->point();
+            return &e->descriptor;
+        }
     auto e = std::make_unique<Entry>();
     e->info = info;
     e->modifierId = id;
@@ -48,15 +62,25 @@ const faider_modifier_descriptor* Catalog::add(const PluginInfo& info) {
 
 const faider_modifier_descriptor* Catalog::find(const std::string& modifierId) const {
     for (const auto& e : entries_)
-        if (e->modifierId == modifierId) return &e->descriptor;
+        if (e->modifierId == modifierId && !e->retired) return &e->descriptor;
     return nullptr;
 }
 
-size_t Catalog::size() const { return entries_.size(); }
+bool Catalog::retire(const std::string& modifierId) {
+    for (auto& e : entries_)
+        if (e->modifierId == modifierId && !e->retired) {
+            e->retired = true;
+            return true;
+        }
+    return false;
+}
+
+size_t Catalog::size() const { return all().size(); }
 
 std::vector<const faider_modifier_descriptor*> Catalog::all() const {
     std::vector<const faider_modifier_descriptor*> out;
-    for (const auto& e : entries_) out.push_back(&e->descriptor);
+    for (const auto& e : entries_)
+        if (!e->retired) out.push_back(&e->descriptor);
     return out;
 }
 

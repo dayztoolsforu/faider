@@ -7,6 +7,7 @@
 
 #include "faider/Version.h"
 #include "faider/control/Osc.h"
+#include "faider/control/Plugins.h"
 #include "faider/control/WebSocket.h"
 #include "faider/windows/Binder.h"
 #include "faider/windows/MediaFile.h"
@@ -26,6 +27,11 @@ using namespace juce;
 
 File sessionFile() {
     return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("session.json");
+}
+
+// The plugins Faider knows, kept between runs.
+File pluginsFile() {
+    return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("plugins.json");
 }
 
 class ConsoleApp : public JUCEApplication, private Timer {
@@ -56,17 +62,27 @@ public:
         binder_ = std::make_unique<windows::Binder>(host_);
         controller_->onGraphChanged = [this] { binder_->sync(); };
 
+        // The plugins found before (any whose file has gone left out), then the last session.
+        const size_t gone = control::loadPlugins(catalog_, pluginsFile().getFullPathName().toStdString());
+        if (gone) info += "  |  " + TRANS("%1 plugins that had gone were taken off the list.").replace("%1", String(static_cast<int>(gone))).toStdString();
         const File session = sessionFile();
         if (session.existsAsFile()) {
             auto json = control::Json::parse(session.loadFileAsString().toStdString(), nullptr, false);
             const std::string why = json.is_discarded() ? "not JSON" : controller_->loadSession(json);
             if (!why.empty()) info += "  |  the last session wasn't loaded: " + why;
+            if (!controller_->loadWarnings().empty()) {
+                String names;
+                for (const auto& w : controller_->loadWarnings()) names << (names.isEmpty() ? "" : ", ") << String::fromUTF8(w.c_str());
+                info += "  |  " + TRANS("Not found, so left out: %1").replace("%1", names).toStdString();
+            }
         }
+        savePlugins();
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
         if (osc_.start(7291, error)) info += "  |  OSC 7291";
 
         controller_->setMidiDevices(midi_.openAll());
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
+        model_->onPluginsChanged = [this] { savePlugins(); };
         const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
         auto* content = new ui::MainComponent(*model_, tool.toStdString(), info);
         window_ = std::make_unique<Window>(content);
@@ -91,6 +107,11 @@ public:
     }
 
     void systemRequestedQuit() override { quit(); }
+
+    void savePlugins() {
+        std::string why;
+        if (!control::savePlugins(catalog_, pluginsFile().getFullPathName().toStdString(), why) && model_) model_->report(why);
+    }
 
 private:
     struct Window : DocumentWindow {

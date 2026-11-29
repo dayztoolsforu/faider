@@ -215,7 +215,8 @@ add_library(faider_control STATIC
     control/src/Osc.cpp
     control/src/Controller.cpp
     control/src/Obs.cpp
-    control/src/Midi.cpp)
+    control/src/Midi.cpp
+    control/src/Plugins.cpp)
 target_include_directories(faider_control PUBLIC control/include)
 target_link_libraries(faider_control PUBLIC faider_core faider_hosts json_headers PRIVATE ws2_32)
 faider_warnings(faider_control)

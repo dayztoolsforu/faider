@@ -8,6 +8,7 @@
 #include "faider/control/Obs.h"
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
+#include "faider/control/Plugins.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/modifiers/Builtins.h"
 #include "faider/Version.h"
@@ -17,6 +18,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <cmath>
@@ -180,23 +183,78 @@ void commands() {
     CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
 }
 
-// The plugins Faider knows go into a session, so after a restart its plugin sections can be
-// rebuilt without a scan first (listing a plugin loads nothing).
-void pluginsInSessions() {
-    engine::Engine e(48000.0, 256);
-    hosts::Catalog catalog;
-    control::Controller c(e, nullptr, &catalog);
-    catalog.add({hosts::Format::Vst3, "C:\\nowhere\\Fake.vst3", "ABCD", "Fake", "Someone", "1.0", 2, 2});
-    Json s = ok(c, {{"cmd", "session"}})["session"];
-    CHECK(s["plugins"].size() == 1 && s["plugins"][0]["id"] == "ABCD" && s["plugins"][0]["format"] == "vst3");
-    engine::Engine e2(48000.0, 256);
-    hosts::Catalog fresh;
-    control::Controller c2(e2, nullptr, &fresh);
-    CHECK(c2.loadSession(s).empty());
-    CHECK(fresh.find("vst3:ABCD") != nullptr);
-    CHECK(ok(c2, {{"cmd", "modifiers"}})["modifiers"].size() == 17);
-}
+// The plugins Faider knows: kept between runs, forgotten once gone (as other audio programs do),
+// and carried in sessions; a session using a plugin that has gone still loads, without it.
+void pluginsKept() {
+    // Stand-in plugin files (listing a plugin loads nothing, so any file will do).
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    const std::filesystem::path dir = std::filesystem::path(temp) / "faider-plugins-test";
+    const std::filesystem::path scanned = dir / "VST3", elsewhere = dir / "Elsewhere";
+    std::filesystem::create_directories(scanned);
+    std::filesystem::create_directories(elsewhere);
+    auto file = [](const std::filesystem::path& p) {
+        std::ofstream(p) << "x";
+        return p.string();
+    };
+    const std::string a = file(scanned / "A.vst3"), b = file(scanned / "B.vst3"), cFile = file(elsewhere / "C.vst3"), d = file(elsewhere / "D.vst3");
+    auto info = [](const std::string& path, const char* id) { return hosts::PluginInfo{hosts::Format::Vst3, path, id, id, "Someone", "1.0", 2, 2}; };
 
+    // Saved and loaded back; one whose file has gone since is left out.
+    {
+        hosts::Catalog catalog;
+        for (auto [path, id] : {std::pair{a, "A"}, std::pair{b, "B"}, std::pair{cFile, "C"}, std::pair{d, "D"}}) catalog.add(info(path, id));
+        const std::string list = (dir / "plugins.json").string();
+        std::string why;
+        CHECK(control::savePlugins(catalog, list, why) && why.empty());
+        std::filesystem::remove(d);
+        hosts::Catalog again;
+        CHECK(control::loadPlugins(again, list) == 1);  // D: gone
+        CHECK(again.size() == 3 && again.find("vst3:A") && !again.find("vst3:D"));
+        CHECK(control::loadPlugins(again, (dir / "none.json").string()) == 0);  // (no list yet: nothing)
+        file(elsewhere / "D.vst3");
+    }
+
+    // A whole scan of the VST3 folder finds B only: A (scanned there, not found) goes; C (elsewhere,
+    // still there) stays; D (elsewhere, file gone) goes.
+    {
+        hosts::Catalog catalog;
+        for (auto [path, id] : {std::pair{a, "A"}, std::pair{b, "B"}, std::pair{cFile, "C"}, std::pair{d, "D"}}) catalog.add(info(path, id));
+        std::filesystem::remove(d);
+        CHECK(control::forgetMissing(catalog, {info(b, "B")}, {scanned.string()}) == 2);
+        CHECK(!catalog.find("vst3:A") && catalog.find("vst3:B") && catalog.find("vst3:C") && !catalog.find("vst3:D"));
+        CHECK(catalog.size() == 2);
+        // Found again later: back.
+        CHECK(control::forgetMissing(catalog, {info(a, "A"), info(b, "B")}, {scanned.string()}) == 0);
+        CHECK(catalog.find("vst3:A") != nullptr);
+        file(elsewhere / "D.vst3");
+    }
+
+    // Sessions carry the list; a fresh controller (after a restart) gets its plugins back.
+    {
+        engine::Engine e(48000.0, 256);
+        hosts::Catalog catalog;
+        control::Controller c(e, nullptr, &catalog);
+        catalog.add(info(a, "A"));
+        ok(c, kGraph);
+        Json s = ok(c, {{"cmd", "session"}})["session"];
+        CHECK(s["plugins"].size() == 1 && s["plugins"][0]["id"] == "A" && s["plugins"][0]["format"] == "vst3");
+        // A strip used a plugin that has since gone, and a built-in: it loads, without the plugin.
+        s["stacks"]["10"] = Json::array({{{"modifier", "vst3:GONE"}, {"name", "Old Reverb"}}, {{"modifier", "dev.faider.gate"}}});
+        engine::Engine e2(48000.0, 256);
+        hosts::Catalog fresh;
+        control::Controller c2(e2, nullptr, &fresh);
+        CHECK(c2.loadSession(s).empty());
+        CHECK(fresh.find("vst3:A") != nullptr);
+        CHECK(c2.loadWarnings().size() == 1 && c2.loadWarnings()[0] == "Voice: Old Reverb");
+        CHECK(e2.stack(graph::NodeId{10})->size() == 1 && std::string(e2.stack(graph::NodeId{10})->at(0).id()) == "dev.faider.gate");
+        // A built-in that doesn't exist is still a broken session.
+        s["stacks"]["10"] = Json::array({{{"modifier", "dev.faider.nothing"}}});
+        CHECK(!c2.loadSession(s).empty());
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
 // Pan, names, colours, the strips' order, loudness, and undo/redo over all of them.
 void stripsAndUndo() {
     engine::Engine e(48000.0, 256);
@@ -793,7 +851,7 @@ int main() {
     crypto();
     commands();
     stripsAndUndo();
-    pluginsInSessions();
+    pluginsKept();
     midi();
     events();
     scenes();

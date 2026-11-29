@@ -1,5 +1,6 @@
 #include "Model.h"
 
+#include "faider/control/Plugins.h"
 #include "faider/modifiers/Builtins.h"
 
 #include <algorithm>
@@ -193,8 +194,17 @@ void Model::closeEditor(uint32_t node, uint32_t slot) {
 std::string Model::addPlugin(const hosts::PluginInfo& info) {
     if (!catalog_) return lastError_ = "no plugin catalog";
     catalog_->add(info);
+    if (onPluginsChanged) onPluginsChanged();
     sendChangeMessage();
     return lastError_ = {};
+}
+
+size_t Model::finishScan(const std::vector<hosts::PluginInfo>& found, const std::vector<std::string>& folders) {
+    if (!catalog_) return 0;
+    const size_t gone = control::forgetMissing(*catalog_, found, folders);
+    if (onPluginsChanged) onPluginsChanged();
+    sendChangeMessage();
+    return gone;
 }
 
 }  // namespace faider::ui

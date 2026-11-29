@@ -65,7 +65,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Adding sections by drag and drop: the Sections list beside the desk (built-ins, extensions and
   plugins, with a search) drags onto a strip; plugin files (.vst3, .clap, .lv2) dropped from
   Explorer onto a strip are scanned out of process and added; a scan puts what it finds straight in
-  the list. Sessions keep the plugins they know, so plugin sections come back after a restart.
+  the list. The list is kept between runs (%APPDATA%\Faider-next\plugins.json) and tidied as
+  other audio programs tidy theirs: a plugin whose file has gone is dropped at start, and one a full
+  scan no longer finds in the folders it scanned is dropped then. A session that uses a plugin that
+  has gone still loads, without that section, and says which it left out.
 - Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its
   own window from the Tools menu.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs

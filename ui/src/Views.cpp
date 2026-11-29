@@ -1916,6 +1916,9 @@ void PluginsView::scan() {
             v.scanDone_ = true;
         }
     };
+    found_.clear();  // (each scan's list is its own: what it finds now)
+    problems_.clear();
+    list_.updateContent();
     scanner_ = std::make_unique<Scanner>(*this);
     scanner_->startThread();
     startTimer(200);
@@ -1936,11 +1939,17 @@ void PluginsView::timerCallback() {
     if (scanDone_) {
         stopTimer();
         scan_.setEnabled(true);
-        status_.setText((problems_.empty() ? TRANS("%1 plugins found. They're in the Sections list on the desk.")
-                                           : TRANS("%1 plugins found, %2 couldn't be read. They're in the Sections list on the desk."))
-                            .replace("%1", String(static_cast<int>(found_.size())))
-                            .replace("%2", String(static_cast<int>(problems_.size()))),
-                        dontSendNotification);
+        // A whole scan: what wasn't found again in the folders scanned is taken off the list.
+        std::vector<std::string> folders;
+        for (auto format : {hosts::Format::Clap, hosts::Format::Vst3, hosts::Format::Lv2})
+            for (const auto& folder : hosts::standardFolders(format)) folders.push_back(folder);
+        const size_t gone = model_.finishScan(found_, folders);
+        String text = (problems_.empty() ? TRANS("%1 plugins found. They're in the Sections list on the desk.")
+                                         : TRANS("%1 plugins found, %2 couldn't be read. They're in the Sections list on the desk."))
+                          .replace("%1", String(static_cast<int>(found_.size())))
+                          .replace("%2", String(static_cast<int>(problems_.size())));
+        if (gone) text << " " << TRANS("%1 plugins that had gone were taken off the list.").replace("%1", String(static_cast<int>(gone)));
+        status_.setText(text, dontSendNotification);
     }
 }
 

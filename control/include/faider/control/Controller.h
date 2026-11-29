@@ -118,8 +118,11 @@ public:
     void devicesChanged();
 
     Json session() const;
-    // Replaces the whole graph and its stacks (all or nothing). Empty string: done.
+    // Replaces the whole graph and its stacks (all or nothing). Empty string: done. A plugin it
+    // uses that has gone is left out of its strip, not a reason to refuse the session: those are
+    // named in loadWarnings().
     std::string loadSession(const Json& session);
+    const std::vector<std::string>& loadWarnings() const { return loadWarnings_; }
 
 private:
     Json handleOne(const Json& request);
@@ -148,7 +151,10 @@ private:
     std::map<uint32_t, std::string> colours_;
     std::vector<uint32_t> order_;
     const faider_modifier_descriptor* findModifier(const std::string& id) const;
-    std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out) const;
+    // leftOut: given, a plugin that has gone is left out (named there) rather than refused.
+    std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out,
+                           std::vector<std::string>* leftOut = nullptr) const;
+    std::vector<std::string> loadWarnings_;
 
     engine::Engine& engine_;
     devices::DeviceControl* devices_;

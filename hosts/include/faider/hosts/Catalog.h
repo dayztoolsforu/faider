@@ -50,11 +50,15 @@ public:
     Catalog& operator=(const Catalog&) = delete;
 
     // The plugin as a modifier: its id is "<format>:<plugin id>". Adding the same plugin again
-    // returns the same descriptor.
+    // returns the same descriptor (with its file's path and details brought up to date).
     const faider_modifier_descriptor* add(const PluginInfo& info);
     const faider_modifier_descriptor* find(const std::string& modifierId) const;
     size_t size() const;
     std::vector<const faider_modifier_descriptor*> all() const;
+    // A plugin that has gone (its file removed, or no longer found by a scan): no longer listed or
+    // found, but its descriptor stays valid for sections still running it. Adding it again brings
+    // it back. False if there was no such plugin.
+    bool retire(const std::string& modifierId);
 
 private:
     struct Entry;

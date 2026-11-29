@@ -1,125 +1,106 @@
-# Faider manual
+# Faider: Manual
 
-Version 0.1.0 (not released yet). For Windows 10 and 11.
+**Version {version} · Windows 10 and 11, 64-bit**
 
-The interactive version, with setup guides for OBS, Discord, Stream Deck, MIDI, OSC apps, scripts
-and DAWs, is `docs/index.html`, online at https://dayztoolsforu.github.io/faider/.
+Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own scripts.
 
-Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets,
-speakers, streams and recordings out. Everything in between is one routing graph that you can see,
-change while it plays, and control from other software.
-
-- [What's new since Faider 0.2](#whats-new-since-faider-02)
-- [Getting started](#getting-started)
-- [The desk](#the-desk)
-- [Sources](#sources)
-- [Sections](#sections)
-- [Plugins](#plugins)
-- [Scenes and recording](#scenes-and-recording)
-- [Hotkeys, tray, mini mixer and overlay](#hotkeys-tray-mini-mixer-and-overlay)
-- [Macros](#macros)
-- [Mix and history](#mix-and-history)
-- [Settings](#settings)
-- [Control from other software](#control-from-other-software)
-- [Faider in a DAW](#faider-in-a-daw)
-- [Extensions](#extensions)
-- [The faider program (no window)](#the-faider-program-no-window)
-- [Files](#files)
-- [Problems](#problems)
-
-## What's new since Faider 0.2
-
-Faider was rebuilt from scratch. What changed:
-
-| | Faider 0.2 | Faider (next) |
-|---|---|---|
-| Routing | Fixed paths, set on a Routing page | A graph on the desk itself: any source into any channel, bus or output, as many inputs as wanted. Each edit is checked first: no loops, channel counts that fit. A batch of edits applies whole or not at all. |
-| Processing | A fixed strip | A stack of sections per strip, in any order. Built-in sections, plugins and extensions are all the same kind of thing. |
-| Plugins | VST3 | CLAP, VST3 and LV2, scanned in a separate process: a plugin that crashes is reported and Faider carries on. |
-| Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin, for a DAW or any host of those formats. |
-| Extensions | — | Third-party sections in plain C against an MIT-licensed interface (`sdk/`), checked in a separate process before they load. |
-| Control | OSC, MIDI | One JSON command set for everything, over WebSocket and OSC, with an event for every change. OBS rules in both directions, Stream Deck, MIDI with learn. |
-| Undo | — | Undo and redo for the graph, sections, parameters, faders, pans, mutes, names, colours and order. |
-| Sidechain | — | Any node can key another's detectors (a gate or compressor driven by another sound). |
-| Timing | — | Latency compensation on every path, so parallel routes stay in time. |
-| Devices | Volume, mute | Volume, mute, Windows' default roles, format, on or off, each read back after it's set. One master clock; every other device kept in step by drift correction. |
-| No window | — | `faider.exe`: the same engine and protocol, for a server or a streaming PC. |
-| Sessions | XML | JSON: readable, and scriptable through the protocol. |
+The website's manual page is built from this file (`tools/manual-page/build.py`).
 
 ## Getting started
 
-1. Run the installer. It installs Faider Console and `faider.exe`, and Faider as CLAP, VST3 and LV2
-   plugins. If Stream Deck is installed, it installs the Stream Deck plugin too.
-2. Start **Faider Console**. The audio runs on Windows' default playback device. Change it in
-   Settings > Audio.
-3. Build a first mix:
-   - **Add source** > Microphone.
-   - **Add channel**. Name it "Voice".
-   - **Add output**, on your headset.
-   - Click the source, then the channel: they're connected. Click the channel's output jack, then
-     the output.
-4. Speak: the meters move. Open **FX** on the channel to add sections.
+1. Run the installer. It installs Faider Console and `faider.exe`, Faider's sections as CLAP, VST3 and LV2 plugins, and the Stream Deck plugin if Stream Deck is installed.
+2. Start **Faider Console**. The audio runs on Windows' default playback device; change it in Settings > Audio.
+3. **+ Source** > Microphone.
+4. **+ Channel**, named "Voice", and **+ Output** on your headset.
+5. Click the source, then the channel. Click the channel's output jack, then the output. Each pair of clicks makes a route; the same two clicks again take it away.
+6. Speak: the meters move. Open **FX** on the channel to add sections.
 
-Faider saves the mix within a second of each change and loads it when it starts. Settings > Mix
-saves mixes by name, opens them, and goes back to any of the last 60 versions.
+Faider saves the mix within a second of each change and opens it at the next start. Settings > Mix keeps mixes by name and the last 60 versions.
+
+## What's new since Faider 0.2
+
+Faider was rebuilt from scratch. The earlier version is [faider-legacy](https://github.com/dayztoolsforu/faider-legacy).
+
+| | Faider 0.2 | Faider now |
+|---|---|---|
+| Routing | Fixed paths, on a Routing page | A graph on the desk itself: any source into any channel, bus or output, as many inputs as wanted. Every edit is checked first; a batch applies whole or not at all. |
+| Processing | A fixed strip | A stack of sections per strip, in any order. Built-ins, plugins and extensions are the same kind of thing. |
+| Plugins | VST3 | CLAP, VST3 and LV2, each checked in a separate process. |
+| Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin. |
+| Control | OSC, MIDI | One command set over WebSocket and OSC, with an event for every change. OBS rules both ways, Stream Deck, MIDI learn, macros and triggers. |
+| Undo | — | Undo and redo for routing, sections, parameters, faders, pans, mutes, names, colours and order. |
+| Timing | — | Latency compensation on every path. |
+| Safety | Saved on exit | Saved within a second, 60 versions, a mix that won't load set aside, an event log and crash reports. |
 
 ## The desk
 
-One page, in the order the sound flows, from left to right:
+One page, in the order sound flows, left to right: **SOURCES**, **CHANNELS**, **BUSES**, **OUTPUTS**.
 
-| Column | What |
+```mermaid
+flowchart LR
+  S[Sources] --> C[Channels] --> B[Buses] --> O[Outputs] --> D[Devices]
+```
+
+![The desk: four apps and a microphone through channels and two buses to OBS and a headset](images/showcase-pro.png)
+
+### Routes
+
+Click a source, or a strip's output jack, then the strip it should feed. The same two clicks again remove the route. Wires are squared off, each on its own track above the strips.
+
+| From | To |
 |---|---|
-| Sources | Where sound comes from: a recording device, an app, Pads, Tape |
-| Channels | A strip per sound: sections, pan, meter, fader, mute, record |
-| Buses | Mixes of channels (or of sources, or of other buses) |
-| Outputs | Devices that play the result, with a loudness reading |
+| Source | Channel, bus or output |
+| Channel | Bus or output |
+| Bus | Bus or output |
 
-**Routes.** Click a source or a strip's output jack, then the strip it should feed. Do the same
-again to remove the route. The wires are drawn squared off, each on its own track above the strips.
-Allowed:
+A route that would make a loop, or whose channel counts don't fit, is refused, and the status line says why.
 
-- Source to channel, bus or output.
-- Channel to bus or output.
-- Bus to bus or output.
+### Strips
 
-A route that would make a loop, or whose channel counts don't fit, is refused, and the status line
-says why.
+Each strip has its name, **FX**, pan, meter, fader in dB, and three keys: **M** mute, **S** solo and **R** record. Strips size themselves to their name. Hover over a strip to see its node number.
 
-**Strips.** Each strip has its name, FX, pan, meter, fader (dB), and three keys: M (mute), S (solo)
-and R (record). While any strip is soloed, the other channels and buses are cut, except those that
-feed or are fed by a soloed one, so a soloed bus still hears its inputs. Outputs are never cut.
-Solo isn't kept with the mix.
+**Solo.** While any strip is soloed, the other channels and buses are cut, except those that feed or are fed by a soloed one, so a soloed bus still hears its inputs. Outputs are never cut. Solo isn't kept with the mix.
 
-**Meters.** A stereo strip has two bars, left and right, measured after its pan, so panning shows. Each
-is on a dB scale (0 to -60, with more room for the top 20 dB):
-green below -18, yellow to -6, red above. A line holds the latest peak for 1.5 seconds. The light
-over each bar comes on at 0 dBFS and stays on; the number below is the highest peak since. Click the
-meter to clear both.
+### Meters
 
-Right-click a strip for its menu:
+A stereo strip has two bars, left and right, measured after its pan, so panning shows. The scale runs 0 to −60 dB with −20 half way up.
 
-| Item | What |
+| Part | What it tells you |
+|---|---|
+| Bar colour | Green below −18 dB, yellow to −6, red above |
+| Peak line | The latest peak, held for 1.5 seconds |
+| Light on top | Reached 0 dBFS. Stays on until cleared |
+| Number below | The highest peak since it was cleared |
+
+Click the meter to clear the lights and the number.
+
+### The strip menu
+
+Right-click a strip.
+
+| Item | What it does |
 |---|---|
 | Rename | Its name |
 | Colour | Default, or one from the palette |
-| Move left / Move right | Its place among its kind (or drag it) |
-| Sidechain | Another node's sound drives this strip's detectors |
-| Clear sidechain | Removes it |
-| Duck under | This strip goes down while the one chosen sounds (over -40 dB), and comes back when it stops |
-| Duck by | How far it goes down: -6, -12, -18 or -24 dB |
+| Move left / right | Its place among its kind (or drag it) |
+| Sidechain | Another node's sound drives this strip's gate or compressor |
+| Duck under | This strip goes down while the chosen one sounds, and comes back when it stops; its fader doesn't move |
+| Duck by | How far: −6, −12, −18 or −24 dB |
 | Reset loudness | Outputs: integrated loudness starts again |
 | In mini mixer | Shows this strip in the mini mixer |
 | Switch off / on | Off: its sections stop (no CPU) and it's silent, drawn dim |
 | Space after | A gap after this strip on the desk |
 | Remove | Takes it out, with its routes |
 
-**Undo.** Ctrl+Z undoes, and Ctrl+Y or Ctrl+Shift+Z redoes. Several quick moves of one control count as one step. Not undone: scene recalls,
-recordings, players, device changes, and MIDI, OSC and OBS settings.
+### Undo
 
-**Tools.** The Tools menu opens Settings at a page, and the mini mixer and the overlay.
+**Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI, OSC and OBS settings.
 
-**Simple and Pro.** The switch at the top left. Pro is the whole desk. Simple keeps the same desk
-and wires, with less on each strip:
+## Simple and Pro
+
+The switch at the top left. **Pro** is the whole desk. **Simple** keeps the same desk and wires with less on each strip. Faider remembers the mode.
+
+![Simple: each strip On or Off, its volume, and whether it's playing; the wires lit while they carry sound](images/showcase-simple.png)
 
 | Simple shows | What |
 |---|---|
@@ -128,8 +109,7 @@ and wires, with less on each strip:
 | Playing / Silent / Off | What the strip or source is doing now |
 | Wires | Lit while they carry sound, dim while they don't |
 
-Sections, pan, recording, the Sections list, adding and routing are in Pro. Faider remembers the
-mode.
+Sections, pan, solo, recording, the Sections list, adding and routing are in Pro.
 
 ## Sources
 
@@ -137,19 +117,19 @@ mode.
 |---|---|
 | Microphone | Windows' default recording device, or a chosen one |
 | A device | Any recording device, or any playback device's loopback |
-| An app | One program's sound alone, such as Spotify or Discord. Add source lists the apps playing now, by name. A program that isn't running yet can be typed in. |
-| Pads | 64 pads, each with a sound file, played from the desk, a hotkey or the protocol |
+| An app | One program's sound alone, such as Spotify or Discord. **+ Source** lists the apps playing now, by name; one that isn't running yet can be typed in. |
+| Pads | 64 pads, each with a sound file, played from the desk, a hotkey, OSC or a macro |
 | Tape | A gapless playlist of any files Windows can play |
 
 Pads and Tape open their controls from the source.
 
 ## Sections
 
-A strip's **FX** button slides its sections out beside it. The strips to its right move over. Add
-a section by dragging it from the Sections list onto a strip. Sections run from top to bottom;
-Up and Down move them. Each has In/Out and its own meter.
+A strip's **FX** button slides its sections out beside it. Drag a section from the Sections list onto a strip to add it. Sections run top to bottom; up and down move them. Each has In/Out and its own meter.
 
-Built in:
+![The Voice strip's sections slid out: noise reduction, gate, compressor and more](images/showcase-fx.png)
+
+### Built in
 
 | Section | What |
 |---|---|
@@ -167,90 +147,69 @@ Built in:
 | Robot, Echo, Radio, Pitch | Voice effects |
 | Gain | Plain gain |
 
-**Presets.** The sections' Preset menu sets one of three starting chains: BROADCAST, CALLS or
-CLEAN.
+### Presets, keys and latency
 
-**Keys.** A gate or compressor can listen to another node through its key (strip menu > Sidechain).
-For music that simply dips while you talk, use strip menu > Duck under instead: it lowers the
-strip without moving its fader.
+**Presets.** The sections' Preset menu sets one of three starting chains: **BROADCAST**, **CALLS** or **CLEAN**.
 
-**Latency.** Sections that delay the sound, such as a look-ahead limiter or a plugin, are
-compensated on every path, so routes that meet again stay in time.
+**Keys.** A gate or compressor can listen to another node through its key (strip menu > Sidechain). For music that simply dips while you talk, use strip menu > Duck under instead.
+
+**Latency.** Sections that delay the sound, such as a look-ahead limiter or a plugin, are compensated on every path, so routes that meet again stay in time.
 
 ## Plugins
 
-Faider hosts **CLAP, VST3 and LV2** plugins as sections.
+Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
-- **Scan:** Settings > Plugins scans the standard folders and any you add. Each plugin is checked
-  in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.
-- **Drag and drop:** drop a .vst3, .clap or .lv2 file from Explorer onto a strip. It's scanned and
-  added.
-- **Kept between runs:** at start, a plugin whose file has gone is dropped. A full scan drops
-  plugins it no longer finds in the folders it scanned.
-- **Plugin windows:** a plugin with its own interface appears in the sections as a placeholder
-  with **Open window**. A plugin without one shows its parameters, as Faider's sections do.
-- **Sessions** keep each plugin's state. A session that uses a plugin that has gone still loads,
-  without that section, and says which ones it left out.
+- **Scan:** Settings > Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.
+- **Drag and drop:** drop a `.vst3`, `.clap` or `.lv2` file from Explorer onto a strip.
+- **Plugin windows:** a plugin with its own interface shows as a placeholder with **Open window**.
+- **Kept tidy:** a plugin whose file has gone is dropped at start. A mix that used it still opens, without that section, and says which it left out.
 
 ## Scenes and recording
 
-**Scenes** keep faders, mutes, sections in or out, and parameters.
+**Scenes** keep faders, mutes, sections in or out, and parameters. **Save scene** names one; **Recall** brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides.
 
-- **Save scene** names one.
-- **Recall** brings it back, at once or as a glide of 1, 3 or 5 seconds. Switches and choices
-  change at once; the rest glides.
+**Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Any number of strips can record at once.
 
-**Recording.** A strip's record button writes its sound, after the fader, to a 32-bit float WAV in
-`Music\Faider`, named after the strip and the time. Any number of strips can record at once.
+## Hotkeys, tray and overlay
 
-## Hotkeys, tray, mini mixer and overlay
+### Hotkeys
 
-**Hotkeys** (Settings > Hotkeys) work system-wide, even while a game has focus.
-
-1. **Add hotkey**.
-2. Press the combination. It needs Ctrl or Alt, or must be F1 to F24. Esc cancels.
-3. Choose what it does and what it acts on:
+Settings > Hotkeys. They work system-wide, even while a game has focus. **Add hotkey**, press the combination (it needs Ctrl or Alt, or must be F1 to F24; **Esc** cancels), then choose what it does.
 
 | Action | What |
 |---|---|
 | Mute | Each press switches the strip's mute |
 | Hold to talk | The strip is live while the key is held |
 | Hold to mute | The strip is muted while the key is held |
-| Scene | Recalls a scene |
-| Pad | Plays a pad |
-| Macro | Runs a macro |
-| Overlay | Shows or hides the overlay |
-| Mini mixer | Shows or hides the mini mixer |
+| Scene, Pad, Macro | Recalls a scene, plays a pad, runs a macro |
+| Overlay, Mini mixer | Shows or hides them |
 
-A combination another app already owns is marked **In use**. Removing a strip
-removes its hotkeys.
+A combination another app already owns is marked **In use**.
 
-**Tray icon.** Click it to show or hide the mini mixer. Its menu has Open, Mini mixer, Overlay and
-Quit.
+### Tray icon and mini mixer
 
-**Mini mixer.** A small window with a fader, meter and mute for each strip ticked *In mini mixer*,
-or for the outputs if none are ticked. **Open** brings up the desk, and **Pin** keeps the mini
-mixer on top.
+Click the tray icon for the mini mixer; its menu has Open, Mini mixer, Overlay and Quit. The mini mixer has a fader, meter and mute for each strip ticked *In mini mixer* (the outputs if none). **Pin** keeps it on top.
 
-**Overlay.** A panel that stays on top of games and other windows without taking the keyboard.
-- Mic channels: each channel fed by a recording device, shown as LIVE or MUTED, with a light while
-  you talk and its level.
-- The first four scenes, as keys.
+![The mini mixer with four strips](images/mini-mixer.png)
 
-Drag the overlay where you want it; it reopens there.
+### Overlay
 
-## Macros
+The overlay stays on top of games without taking the keyboard. Each mic channel shows **LIVE** or **MUTED** with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.
 
-A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%),
-wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names
-one; add its steps and what runs it.
+![The overlay: the mic channel live, and a scene key](images/overlay.png)
 
-| Runs it | |
+## Macros and triggers
+
+A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names one; add its steps and what runs it.
+
+![Settings > Macros: a macro's steps, and what runs it](images/macros.png)
+
+| Runs it | When |
 |---|---|
 | Run | The button on the page |
 | A hotkey | Settings > Hotkeys, action Macro |
 | OSC | `/faider/macro/<name>` |
-| App starts / closes | A program (`Discord.exe`) starting or closing |
+| App starts / closes | A program, such as `Discord.exe`, starting or closing |
 | Device connects / disconnects | A device whose name contains the text |
 | Goes loud / silent | A strip or source loud (or silent) for that many seconds |
 | Time | Every day at HH:MM |
@@ -258,194 +217,123 @@ one; add its steps and what runs it.
 
 Removing a macro removes what runs it. Macros are kept with the mix.
 
+### Example: Go live in one key
+
+1. Settings > Macros: type *Go live*, **New**.
+2. Steps: **Scene** Live, **Unmute** Voice, **Wait** 1, **Record** Stream.
+3. Settings > Hotkeys: **Add hotkey**, press **Ctrl+Alt+L**, action **Macro**, *Go live*.
+
 ## Mix and history
 
-Settings > Mix:
-
-| | |
+| Settings > Mix | What |
 |---|---|
 | Save as | Keeps the mix as it is under a name |
 | Saved | Mixes kept by name: Open, Remove |
-| History | The last 60 versions: Restore |
+| History | The last 60 versions (one every 2 minutes while it changes, and at start and exit): Restore |
 
-Opening a mix or restoring a version keeps the mix you had as a version first, so you can always go
-back.
+Opening a mix or restoring a version first keeps the mix you had as a version, so you can always go back. A mix that won't load is set aside as `session.bad-<time>.json`, never written over.
 
 ## Settings
 
-Tools > Settings. One window, a page for each:
+Tools > Settings: one window, a page each.
 
 | Page | What |
 |---|---|
 | General | Language (English and 12 others), and where the settings file is |
-| Audio | What runs the audio, and the health of every open stream |
-| Devices | Every playback and recording device |
+| Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
+| Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |
 | MIDI | Mappings and learn |
 | Hotkeys | System-wide keys |
-| Automation | OSC (port, targets, what came in) and OBS (connection, rules) |
+| Automation | OSC (port, other devices, targets, what came in) and OBS (connection, rules) |
 | Macros | Macros and what runs them |
-| Mix | Save as, saved mixes, and the history of earlier versions |
+| Mix | Save as, saved mixes, history |
 
-**Audio.**
+### Audio
 
-- **Clock:** what runs the audio. The choices are Windows' default playback device, a chosen
-  playback device, an ASIO interface, or the built-in clock with its rate and block size. Every
-  other device follows it, with drift correction.
-- **ASIO:** its buffer size and the driver's own control panel.
-- **Changes** take effect at the next start. **Restart now** applies them at once.
-- **Fallback:** if the chosen clock can't start, Faider uses the default device, then the built-in
-  clock, and says so.
-- **Unplugged:** if the master device is unplugged, the built-in clock takes over until it's back.
-- **Streams:** each open stream with its drift correction, underruns, overruns, resyncs and
-  losses.
-- **VB-CABLE:** its sample rate and latency, applied with an administrator's approval.
+The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. Every other device is kept in step by drift correction. Changes apply at the next start; **Restart now** applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, the built-in clock takes over until it's back. **Streams** shows each open stream's drift correction, underruns, overruns, resyncs and losses.
 
-**Devices.** For each device: volume, mute, Windows' default roles (console, multimedia,
-communications), format (sample rate, bit depth) and on/off. Each change is read back after it's
-made, so the page shows what Windows actually did.
+### Devices
 
-## Control from other software
+For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.
 
-### The protocol
+## Setup guides
 
-Faider Console and `faider.exe` answer JSON commands on `ws://127.0.0.1:7290`. It's reachable from
-this PC only; requests from web pages on other sites are refused. Every command is checked before
-anything changes.
+Step by step, for the tools Faider works with. Tick steps as you go; your progress stays in this browser.
 
-```json
-{"cmd": "setFader", "node": 12, "db": -6, "id": 1}
-{"ok": true, "id": 1}
-```
+### OBS: your mix into OBS
 
-```json
-{"cmd": "apply", "edits": [
-  {"op": "addNode", "id": 40, "kind": "channel", "name": "Game", "channels": 2},
-  {"op": "connect", "from": 3, "to": 40},
-  {"op": "connect", "from": 40, "to": 20}
-]}
-```
+1. Install VB-CABLE from [vb-audio.com/Cable](https://vb-audio.com/Cable/), then restart. It adds *CABLE Input* (a playback device) and *CABLE Output* (a recording device).
+2. In Faider, Settings > Audio > VB-CABLE: 48000 Hz, **Apply** (Windows asks an administrator to approve). In OBS: Settings > Audio > Sample Rate 48 kHz.
+3. **+ Output** on *CABLE Input (VB-Audio Virtual Cable)*; rename it "OBS".
+4. **+ Bus** "Stream"; route into it what the stream should hear; route the bus to the OBS output.
+5. In OBS: Sources > **+** > **Audio Input Capture**, device *CABLE Output (VB-Audio Virtual Cable)*.
+6. In OBS: Settings > Audio > Global Audio Devices: **Desktop Audio** and **Mic/Auxiliary Audio** to *Disabled*, so nothing plays twice.
+7. Speak and play something: the OBS output's meter in Faider and the source's meter in OBS both move.
 
-The `apply` example above applies in full or not at all.
+### OBS: control both ways
 
-Every change is sent to all clients as an event, such as `{"event":"fader","node":12,"db":-6}`. Other
-events: `pan`, `mute`, `param`, `bypass`, `deviceMuted`, `devices`, `graph` and `hotkeys`.
+1. In OBS: Tools > **WebSocket Server Settings**; tick **Enable WebSocket server**. Leave the port at 4455.
+2. In the same window, **Show Connect Info** and copy the password.
+3. In Faider: Settings > Automation > OBS: host `127.0.0.1`, port `4455`, the password, **Connect**. Faider never stores the password: connect again after a restart.
+4. Scene rule: type an OBS scene name exactly as in OBS, choose a Faider scene, **Add**. When OBS switches to that scene, Faider recalls its own.
+5. Mute rule: choose a strip, type the OBS source's name, **Add**. Muting the strip in Faider mutes that source in OBS.
+6. Test: switch scenes in OBS; mute the strip in Faider. The rules show under Rules, with Remove.
 
-| Area | Commands |
-|---|---|
-| Graph | `graph`, `apply` (addNode, removeNode, connect, disconnect, connectKey, disconnectKey, rename), `setColour`, `setOrder` |
-| Strips | `setFader`, `setPan`, `setMute`, `setSolo`, `setActive`, `setSpacer`, `meters`, `loudnessReset` |
-| Sections | `modifiers`, `stack`, `setStack`, `setParam`, `setBypassed` |
-| History | `undo`, `redo`, `history` |
-| Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `apps` |
-| Sessions | `session`, `loadSession` |
-| Scenes | `scenes`, `sceneSave`, `sceneRecall` (optional `glide`), `sceneDelete` |
-| Recording | `record`, `recordStop`, `recordings` |
-| Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`; `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
-| Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
-| Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
-| Ducking | `ducks`, `duckAdd` (key, target, db, hold, release), `duckRemove` |
-| MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
-| OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove` |
-| OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |
-| Faider | `version` |
+### Discord
 
-The full form of each command is in `control/include/faider/control/Controller.h`.
-
-### OSC
-
-OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in), from programs on this PC; tick **From other devices** there for a tablet or phone (the page shows this PC's address). Strips, sources and scenes are named in the address: case, spaces,
-`_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's id works too. Where a strip
-and a source share a name, the strip is meant. Sections and pads count from 1.
-
-| Address | Arguments |
-|---|---|
-| `/faider/strip/<strip>/fader` | dB |
-| `/faider/strip/<strip>/volume` | 0 to 1, as Simple mode's % |
-| `/faider/strip/<strip>/mute` | true or false |
-| `/faider/strip/<strip>/solo` | true or false |
-| `/faider/strip/<strip>/on` | true or false |
-| `/faider/strip/<strip>/pan` | -1 to +1 |
-| `/faider/strip/<strip>/record` | true starts (to `Music\Faider`), false stops |
-| `/faider/strip/<strip>/section/<n>/in` | true or false |
-| `/faider/strip/<strip>/section/<n>/<parameter>` | value |
-| `/faider/scene/<scene>` | optional glide in seconds |
-| `/faider/pad/<source>/<n>`, `/faider/pad/<source>/stop` | — |
-| `/faider/tape/<source>/play`, `pause`, `next` | — |
-| `/faider/route/<from>/<to>` | true connects, false disconnects |
-| `/faider/macro/<macro>` | — |
-| `/faider/undo`, `/faider/redo` | — |
-| `/faider/cmd` | any protocol command, as JSON text |
-
-Buttons on a tablet send 1 when pressed and 0 when let go. Scene, pad, tape, undo and redo act on
-the press only.
-
-By id:
-
-| Address | Arguments |
-|---|---|
-| `/faider/fader` | node (int), dB (float) |
-| `/faider/pan` | node, pan (-1 to +1) |
-| `/faider/param` | node, slot, parameter, value |
-| `/faider/bypass` | node, slot, true or false |
-| `/faider/volume` | device id (string), volume (0 to 1) |
-| `/faider/mute` | device id (string), true or false |
-
-**Feedback.** Each OSC target (`oscTargetAdd`, host and port) gets every change: by id as before
-(`/faider/fader`, `/faider/mute`, `/faider/param`, `/faider/bypass`), and by name on the same
-addresses Faider takes, so a tablet's controls follow what's changed elsewhere:
-`/faider/strip/<strip>/fader`, `/volume`, `/mute`, `/on`, `/pan`, `/section/<n>/in` and
-`/section/<n>/<parameter>`.
-
-| | |
-|---|---|
-| `/faider/sync` | Sends every strip's state to every target: send it when a surface starts |
-| `"meters": 1-30` on `oscTargetAdd` | That many times a second: `/faider/strip/<strip>/level` (0 to 1) and `/activity` (`playing`, `silent`, `off`); sources as `/faider/source/<source>/...` |
-### OBS
-
-Faider connects to OBS 28 or later through obs-websocket 5, on port 4455 by default. Rules work in
-both directions:
-
-- **OBS to Faider:** when an OBS event matches, run a Faider command. For example, when OBS switches
-  to the scene "Gaming", recall Faider's scene "Gaming".
-- **Faider to OBS:** when a Faider event matches, make an OBS request. For example, when the mic
-  channel is muted, mute the mic in OBS.
-
-Settings > Automation connects to OBS and lists the rules, with forms for the two common ones:
-an OBS scene recalls a Faider scene, and a strip's mute mutes an OBS input. Other rules are set
-through the protocol (`obsRuleAdd`) and listed there too. The OBS password is used to connect and
-never stored.
+1. With Discord running: **+ Source** > An app > *Discord*, routed to a channel named "Chat".
+2. For your voice: an output in Faider on a virtual cable's input, with Voice routed to it.
+3. In Discord: User Settings > Voice & Video > **Input Device**: that cable's output.
+4. If Faider already cleans your voice, turn Discord's own noise suppression and automatic gain off.
+5. Optional: a macro run by **App starts** `Discord.exe` that sets Chat's volume or recalls a scene.
 
 ### Stream Deck
 
-The Stream Deck plugin has three actions: **Set parameter**, **Toggle section** and **Mute
-device**. A strip's node number is in its tooltip.
+1. In Stream Deck, find the **Faider** category and drag an action onto a key. Faider must be running.
+2. **Set parameter**: Node, Slot, Parameter, Value. **Toggle section**: Node, Slot. **Mute device**: Device id. A strip's node number is in its tooltip.
+3. Press the key and watch the strip in Faider.
 
-### MIDI
+### A MIDI controller
 
-Settings > MIDI maps controls and notes to faders, pans, mutes, sections in or out, and parameters.
-**Learn** takes the next control you move.
+1. Plug the controller in before starting Faider. Settings > MIDI lists the inputs it found.
+2. Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter.
+3. **Learn**, then move the knob, fader or pad. The mapping appears in the list.
+4. Repeat for each control. Mappings are kept with the mix.
 
-## Faider in a DAW
+### OSC apps and tablets
 
-Each built-in section is also a stereo plugin: `Faider.clap`, `Faider.vst3` and `Faider.lv2`, installed
-in each format's standard folder. Its parameters, latency and state work as in Faider.
+1. For a tablet or phone: Settings > Automation > tick **From other devices**. The page shows this PC's address; if Windows asks, allow Faider on private networks.
+2. Point the app's OSC output at this PC (`127.0.0.1` from the same PC, or the address shown), port `7291`.
+3. Give each control an address from the [OSC](#osc) chapter, for example `/faider/strip/Voice/fader`.
+4. For feedback: Settings > Automation > Targets: the app's host and its receive port, and meters if wanted. **Add**.
+5. Have the app send `/faider/sync` when it starts, so its controls show Faider's current state.
 
-## Extensions
+### Scripts
 
-An extension is a section written by someone else: a plain C library built against
-`sdk/include/faider/modifier.h`. That interface is MIT-licensed, so an extension can use any licence.
+Faider answers JSON commands on `ws://127.0.0.1:7290`, from this PC only. Every command is checked before anything changes, and every change comes back as an event.
 
-- **Install:** put it in `%APPDATA%\Faider-next\Extensions`.
-- **Checked first:** each one is checked in a separate process before Faider loads it.
-- **Use:** it then appears in the Sections list like any other section.
+```python
+import asyncio, json, websockets
 
-How to write one: [SDK.md](SDK.md).
+async def main():
+    async with websockets.connect("ws://127.0.0.1:7290") as ws:
+        await ws.send(json.dumps({"cmd": "graph", "id": 1}))
+        graph = json.loads(await ws.recv())
+        voice = next(n for n in graph["nodes"] if n["name"] == "Voice")
+        await ws.send(json.dumps({"cmd": "setFader", "node": voice["id"], "db": -6, "id": 2}))
+        print(await ws.recv())   # {"ok": true, "id": 2}
 
-## The faider program (no window)
+asyncio.run(main())
+```
 
-`faider.exe` runs the same engine and protocol without a window. Use it for a streaming PC, a
-server, or scripts.
+### Faider in a DAW
+
+Each built-in section is also a stereo plugin: `Faider.clap`, `Faider.vst3` and `Faider.lv2`, installed in each format's standard folder. Rescan plugins in your DAW and look for *Faider*. Parameters, latency and state work as in Faider.
+
+### A streaming PC with no screen
+
+`faider.exe` runs the same engine and protocol without a window.
 
 ```
 faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--osc-network] [--session <file>] [--version]
@@ -457,32 +345,130 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--osc-netwo
 | `--master` | The playback device that runs the audio |
 | `--port`, `--osc` | Other ports than 7290 and 7291 |
 | `--osc-network` | OSC from other devices too |
-| `--session` | Another session file |
-| `--version` | Prints the version |
+| `--session` | Another mix file |
+
+## OSC
+
+OSC comes in on UDP port 7291, from programs on this PC; tick **From other devices** in Settings > Automation for a tablet or phone. Strips, sources and scenes are named in the address: case, spaces, `_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's number works too. Sections and pads count from 1.
+
+<!-- osc-builder -->
+
+| Address | Arguments |
+|---|---|
+| `/faider/strip/<strip>/fader` | dB |
+| `/faider/strip/<strip>/volume` | 0 to 1, as Simple mode's % |
+| `/faider/strip/<strip>/mute` | true or false |
+| `/faider/strip/<strip>/on` | true or false |
+| `/faider/strip/<strip>/solo` | true or false |
+| `/faider/strip/<strip>/pan` | −1 to +1 |
+| `/faider/strip/<strip>/record` | true starts (to `Music\Faider`), false stops |
+| `/faider/strip/<strip>/section/<n>/in` | true or false |
+| `/faider/strip/<strip>/section/<n>/<parameter>` | value |
+| `/faider/scene/<scene>` | optional glide in seconds |
+| `/faider/macro/<macro>` | — |
+| `/faider/pad/<source>/<n>`, `/faider/pad/<source>/stop` | — |
+| `/faider/tape/<source>/play`, `pause`, `next` | — |
+| `/faider/route/<from>/<to>` | true connects, false disconnects |
+| `/faider/undo`, `/faider/redo` | — |
+| `/faider/sync` | Sends every strip's state to every target |
+| `/faider/cmd` | Any protocol command, as JSON text |
+
+Buttons send 1 when pressed and 0 when let go; scene, macro, pad, tape, undo and redo act on the press only.
+
+![Settings > Automation: the OSC port, other devices, targets and the messages received; OBS and its rules](images/automation.png)
+
+### Feedback
+
+Each target added in Settings > Automation gets every change on the same addresses (`/fader`, `/volume`, `/mute`, `/on`, `/solo`, `/pan`, sections), so its controls follow changes made elsewhere. With meters on, it also gets `/faider/strip/<strip>/level` (0 to 1) and `/activity` (`playing`, `silent`, `off`), and sources as `/faider/source/<source>/...`.
+
+By id, as Faider 0.2 did: `/faider/fader` (node, dB), `/faider/pan` (node, pan), `/faider/param` (node, slot, parameter, value), `/faider/bypass` (node, slot, true or false), `/faider/volume` and `/faider/mute` (a device's id and its volume or mute).
+
+## The protocol
+
+On `ws://127.0.0.1:7290`. A reply is `{"ok": true, ...}` or `{"ok": false, "error": "..."}`, with your `id` echoed.
+
+```json
+{"cmd": "apply", "edits": [
+  {"op": "addNode", "id": 40, "kind": "channel", "name": "Game", "channels": 2},
+  {"op": "connect", "from": 3, "to": 40},
+  {"op": "connect", "from": 40, "to": 20}
+]}
+```
+
+That `apply` succeeds whole or changes nothing.
+
+| Area | Commands |
+|---|---|
+| Graph | `graph`, `apply`, `setColour`, `setOrder` |
+| Strips | `setFader`, `setPan`, `setMute`, `setSolo`, `setActive`, `setSpacer`, `meters`, `loudnessReset` |
+| Sections | `modifiers`, `stack`, `setStack`, `setParam`, `setBypassed` |
+| History | `undo`, `redo`, `history` |
+| Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `apps` |
+| Mix | `session`, `loadSession` |
+| Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
+| Recording | `record`, `recordStop`, `recordings` |
+| Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
+| Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
+| Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
+| Ducking | `ducks`, `duckAdd`, `duckRemove` |
+| MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
+| OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove`, `oscSync`, `oscLog` |
+| OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |
+
+Every change is sent to all clients as an event: `fader`, `pan`, `mute`, `solo`, `param`, `bypass`, `deviceMuted`, `devices`, `graph`, `scene`, `macro`, `recording` and more. The full form of each command is in `control/include/faider/control/Controller.h`.
+
+## Extensions
+
+An extension is a section someone else wrote: a plain C library built against `sdk/include/faider/modifier.h`, which is MIT-licensed, so an extension can use any licence. Put it in `%APPDATA%\Faider-next\Extensions`; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: [SDK.md](https://github.com/dayztoolsforu/faider/blob/main/docs/SDK.md).
 
 ## Files
 
-| File | What |
+| Where | What |
 |---|---|
-| `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change. One that won't load is kept as `session.bad-<time>.json`. |
-| `%APPDATA%\Faider-next\history` | The last 60 versions: one every 2 minutes while it changes, and at start and exit |
+| `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change |
+| `%APPDATA%\Faider-next\history` | The last 60 versions |
 | `%APPDATA%\Faider-next\mixes` | Mixes saved by name |
-| `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14): the start, errors, device changes, scenes, macros, recordings |
-| `%APPDATA%\Faider-next\crashes` | A crash report (minidump) if Faider closes unexpectedly; the next start says so |
-| `%APPDATA%\Faider-next\settings.json` | The console's own settings. A damaged file is set aside as `settings.bad.json`. |
+| `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14) |
+| `%APPDATA%\Faider-next\crashes` | A crash report if Faider closes unexpectedly |
+| `%APPDATA%\Faider-next\settings.json` | The console's own settings |
 | `%APPDATA%\Faider-next\plugins.json` | The plugins found |
 | `%APPDATA%\Faider-next\Extensions` | Extensions |
 | `Music\Faider` | Recordings |
 
 ## Problems
 
-| Problem | What to do |
-|---|---|
-| A plugin is missing from the list | Scan again in Settings > Plugins, or drop its file onto a strip. |
-| "Scanner missing" | Reinstall: faider-scan.exe has to be beside Faider Console. |
-| A hotkey shows "In use" | Choose another combination, or close the app that owns it. |
-| The audio started on the built-in clock | The chosen device couldn't start. The status line says why. Settings > Audio. |
-| Crackles | Settings > Audio > Streams shows which stream has underruns. Try a larger block or ASIO buffer. |
-| A session loaded without a section | Its plugin has gone. The status line names it. |
-| Something went wrong earlier | The day's file in `logs` says what happened and when. |
-| "Crashed last time" | Send the file from `crashes` with a description; it shows where Faider stopped. |
+### No sound reaches OBS
+
+Check the Faider output is on *CABLE Input* and its meter moves, OBS's source is *CABLE Output*, and both run at 48 kHz.
+
+### Sound plays twice on the stream
+
+OBS is also capturing directly. In OBS: Settings > Audio > Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled.
+
+### Crackles
+
+Settings > Audio > Streams shows which stream has underruns. Try a larger block or ASIO buffer.
+
+### The audio started on the built-in clock
+
+The chosen device couldn't start; the status line says why. Check Settings > Audio.
+
+### A plugin is missing
+
+Scan again in Settings > Plugins, or drop its file onto a strip. "Scanner missing" means `faider-scan.exe` isn't beside Faider Console: reinstall.
+
+### A hotkey shows In use
+
+Another app owns that combination. Choose another, or close that app.
+
+### OBS won't connect
+
+The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).
+
+### A tablet can't control Faider
+
+Tick **From other devices** in Settings > Automation, use the address it shows, and allow Faider through Windows Firewall on private networks.
+
+### Something went wrong earlier
+
+The day's file in `%APPDATA%\Faider-next\logs` says what happened and when. After "Crashed last time", send the file from `crashes` with what you were doing.

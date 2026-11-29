@@ -900,23 +900,62 @@ void console() {
                              {"slots", {{{"modifier", "dev.faider.denoise"}}, {{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.compressor"}},
                                         {{"modifier", "dev.faider.eq"}}, {{"modifier", "dev.faider.limiter"}}}}});
         m2.run(control::Json{{"cmd", "sceneSave"}, {"name", "Live"}});
+        // Real sound through the engine (a tone per source), so the meters, Simple's Playing and the
+        // lit wires are the console's own.
+        struct Tone : engine::SourcePort {
+            float amp, step, phase = 0.0f;
+            Tone(float a, float hz) : amp(a), step(6.2831853f * hz / 48000.0f) {}
+            void read(float* const* out, uint32_t channels, uint32_t frames) noexcept override {
+                for (uint32_t i = 0; i < frames; ++i, phase += step)
+                    for (uint32_t c = 0; c < channels; ++c) out[c][i] = amp * std::sin(phase) * (c == 0 ? 1.0f : 0.85f);
+            }
+        };
+        const float amps[] = {0.42f, 0.12f, 0.25f, 0.3f};
+        for (int i = 0; i < 4; ++i) e2.attachSource(graph::NodeId{src[i]}, std::make_shared<Tone>(amps[i], 180.0f + 60.0f * static_cast<float>(i)));
+        for (int b = 0; b < 40; ++b) e2.process(256);
         m2.select(0);
         ui::MixerView showcase(m2);
         showcase.setSize(1600, 800);
-        const float levels[][2] = {{0.42f, 0.42f}, {0.12f, 0.1f}, {0.2f, 0.11f}, {0.3f, 0.27f}};
-        for (bool simple : {false, true}) {
-            showcase.setSimple(simple);
-            for (int i = 0; i < 4; ++i) showcase.meter(ch[i])->setLevels(levels[i][0], levels[i][1]);
-            showcase.meter(stream)->setLevels(0.55f, 0.5f);
-            showcase.meter(mixBus)->setLevels(0.5f, 0.46f);
-            showcase.meter(obs)->setLevels(0.55f, 0.5f);
-            showcase.meter(phones)->setLevels(0.5f, 0.46f);
-            FileOutputStream out(File(folder).getChildFile(simple ? "showcase-simple.png" : "showcase-pro.png"));
+        auto snap = [&](Component& c, const char* name) {
+            FileOutputStream out(File(folder).getChildFile(name));
             out.setPosition(0);
             out.truncate();
-            PNGImageFormat().writeImageToStream(showcase.createComponentSnapshot(showcase.getLocalBounds()), out);
+            PNGImageFormat().writeImageToStream(c.createComponentSnapshot(c.getLocalBounds()), out);
+        };
+        for (bool simple : {false, true}) {
+            showcase.setSimple(simple);
+            showcase.updateMeters();
+            snap(showcase, simple ? "showcase-simple.png" : "showcase-pro.png");
         }
         showcase.setSimple(false);
+        showcase.openSections(ch[0]);
+        showcase.settle();
+        showcase.updateMeters();
+        snap(showcase, "showcase-fx.png");
+        showcase.closeSections();
+        showcase.settle();
+        // The mini mixer (four strips) and the overlay (the mic channel and the scene).
+        for (int i = 0; i < 4; ++i) ui::MiniMixer::choose(ch[i], true);
+        {
+            ui::MiniMixer mini(m2);
+            mini.tick();
+            snap(mini, "mini-mixer.png");
+        }
+        ui::settings::set("mini", "");
+        ui::Overlay overlay(m2);
+        overlay.tick();
+        {
+            Image shot(Image::ARGB, overlay.getWidth(), overlay.getHeight(), true, SoftwareImageType());
+            {
+                Graphics g(shot);
+                g.fillAll(Colour(0xff2b3a4a));  // (a game behind it)
+                overlay.paintEntireComponent(g, false);
+            }
+            FileOutputStream out(File(folder).getChildFile("overlay.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(shot, out);
+        }        showcase.setSimple(false);
     }
 
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.

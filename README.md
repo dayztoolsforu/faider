@@ -44,7 +44,7 @@ It installs Faider Console and `faider.exe`, Faider's sections as CLAP, VST3 and
 Stream Deck plugin if Stream Deck is installed. Windows 10 and 11, 64-bit.
 
 Then follow [Getting started](https://dayztoolsforu.github.io/faider/#getting-started) in the
-manual, and the setup guides for [OBS, Discord, Stream Deck, MIDI and more](https://dayztoolsforu.github.io/faider/#guides).
+manual, and the setup guides for [OBS, Discord, Stream Deck, MIDI and more](https://dayztoolsforu.github.io/faider/#setup-guides).
 
 ## Build it
 

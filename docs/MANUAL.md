@@ -91,8 +91,9 @@ Solo isn't kept with the mix.
 is on a dB scale (0 to -60, with more room for the top 20 dB):
 green below -18, yellow to -6, red above. A line holds the latest peak for 1.5 seconds. The light
 over each bar comes on at 0 dBFS and stays on; the number below is the highest peak since. Click the
-meter to clear both. Right-click a strip
-for its menu:
+meter to clear both.
+
+Right-click a strip for its menu:
 
 | Item | What |
 |---|---|

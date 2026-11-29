@@ -50,12 +50,12 @@ struct WindowsAudio : ui::AudioSystem {
     WindowsAudio(windows::AudioHost& h, windows::WindowsDevices& d) : host(h), devices(d) {}
 
     std::vector<Clock> clocks() override {
-        std::vector<Clock> out{{"default", TRANS("Windows' default playback device").toStdString()}};
+        std::vector<Clock> out{{"default", TRANS("Default playback device").toStdString()}};
         for (const auto& d : devices.list())
             if (d.present && d.flow == faider::devices::Flow::Render) out.push_back({"device:" + d.id, d.name});
         if (windows::AsioDevice::available())
             for (const auto& a : windows::asioDrivers()) out.push_back({"asio:" + a.name, a.name + "  (ASIO)"});
-        out.push_back({"builtin", TRANS("The built-in clock (no device)").toStdString()});
+        out.push_back({"builtin", TRANS("Built-in clock").toStdString()});
         return out;
     }
     std::string clockKeyNow() override {
@@ -66,11 +66,11 @@ struct WindowsAudio : ui::AudioSystem {
         }
     }
     std::string clockNow() override {
-        if (!host.running()) return TRANS("nothing (the audio isn't running)").toStdString();
+        if (!host.running()) return TRANS("Not running").toStdString();
         String what;
         switch (host.clock()) {
             case windows::AudioHost::Clock::Device: {
-                what = TRANS("Windows' default playback device");
+                what = TRANS("Default playback device");
                 for (const auto& d : devices.list())
                     if (d.id == host.masterId()) what = String::fromUTF8(d.name.c_str());
                 break;
@@ -133,11 +133,11 @@ public:
         }
         const std::string why = error;
         if (chosen != "default" && chosen != "builtin" && host_.start("", error)) {
-            info = TRANS("%1 couldn't start (%2): on Windows' default playback device instead").replace("%1", chosen).replace("%2", String(why)).toStdString();
+            info = TRANS("%1 unavailable (%2), using the default device").replace("%1", chosen).replace("%2", String(why)).toStdString();
             return true;
         }
         if (host_.startBuiltIn(48000.0, 480, error)) {
-            info = TRANS("No playback device: on the built-in clock (%1)").replace("%1", String(why)).toStdString();
+            info = TRANS("No playback device (%1), using the built-in clock").replace("%1", String(why)).toStdString();
             return true;
         }
         AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("The audio couldn't start: %1").replace("%1", String(error)));
@@ -176,7 +176,7 @@ public:
 
         // The plugins found before (any whose file has gone left out), then the last session.
         const size_t gone = control::loadPlugins(catalog_, pluginsFile().getFullPathName().toStdString());
-        if (gone) info += "  |  " + TRANS("%1 plugins that had gone were taken off the list.").replace("%1", String(static_cast<int>(gone))).toStdString();
+        if (gone) info += "  |  " + TRANS("%1 missing plugins removed").replace("%1", String(static_cast<int>(gone))).toStdString();
         const File session = sessionFile();
         if (session.existsAsFile()) {
             auto json = control::Json::parse(session.loadFileAsString().toStdString(), nullptr, false);
@@ -185,7 +185,7 @@ public:
             if (!controller_->loadWarnings().empty()) {
                 String names;
                 for (const auto& w : controller_->loadWarnings()) names << (names.isEmpty() ? "" : ", ") << String::fromUTF8(w.c_str());
-                info += "  |  " + TRANS("Not found, so left out: %1").replace("%1", names).toStdString();
+                info += "  |  " + TRANS("Missing: %1").replace("%1", names).toStdString();
             }
         }
         savePlugins();
@@ -203,7 +203,7 @@ public:
             // A new copy (told to wait for this one), then this one closes as usual.
             const File exe = File::getSpecialLocation(File::currentExecutableFile);
             if (exe.startAsProcess("--restarted " + String(static_cast<int>(GetCurrentProcessId())))) systemRequestedQuit();
-            else if (model_) model_->report(TRANS("Faider couldn't start again: close it and open it.").toStdString());
+            else if (model_) model_->report(TRANS("Restart failed").toStdString());
         };
         content->setAudioSystem(&audio_);
         window_ = std::make_unique<Window>(content);

@@ -38,8 +38,8 @@ struct FakeAudio : ui::AudioSystem {
     bool panelOpened = false, restarted = false;
     int cableRate = 48000, cableLatency = 7168, appliedRate = 0, appliedLatency = 0;
     std::vector<Clock> clocks() override {
-        return {{"default", "Windows' default playback device"}, {"device:{speakers}", "Speakers"}, {"asio:Fake ASIO", "Fake ASIO  (ASIO)"},
-                {"builtin", "The built-in clock (no device)"}};
+        return {{"default", "Default playback device"}, {"device:{speakers}", "Speakers"}, {"asio:Fake ASIO", "Fake ASIO  (ASIO)"},
+                {"builtin", "Built-in clock"}};
     }
     std::string clockKeyNow() override { return now; }
     std::string clockNow() override { return "Fake ASIO (ASIO), 48000 Hz, blocks of 256"; }
@@ -371,7 +371,7 @@ void console() {
         CHECK(fake.panelOpened);
         audio.asioBufferBox().setSelectedId(128, sendNotificationSync);
         CHECK(ui::settings::getInt("asioBuffer", 0) == 128 && audio.restartButton().isVisible());
-        CHECK(audio.clockNote().getText().contains("next start"));
+        CHECK(audio.clockNote().getText().contains("restart"));
         audio.restartButton().onClick();
         CHECK(fake.restarted);
         // The built-in clock chosen: its rate and block shown and kept; ASIO's buffer hidden.
@@ -533,7 +533,7 @@ void console() {
         CHECK(!desk.scanning());
         std::printf("dropped Faider.vst3: %zu plugins listed; %s\n", catalog.size(), model.lastNote().c_str());
         CHECK(catalog.size() > 1 && engine.stack(graph::NodeId{voice})->size() == before + 1);
-        CHECK(model.lastNote().find("Sections list") != std::string::npos);
+        CHECK(model.lastNote().find("plugins added") != std::string::npos);
         model.dispatchPendingMessages();
         CHECK(desk.listedSections().size() == 17 + catalog.size());
         // Not a plugin at all: said so.
@@ -559,7 +559,7 @@ void console() {
     CHECK(drawn(main.createComponentSnapshot(main.getLocalBounds())) > 0.05f);
     CHECK(main.devices().rows() == 0);
     main.devices().setSize(800, 400);
-    CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.001f);
+    CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.0f);  // (its short "No devices")
 
     // In another language: the interface is built in it (each language's table is checked whole by
     // TranslationTest).

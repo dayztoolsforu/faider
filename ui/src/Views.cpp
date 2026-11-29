@@ -431,12 +431,11 @@ struct MixerView::Desk : Component {
         g.setFont(Font(FontOptions(13.0f)));
         if (owner.sources_.empty() && owner.strips_.empty()) {
             g.setColour(colours::dim);
-            g.drawFittedText(TRANS("Add a source, a channel and an output with the + buttons, then click a source and then a strip to "
-                                   "connect them."),
+            g.drawFittedText(TRANS("Add a source, a channel and an output to start."),
                              getLocalBounds().reduced(40), Justification::centred, 3);
         } else if (owner.armed_) {
             g.setColour(colours::accent);
-            g.drawText(TRANS("Click where it should go, or click it again to stop."), getLocalBounds().withHeight(22).withY(2).reduced(8, 0),
+            g.drawText(TRANS("Select a destination"), getLocalBounds().withHeight(22).withY(2).reduced(8, 0),
                        Justification::centredRight);
         }
     }
@@ -500,7 +499,6 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
     TextEditor search;
     TextButton scan;
     ListBox list;
-    Label hint;
     struct Item {
         std::string id;
         String name, tag;
@@ -525,12 +523,7 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
         list.setModel(this);
         list.setRowHeight(26);
         list.setColour(ListBox::backgroundColourId, colours::panel);
-        hint.setText(TRANS("Drag a section onto a strip. Drop plugin files (.vst3, .clap, .lv2) here or on a strip to add them."),
-                     dontSendNotification);
-        hint.setColour(Label::textColourId, colours::dim);
-        hint.setFont(Font(FontOptions(12.0f)));
-        hint.setJustificationType(Justification::topLeft);
-        for (Component* c : std::initializer_list<Component*>{&title, &search, &scan, &list, &hint}) addAndMakeVisible(c);
+        for (Component* c : std::initializer_list<Component*>{&title, &search, &scan, &list}) addAndMakeVisible(c);
     }
     // Read again what's there to add (only rebuilt when it changed).
     void refresh() {
@@ -573,9 +566,6 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
         if (rows.isEmpty() || static_cast<size_t>(rows[0]) >= shown.size()) return {};
         return "section:" + String(shown[static_cast<size_t>(rows[0])].id);
     }
-    String getTooltipForRow(int row) override {
-        return static_cast<size_t>(row) < shown.size() ? TRANS("Drag a section onto a strip. Drop plugin files (.vst3, .clap, .lv2) here or on a strip to add them.") : String();
-    }
     bool isInterestedInFileDrag(const StringArray& files) override {
         for (const String& f : files)
             if (pluginFormat(File(f))) return true;
@@ -610,8 +600,6 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
         b.removeFromTop(6);
         scan.setBounds(b.removeFromBottom(28));
         b.removeFromBottom(4);
-        hint.setBounds(b.removeFromBottom(58));
-        b.removeFromBottom(4);
         list.setBounds(b);
     }
 };
@@ -633,7 +621,7 @@ struct MixerView::Scan {
 std::string MixerView::dropSection(uint32_t node, const std::string& modifierId) {
     const auto n = model_.node(node);
     if (!n || (*n)["kind"] == "source") {
-        model_.report(TRANS("Sections go on channels, buses and outputs.").toStdString());
+        model_.report(TRANS("Sources have no sections").toStdString());
         return model_.lastError();
     }
     const std::string why = model_.addSection(node, modifierId);
@@ -672,17 +660,17 @@ void MixerView::pollScans() {
         if (s.thread.joinable()) s.thread.join();
         const String name = File(String::fromUTF8(s.path.c_str())).getFileNameWithoutExtension();
         if (s.found.empty()) {
-            model_.report(TRANS("%1 isn't a plugin Faider can use: %2").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
+            model_.report(TRANS("%1: not a usable plugin (%2)").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
         } else {
             for (const auto& p : s.found) model_.addPlugin(p);
             const std::string first = std::string(hosts::toString(s.found[0].format)) + ":" + s.found[0].id;
             if (s.node && s.found.size() == 1) {
                 dropSection(s.node, first);
             } else if (s.found.size() > 1) {
-                model_.note(TRANS("%1 holds %2 plugins: they're in the Sections list; drag the one you want onto a strip.")
+                model_.note(TRANS("%1: %2 plugins added to Sections")
                                 .replace("%1", name).replace("%2", String(static_cast<int>(s.found.size()))).toStdString());
             } else {
-                model_.note(TRANS("%1 is in the Sections list.").replace("%1", String::fromUTF8(s.found[0].name.c_str())).toStdString());
+                model_.note(TRANS("%1 added").replace("%1", String::fromUTF8(s.found[0].name.c_str())).toStdString());
             }
         }
         it = scans_.erase(it);
@@ -732,7 +720,7 @@ MixerView::MixerView(Model& model, Editors* editors)
                         {"glide", seconds[std::max(0, glide_.getSelectedItemIndex())]}});
     };
     save_.onClick = [this] {
-        auto* w = new AlertWindow(TRANS("Save the mix as a scene"), TRANS("Faders, pans, mutes, sections and their settings."),
+        auto* w = new AlertWindow(TRANS("Save the mix as a scene"), String(),
                                   MessageBoxIconType::NoIcon);
         w->addTextEditor("name", TRANS("Scene") + " " + String(scene_.getNumItems() + 1));
         w->addButton(TRANS("Save"), 1);
@@ -976,7 +964,7 @@ void MixerView::showAddMenu(const std::string& kind) {
             continue;
         }
         if (choices[i].device == "app:") {
-            if (apps.getNumItems() == 0) apps.addItem(-1, TRANS("No apps are using audio right now"), false);
+            if (apps.getNumItems() == 0) apps.addItem(-1, TRANS("No apps playing audio"), false);
             apps.addSeparator();
         }
         apps.addItem(static_cast<int>(i) + 1, choices[i].label);
@@ -987,7 +975,7 @@ void MixerView::showAddMenu(const std::string& kind) {
         if (r <= 0) return;
         const Choice& c = choices[static_cast<size_t>(r - 1)];
         if (c.device == "app:") {
-            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("The app's program name (as in Task Manager), e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
+            auto* w = new AlertWindow(TRANS("Capture an app"), TRANS("Program name, e.g. Spotify.exe"), MessageBoxIconType::NoIcon);
             w->addTextEditor("exe", "Spotify.exe");
             w->addButton(TRANS("Add"), 1);
             w->addButton(TRANS("Cancel"), 0);
@@ -1144,7 +1132,6 @@ void MixerView::rebuild() {
         };
         s->out.onClick = [this, pick] { click(pick); };
         s->out.lit = armed_ == pick;
-        s->in.setTooltip(TRANS("Click where it should go, or click it again to stop."));
         s->onDrag = [this, pick](int x) {
             if (auto* v = view(pick)) v->setTopLeftPosition(x - kStripWidth / 2, v->getY());
         };
@@ -1164,7 +1151,7 @@ void MixerView::rebuild() {
         s->pan.setDoubleClickReturnValue(true, 0.0);
         s->pan.setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
         s->pan.setEnabled(n.value("channels", 2) == 2);  // (balance: stereo only)
-        s->pan.setTooltip(TRANS("Pan (balance). Double-click: centre."));
+        s->pan.setTooltip(TRANS("Pan"));
         s->pan.onValueChange = [this, pick, p = &s->pan] { model_.setPan(pick, static_cast<float>(p->getValue())); };
         s->addAndMakeVisible(s->pan);
         s->loudness.setJustificationType(Justification::centred);
@@ -1650,9 +1637,7 @@ void StackView::rebuild() {
             };
             slot->edit.setColour(TextButton::buttonColourId, colours::accent.darker(0.3f));
             slot->addAndMakeVisible(slot->edit);
-            String what = str(s, "vendor");
-            slot->placeholder.setText(TRANS("Its controls are in its own window.") + (what.isEmpty() ? String() : "  (" + what + ")"),
-                                      dontSendNotification);
+            slot->placeholder.setText(str(s, "vendor"), dontSendNotification);
             slot->placeholder.setColour(Label::textColourId, colours::dim);
             slot->addAndMakeVisible(slot->placeholder);
         }
@@ -1873,7 +1858,6 @@ void DevicesView::refresh() {
             const std::string id = r->id;
             r->on.setButtonText(TRANS("On"));
             r->on.setToggleState(r->enabled, dontSendNotification);
-            r->on.setTooltip(TRANS("Switch the device on or off in Windows (as Sound settings does)."));
             r->on.onClick = [this, id, b = &r->on] { model_.run(Json{{"cmd", "setEnabled"}, {"device", id}, {"enabled", b->getToggleState()}}); refresh(); };
             for (Component* c : std::initializer_list<Component*>{&r->name, &r->flow, &r->on}) r->addAndMakeVisible(c);
             if (r->enabled && r->present) {
@@ -1896,7 +1880,6 @@ void DevicesView::refresh() {
                     for (size_t i = 0; i < r->formats.size(); ++i)
                         if (r->formats[i] == d["format"]) r->format.setSelectedItemIndex(static_cast<int>(i), dontSendNotification);
                 r->format.setTextWhenNothingSelected(d.contains("format") ? formatText(d["format"]) : TRANS("Format..."));
-                r->format.setTooltip(TRANS("The device's format (Windows' Default Format): what it runs at, shared and exclusive."));
                 r->format.onChange = [this, id, row = r.get()] {
                     const int i = row->format.getSelectedItemIndex();
                     if (i < 0 || static_cast<size_t>(i) >= row->formats.size()) return;
@@ -1935,7 +1918,7 @@ void DevicesView::paint(Graphics& g) {
     g.fillAll(colours::background);
     if (rows_.empty()) {
         g.setColour(colours::dim);
-        g.drawText(TRANS("No devices (device control isn't available here)."), getLocalBounds(), Justification::centred);
+        g.drawText(TRANS("No devices"), getLocalBounds(), Justification::centred);
     }
 }
 
@@ -1969,9 +1952,6 @@ PluginsView::PluginsView(Model& model, std::string scanTool) : model_(model), to
     list_.setModel(rows_.get());
     list_.setRowHeight(26);
     scan_.onClick = [this] { scan(); };
-    status_.setText(TRANS("Plugins are scanned in a separate process, so one that crashes can't take Faider with it. "
-                          "What's found goes straight into the Sections list on the desk."),
-                    dontSendNotification);
     status_.setColour(Label::textColourId, colours::dim);
     addAndMakeVisible(scan_);
     addAndMakeVisible(status_);
@@ -1986,7 +1966,7 @@ void PluginsView::scan() {
     if (scanner_ && scanner_->isThreadRunning()) return;
     // Without the scanner there's nothing to scan with: said once, not once per plugin.
     if (!File(String::fromUTF8(tool_.c_str())).existsAsFile()) {
-        status_.setText(TRANS("The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan.")
+        status_.setText(TRANS("Plugin scanner not found: %1")
                             .replace("%1", File(String::fromUTF8(tool_.c_str())).getFileName()),
                         dontSendNotification);
         status_.setColour(Label::textColourId, colours::hot);
@@ -2046,11 +2026,11 @@ void PluginsView::timerCallback() {
         for (auto format : {hosts::Format::Clap, hosts::Format::Vst3, hosts::Format::Lv2})
             for (const auto& folder : hosts::standardFolders(format)) folders.push_back(folder);
         const size_t gone = model_.finishScan(found_, folders);
-        String text = (problems_.empty() ? TRANS("%1 plugins found. They're in the Sections list on the desk.")
-                                         : TRANS("%1 plugins found, %2 couldn't be read. They're in the Sections list on the desk."))
+        String text = (problems_.empty() ? TRANS("%1 plugins found")
+                                         : TRANS("%1 plugins found, %2 failed"))
                           .replace("%1", String(static_cast<int>(found_.size())))
                           .replace("%2", String(static_cast<int>(problems_.size())));
-        if (gone) text << " " << TRANS("%1 plugins that had gone were taken off the list.").replace("%1", String(static_cast<int>(gone)));
+        if (gone) text << " " << TRANS("%1 missing plugins removed").replace("%1", String(static_cast<int>(gone)));
         status_.setText(text, dontSendNotification);
     }
 }
@@ -2363,14 +2343,13 @@ void sectionTitle(Label& l, const String& text) {
 AudioView::AudioView(AudioSystem& system) : system_(system) {
     sectionTitle(clockTitle_, TRANS("CLOCK"));
     sectionTitle(streamsTitle_, TRANS("STREAMS"));
-    sectionTitle(cableTitle_, TRANS("VB-CABLE  (the mic apps hear)"));
+    sectionTitle(cableTitle_, TRANS("VB-CABLE"));
     rateLabel_.setText(TRANS("Rate"), dontSendNotification);
     blockLabel_.setText(TRANS("Block"), dontSendNotification);
     asioLabel_.setText(TRANS("Buffer"), dontSendNotification);
     for (Label* l : {&rateLabel_, &blockLabel_, &asioLabel_}) l->setJustificationType(Justification::centredRight);
     note_.setColour(Label::textColourId, colours::dim);
     cableNote_.setColour(Label::textColourId, colours::dim);
-    clock_.setTooltip(TRANS("What runs the audio: a playback device, an ASIO interface, or the built-in clock. Used from the next start."));
 
     // What runs the audio: the one chosen before (settings), else what runs it now.
     clocks_ = system_.clocks();
@@ -2399,9 +2378,8 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
         choose();
     };
     panel_.setButtonText(TRANS("Driver control panel"));
-    panel_.setTooltip(TRANS("The ASIO driver's own settings: its buffer, clock source and inputs, as its maker set them out."));
     panel_.onClick = [this] {
-        if (!system_.asioControlPanel()) note_.setText(TRANS("The driver didn't open its control panel."), dontSendNotification);
+        if (!system_.asioControlPanel()) note_.setText(TRANS("Control panel unavailable"), dontSendNotification);
     };
     restart_.setButtonText(TRANS("Restart now"));
     restart_.onClick = [this] { system_.restart(); };
@@ -2412,7 +2390,6 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
     cableRate_.onChange = [this] { updateCable(); };
     cableLatency_.onChange = [this] { updateCable(); };
     cableApply_.setButtonText(TRANS("Apply"));
-    cableApply_.setTooltip(TRANS("Windows asks an administrator to approve it; the cable restarts with the new settings."));
     cableApply_.onClick = [this] {
         bool restarted = false;
         std::string why;
@@ -2420,7 +2397,7 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
             cableNote_.setText(TRANS("Nothing changed: %1").replace("%1", String::fromUTF8(why.c_str())), dontSendNotification);
             return;
         }
-        cableNote_.setText(restarted ? TRANS("Applying...") : TRANS("Applying...  Restart Windows to finish."), dontSendNotification);
+        cableNote_.setText(restarted ? TRANS("Applying...") : TRANS("Restart Windows to apply"), dontSendNotification);
         cableApply_.setEnabled(false);
         cableChecks_ = 30;  // (watched for a while: when the values land, it says so)
     };
@@ -2439,7 +2416,7 @@ void AudioView::choose() {
     const int i = clock_.getSelectedItemIndex();
     if (i >= 0 && static_cast<size_t>(i) < clocks_.size()) settings::set("clock", String::fromUTF8(clocks_[static_cast<size_t>(i)].key.c_str()));
     note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())) + " " +
-                      TRANS("The new choice is used from the next start."),
+                      TRANS("Applies after restart"),
                   dontSendNotification);
     restart_.setVisible(true);
     refresh();
@@ -2463,7 +2440,7 @@ void AudioView::refresh() {
         if (asioBuffer_.getSelectedId() == 0) asioBuffer_.setSelectedId(static_cast<int>(system_.asioBufferNow()), dontSendNotification);
     }
     asioBuffer_.setEnabled(running);
-    asioBuffer_.setTextWhenNothingSelected(TRANS("Its sizes show once it runs"));
+    asioBuffer_.setTextWhenNothingSelected(TRANS("Not running"));
     panel_.setEnabled(running);
     if (!restart_.isVisible()) note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())), dontSendNotification);
 
@@ -2571,14 +2548,14 @@ void AudioView::paint(Graphics& g) {
     cells(rowAt(0), {columns[0].first, columns[1].first, columns[2].first, columns[3].first, columns[4].first, columns[5].first});
     g.setFont(Font(FontOptions(13.0f)));
     if (streams_.empty()) {
-        g.drawText(TRANS("No devices open yet: they open as sources and outputs use them."), rowAt(1), Justification::centredLeft);
+        g.drawText(TRANS("No active streams"), rowAt(1), Justification::centredLeft);
         return;
     }
     int r = 1;
     for (const auto& s : streams_) {
         const bool trouble = !s.open || s.lost || s.underruns || s.overruns || s.resyncs;
         g.setColour(trouble ? colours::hot : colours::text);
-        const String state = !s.open ? String::fromUTF8(s.error.c_str()) : s.lost ? TRANS("lost") : s.direct ? TRANS("on the clock") : TRANS("ok");
+        const String state = !s.open ? String::fromUTF8(s.error.c_str()) : s.lost ? TRANS("lost") : s.direct ? TRANS("clock") : TRANS("ok");
         cells(rowAt(r++), {String::fromUTF8(s.name.c_str()), String::fromUTF8(s.device.c_str()), s.input ? TRANS("in") : TRANS("out"),
                            s.direct || !s.open ? String() : String(s.ppm, 1) + " ppm",
                            s.direct || !s.open ? String()
@@ -2593,7 +2570,7 @@ void AudioView::paint(Graphics& g) {
 
 SettingsView::SettingsView() {
     languageLabel_.setText(TRANS("Language"), dontSendNotification);
-    keptLabel_.setText(TRANS("Settings are kept in"), dontSendNotification);
+    keptLabel_.setText(TRANS("Settings file"), dontSendNotification);
     for (Label* l : {&note_, &kept_}) l->setColour(Label::textColourId, colours::dim);
     kept_.setText(settings::where().getFullPathName(), dontSendNotification);
     kept_.setMinimumHorizontalScale(0.6f);
@@ -2614,7 +2591,7 @@ SettingsView::SettingsView() {
         const int i = language_.getSelectedItemIndex();
         if (i < 0) return;
         language::choose(language::all()[static_cast<size_t>(i)].code);
-        note_.setText(TRANS("The new language is used from Faider's next start."), dontSendNotification);
+        note_.setText(TRANS("Applies after restart"), dontSendNotification);
     };
     for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_, &keptLabel_, &kept_, &openFolder_}) addAndMakeVisible(c);
 }

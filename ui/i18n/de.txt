@@ -348,3 +348,4 @@ countries: de at ch
 "From other devices" = "Von anderen Geräten"
 "Node %1" = "Knoten %1"
 "This PC" = "Dieser PC"
+"Manual" = "Handbuch"

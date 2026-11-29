@@ -122,6 +122,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   highest peak as a number (a click clears them).
 - OSC from other devices (a tablet): Settings > Automation, off by default, showing this PC's
   address; faider.exe --osc-network. Each strip's and source's node number in its tooltip.
+- The manual online (https://dayztoolsforu.github.io/faider/, docs/index.html), and Tools > Manual
+  in the console opens it.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

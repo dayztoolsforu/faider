@@ -348,3 +348,4 @@ countries: tr
 "From other devices" = "Diğer aygıtlardan"
 "Node %1" = "Düğüm %1"
 "This PC" = "Bu bilgisayar"
+"Manual" = "Kılavuz"

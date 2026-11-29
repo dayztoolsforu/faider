@@ -867,6 +867,58 @@ void console() {
         desk.setSimple(false);
     }
 
+    // (FAIDER_SNAPSHOTS: a showcase desk, a streaming mix, for the project page)
+    if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        ui::Model m2(c2, nullptr);
+        auto add = [&](const char* kind, const char* name, const char* device = "") { m2.addNode(kind, name, 2, device); };
+        add("source", "Mic", "default");
+        add("source", "Discord", "app:Discord.exe");
+        add("source", "Spotify", "app:Spotify.exe");
+        add("source", "Game", "app:Game.exe");
+        for (const char* n : {"Voice", "Chat", "Music", "Game"}) add("channel", n);
+        add("bus", "Stream");
+        add("bus", "Headset mix");
+        add("output", "OBS", "master");
+        add("output", "Headset", "headset");
+        const uint32_t src[] = {idOf(m2, "source", 0), idOf(m2, "source", 1), idOf(m2, "source", 2), idOf(m2, "source", 3)};
+        const uint32_t ch[] = {idOf(m2, "channel", 0), idOf(m2, "channel", 1), idOf(m2, "channel", 2), idOf(m2, "channel", 3)};
+        const uint32_t stream = idOf(m2, "bus", 0), mixBus = idOf(m2, "bus", 1), obs = idOf(m2, "output", 0), phones = idOf(m2, "output", 1);
+        for (int i = 0; i < 4; ++i) {
+            m2.toggleRoute(src[i], ch[i]);
+            m2.toggleRoute(ch[i], mixBus);
+            if (i != 1) m2.toggleRoute(ch[i], stream);
+        }
+        m2.toggleRoute(src[1], stream);
+        m2.toggleRoute(stream, obs);
+        m2.toggleRoute(mixBus, phones);
+        m2.setFader(ch[2], -14.0f);
+        m2.setPan(ch[2], -0.3f);
+        m2.setFader(ch[3], -8.0f);
+        m2.run(control::Json{{"cmd", "setStack"}, {"node", ch[0]},
+                             {"slots", {{{"modifier", "dev.faider.denoise"}}, {{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.compressor"}},
+                                        {{"modifier", "dev.faider.eq"}}, {{"modifier", "dev.faider.limiter"}}}}});
+        m2.run(control::Json{{"cmd", "sceneSave"}, {"name", "Live"}});
+        m2.select(0);
+        ui::MixerView showcase(m2);
+        showcase.setSize(1600, 800);
+        const float levels[][2] = {{0.42f, 0.42f}, {0.12f, 0.1f}, {0.2f, 0.11f}, {0.3f, 0.27f}};
+        for (bool simple : {false, true}) {
+            showcase.setSimple(simple);
+            for (int i = 0; i < 4; ++i) showcase.meter(ch[i])->setLevels(levels[i][0], levels[i][1]);
+            showcase.meter(stream)->setLevels(0.55f, 0.5f);
+            showcase.meter(mixBus)->setLevels(0.5f, 0.46f);
+            showcase.meter(obs)->setLevels(0.55f, 0.5f);
+            showcase.meter(phones)->setLevels(0.5f, 0.46f);
+            FileOutputStream out(File(folder).getChildFile(simple ? "showcase-simple.png" : "showcase-pro.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(showcase.createComponentSnapshot(showcase.getLocalBounds()), out);
+        }
+        showcase.setSimple(false);
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

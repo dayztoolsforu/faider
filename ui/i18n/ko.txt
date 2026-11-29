@@ -348,3 +348,4 @@ countries: ko
 "From other devices" = "다른 장치에서"
 "Node %1" = "노드 %1"
 "This PC" = "이 PC"
+"Manual" = "설명서"

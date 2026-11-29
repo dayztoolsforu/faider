@@ -348,3 +348,4 @@ countries: se fi
 "From other devices" = "Från andra enheter"
 "Node %1" = "Nod %1"
 "This PC" = "Den här datorn"
+"Manual" = "Handbok"

@@ -348,3 +348,4 @@ countries: it ch
 "From other devices" = "Da altri dispositivi"
 "Node %1" = "Nodo %1"
 "This PC" = "Questo PC"
+"Manual" = "Manuale"

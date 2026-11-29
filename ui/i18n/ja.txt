@@ -348,3 +348,4 @@ countries: ja
 "From other devices" = "他のデバイスから"
 "Node %1" = "ノード %1"
 "This PC" = "この PC"
+"Manual" = "マニュアル"

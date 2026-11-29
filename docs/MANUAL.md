@@ -3,7 +3,7 @@
 Version 0.1.0 (not released yet). For Windows 10 and 11.
 
 The interactive version, with setup guides for OBS, Discord, Stream Deck, MIDI, OSC apps, scripts
-and DAWs, is `docs/manual.html`.
+and DAWs, is `docs/index.html`, online at https://dayztoolsforu.github.io/faider/.
 
 Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets,
 speakers, streams and recordings out. Everything in between is one routing graph that you can see,

@@ -16,6 +16,9 @@
 
 namespace faider::ui {
 
+// The manual, on the project's page.
+inline constexpr const char* kManualUrl = "https://dayztoolsforu.github.io/faider/";
+
 namespace colours {
 inline const juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff2a2e36}, line{0xff3a3f49};
 inline const juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a}, good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};

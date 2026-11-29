@@ -348,3 +348,4 @@ countries: fr be ca ch
 "From other devices" = "Depuis d'autres appareils"
 "Node %1" = "Nœud %1"
 "This PC" = "Ce PC"
+"Manual" = "Manuel"

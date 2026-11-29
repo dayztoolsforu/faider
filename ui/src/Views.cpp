@@ -871,11 +871,13 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(10, TRANS("Macros"));
         menu.addItem(11, TRANS("Mix"));
         menu.addSeparator();
+        menu.addItem(12, TRANS("Manual"));
+        menu.addSeparator();
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix"};
-            if (r > 0 && r < 12 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual"};
+            if (r > 0 && r < 13 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -4350,6 +4352,10 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("mix", TRANS("Mix"), &mix_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
+        if (tool == "manual") {  // (the manual's page, in the browser)
+            URL(kManualUrl).launchInDefaultBrowser();
+            return;
+        }
         if (tool == "mini" || tool == "overlay") {
             if (onWindow) onWindow(tool);
             return;

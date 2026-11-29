@@ -348,3 +348,4 @@ countries: nl be
 "From other devices" = "Van andere apparaten"
 "Node %1" = "Knooppunt %1"
 "This PC" = "Deze pc"
+"Manual" = "Handleiding"

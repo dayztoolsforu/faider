@@ -348,3 +348,4 @@ countries: cn sg
 "From other devices" = "来自其他设备"
 "Node %1" = "节点 %1"
 "This PC" = "此电脑"
+"Manual" = "手册"

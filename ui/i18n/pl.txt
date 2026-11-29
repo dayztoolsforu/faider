@@ -348,3 +348,4 @@ countries: pl
 "From other devices" = "Z innych urządzeń"
 "Node %1" = "Węzeł %1"
 "This PC" = "Ten komputer"
+"Manual" = "Instrukcja"

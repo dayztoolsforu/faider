@@ -78,19 +78,23 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
         return out;
     }
     SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+    // What plugins print themselves (some log to stderr while they load) goes nowhere: only the
+    // tool's own lines come back, whole.
+    HANDLE nothing = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
     std::wstring command = L"\"" + widen(tool) + L"\" " + widen(kind) + L" \"" + widen(path) + L"\"";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     si.hStdOutput = writeEnd;
-    si.hStdError = writeEnd;
+    si.hStdError = nothing != INVALID_HANDLE_VALUE ? nothing : writeEnd;
     PROCESS_INFORMATION pi{};
     const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     CloseHandle(writeEnd);
+    if (nothing != INVALID_HANDLE_VALUE) CloseHandle(nothing);
     if (!started) {
         CloseHandle(readEnd);
-        error = "couldn't start " + tool;
+        error = "couldn't start " + tool + (GetFileAttributesW(widen(tool).c_str()) == INVALID_FILE_ATTRIBUTES ? " (it isn't there)" : "");
         return out;
     }
     // Read while it runs (a full pipe would stall it), up to the time limit.
@@ -135,8 +139,14 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
         std::string part;
         while (std::getline(fields, part, '\t')) f.push_back(part);
         if (f.size() == 7 && f[0] == "plugin") {
-            PluginInfo info{format, path, f[1], f[2], f[3], f[4], static_cast<uint32_t>(std::stoul(f[5])),
-                            static_cast<uint32_t>(std::stoul(f[6]))};
+            auto count = [](const std::string& s) -> uint32_t {
+                try {
+                    return static_cast<uint32_t>(std::stoul(s));
+                } catch (...) {
+                    return 0;  // (a garbled count: the plugin is still listed)
+                }
+            };
+            PluginInfo info{format, path, f[1], f[2], f[3], f[4], count(f[5]), count(f[6])};
             out.push_back(std::move(info));
         } else if (f.size() >= 2 && f[0] == "error") {
             error = f[1];

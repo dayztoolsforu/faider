@@ -180,6 +180,7 @@ countries: ko
 "The audio couldn't start: %1" = "오디오를 시작할 수 없습니다: %1"
 "The device's format (Windows' Default Format): what it runs at, shared and exclusive." = "장치의 포맷 (Windows 기본 형식): 공유 모드와 단독 모드에서 동작하는 형식."
 "The new language is used from Faider's next start." = "새 언어는 다음에 Faider를 시작할 때부터 적용됩니다."
+"The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan." = "플러그인 스캐너(%1)가 Faider 옆에 없습니다. Faider를 다시 설치하거나 faider-scan을 빌드하세요."
 "Threshold" = "스레숄드"
 "Time" = "시간"
 "Tools" = "도구"

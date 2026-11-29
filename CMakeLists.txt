@@ -236,6 +236,10 @@ target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
 target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics
     juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 add_dependencies(FaiderConsole faider-scan)
+# The console scans plugins (and checks extensions) with faider-scan.exe from its own folder.
+add_custom_command(TARGET FaiderConsole POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:faider-scan>" "$<TARGET_FILE_DIR:FaiderConsole>"
+    COMMENT "faider-scan.exe beside the console")
 
 # The program: the engine on this machine's devices, answering the control protocol.
 add_executable(faider app/Main.cpp)

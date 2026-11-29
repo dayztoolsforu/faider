@@ -186,14 +186,15 @@ Json Controller::graphJson() const {
         nodes.push_back(j);
     }
     for (const auto& e : engine_.graph().edges()) edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
-    // The strips' order: the chosen one, then the rest (channels, buses, outputs, as added).
+    // The order the desk shows nodes in: the chosen one, then the rest (sources, channels, buses,
+    // outputs, as added).
     Json order = Json::array();
     std::vector<uint32_t> placed;
     for (uint32_t id : order_) {
         const graph::Node* n = engine_.graph().find(NodeId{id});
-        if (n && n->kind != NodeKind::Source && std::find(placed.begin(), placed.end(), id) == placed.end()) placed.push_back(id);
+        if (n && std::find(placed.begin(), placed.end(), id) == placed.end()) placed.push_back(id);
     }
-    for (NodeKind kind : {NodeKind::Channel, NodeKind::Bus, NodeKind::Output})
+    for (NodeKind kind : {NodeKind::Source, NodeKind::Channel, NodeKind::Bus, NodeKind::Output})
         for (const auto& n : engine_.graph().nodes())
             if (n.kind == kind && std::find(placed.begin(), placed.end(), n.id.value) == placed.end()) placed.push_back(n.id.value);
     for (uint32_t id : placed) order.push_back(id);
@@ -442,6 +443,8 @@ Json Controller::handleOne(const Json& request) {
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
+            // (a node gone leaves the order too: a new node given its id later starts afresh)
+            std::erase_if(order_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});

@@ -180,6 +180,7 @@ countries: se fi
 "The audio couldn't start: %1" = "Ljudet kunde inte starta: %1"
 "The device's format (Windows' Default Format): what it runs at, shared and exclusive." = "Enhetens format (Windows standardformat): vad den körs med, delat och exklusivt."
 "The new language is used from Faider's next start." = "Det nya språket används från nästa start av Faider."
+"The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan." = "Pluginskannern (%1) ligger inte bredvid Faider: installera om Faider eller bygg faider-scan."
 "Threshold" = "Tröskel"
 "Time" = "Tid"
 "Tools" = "Verktyg"

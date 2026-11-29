@@ -52,7 +52,19 @@ void buildsAndOrders() {
 
 void kindRules() {
     Graph g = basic();
-    CHECK(rejectedWith(g.apply({Connect{kMic, kHeadphones}}), Error::NotAllowed));
+    // A source straight into a bus or an output: allowed, as many as like (they're mixed).
+    {
+        auto more = g.apply({AddNode{node(2, NodeKind::Source)}, Connect{kMic, kHeadphones}, Connect{NodeId{2}, kHeadphones},
+                             Connect{NodeId{2}, kStream}});
+        CHECK(more.succeeded());
+        if (more.succeeded()) {
+            const Plan p = compile(more.value());
+            for (const auto& s : p.steps)
+                if (s.id == kHeadphones) CHECK(s.inputs.size() == 3);  // the bus and both sources
+        }
+    }
+    CHECK(rejectedWith(g.apply({Connect{kHeadphones, kVoice}}), Error::NotAllowed));
+    CHECK(rejectedWith(g.apply({AddNode{node(3, NodeKind::Source)}, Connect{NodeId{3}, kMic}}), Error::NotAllowed, 1));
     CHECK(rejectedWith(g.apply({Connect{kHeadphones, kStream}}), Error::NotAllowed));
     CHECK(rejectedWith(g.apply({Connect{kStream, kVoice}}), Error::NotAllowed));
     CHECK(rejectedWith(g.apply({AddNode{node(11, NodeKind::Channel)}, Connect{kVoice, NodeId{11}}}),
@@ -116,7 +128,7 @@ void noCycles() {
 
 void batchesAreAtomic() {
     Graph g = basic();
-    auto r = g.apply({AddNode{node(40, NodeKind::Bus)}, Connect{kVoice, NodeId{40}}, Connect{kMic, kHeadphones}});
+    auto r = g.apply({AddNode{node(40, NodeKind::Bus)}, Connect{kVoice, NodeId{40}}, Connect{kHeadphones, kVoice}});
     CHECK(rejectedWith(r, Error::NotAllowed, 2));
     CHECK(g.nodes().size() == 4);
     CHECK(g.find(NodeId{40}) == nullptr);
@@ -182,7 +194,7 @@ void deterministic() {
     CHECK(pa.steps[0].id == NodeId{1});
 
     // A stored graph that breaks a rule is refused on load.
-    CHECK(rejectedWith(Graph::build({node(1, NodeKind::Source), node(30, NodeKind::Output)}, {{NodeId{1}, NodeId{30}}}),
+    CHECK(rejectedWith(Graph::build({node(1, NodeKind::Source), node(30, NodeKind::Output)}, {{NodeId{30}, NodeId{1}}}),
                        Error::NotAllowed, 2));
 }
 

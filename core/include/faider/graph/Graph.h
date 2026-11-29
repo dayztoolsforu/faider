@@ -5,7 +5,8 @@
 // sees it; it runs a Plan compiled from it (Plan.h).
 //
 // Rules:
-//   Source  -> Channel            (a channel has at most one source)
+//   Source  -> Channel | Bus | Output   (a channel has at most one source; a bus or an output
+//                                        mixes as many as feed it)
 //   Channel -> Bus | Output
 //   Bus     -> Bus | Output       (no cycles)
 //   Output  -> nothing

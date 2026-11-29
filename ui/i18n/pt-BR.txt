@@ -180,6 +180,7 @@ countries: br pt
 "The audio couldn't start: %1" = "O áudio não pôde iniciar: %1"
 "The device's format (Windows' Default Format): what it runs at, shared and exclusive." = "O formato do dispositivo (o formato padrão do Windows): em que ele funciona, compartilhado e exclusivo."
 "The new language is used from Faider's next start." = "O novo idioma passa a valer na próxima vez que o Faider abrir."
+"The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan." = "O verificador de plugins (%1) não está junto do Faider: reinstale o Faider ou compile o faider-scan."
 "Threshold" = "Limiar"
 "Time" = "Tempo"
 "Tools" = "Ferramentas"

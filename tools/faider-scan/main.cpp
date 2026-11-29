@@ -16,6 +16,23 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string kind = argv[1];
+    if (kind == "all") {  // faider-scan all <this tool's path>: every standard folder, as the console scans them
+        size_t found = 0, problems = 0;
+        for (auto format : {faider::hosts::Format::Clap, faider::hosts::Format::Vst3, faider::hosts::Format::Lv2})
+            for (const auto& folder : faider::hosts::standardFolders(format))
+                for (const auto& path : faider::hosts::findPlugins(format, folder)) {
+                    std::string error;
+                    const auto plugins = faider::hosts::scanOutOfProcess(format, path, argv[2], error);
+                    found += plugins.size();
+                    for (const auto& p : plugins) std::printf("ok\t%s\t%s\t%s\n", faider::hosts::toString(format), p.name.c_str(), path.c_str());
+                    if (!error.empty() || plugins.empty()) {
+                        ++problems;
+                        std::printf("problem\t%s\t%s\t%s\n", faider::hosts::toString(format), path.c_str(), error.empty() ? "nothing found" : error.c_str());
+                    }
+                }
+        std::printf("%zu plugins, %zu problems\n", found, problems);
+        return problems ? 1 : 0;
+    }
     if (kind == "faider") {  // a Faider extension: its modifiers, checked as Faider will check them
         faider::hosts::Extensions extensions;
         std::string error;

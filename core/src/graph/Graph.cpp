@@ -36,7 +36,7 @@ const char* toString(Error error) {
 
 bool canConnect(NodeKind from, NodeKind to) {
     switch (from) {
-        case NodeKind::Source: return to == NodeKind::Channel;
+        case NodeKind::Source: return to != NodeKind::Source;  // (straight to a bus or an output too)
         case NodeKind::Channel: return to == NodeKind::Bus || to == NodeKind::Output;
         case NodeKind::Bus: return to == NodeKind::Bus || to == NodeKind::Output;
         case NodeKind::Output: return false;

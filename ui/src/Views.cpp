@@ -218,6 +218,7 @@ constexpr int kLane = 64;          // above the strips: where the wires between 
 constexpr int kSourceWidth = 150;  // a source's block
 constexpr int kSourceHeight = 46;
 constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
+constexpr int kTrack = 9;          // between the tracks the wires run along
 
 // A jack: where a wire leaves (or arrives). Click an output jack to start a route.
 struct Jack : Component, SettableTooltipClient {
@@ -326,20 +327,21 @@ struct MixerView::Source : Component {
     uint32_t id = 0;
     String device;
     Colour colour;
-    bool armed = false, selected = false;
+    bool armed = false, selected = false, dragging = false;
     Label name;
     Jack out;
     TextButton open;
     std::function<void()> onClick, onMenu;
+    std::function<void(int y)> onDrag, onDrop;  // y in the block's parent
     void paint(Graphics& g) override {
         const auto r = getLocalBounds().toFloat().reduced(1.0f);
         g.setColour(armed ? colours::raised.brighter(0.25f) : selected ? colours::raised.brighter(0.12f) : colours::raised);
         g.fillRoundedRectangle(r, 5.0f);
         g.setColour(colour);
         g.fillRoundedRectangle(r.withWidth(5.0f), 2.0f);
-        if (armed) {
+        if (armed || dragging) {
             g.setColour(colours::accent);
-            g.drawRoundedRectangle(r, 5.0f, 2.0f);
+            g.drawRoundedRectangle(r, 5.0f, armed ? 2.0f : 1.5f);
         }
         g.setColour(colours::dim);
         g.setFont(Font(FontOptions(11.0f)));
@@ -354,7 +356,23 @@ struct MixerView::Source : Component {
     void mouseDown(const MouseEvent& e) override {
         if (e.mods.isPopupMenu() && onMenu) onMenu();
     }
+    // Dragged up or down: it moves among the sources.
+    void mouseDrag(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) return;
+        if (!dragging && std::abs(e.getDistanceFromDragStartY()) > 6) {
+            dragging = true;
+            toFront(false);
+            repaint();
+        }
+        if (dragging && onDrag) onDrag(e.getEventRelativeTo(getParentComponent()).y);
+    }
     void mouseUp(const MouseEvent& e) override {
+        if (dragging) {
+            dragging = false;
+            repaint();
+            if (onDrop) onDrop(e.getEventRelativeTo(getParentComponent()).y);
+            return;
+        }
         if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onClick) onClick();
     }
 };
@@ -384,7 +402,7 @@ struct MixerView::Desk : Component {
                              getLocalBounds().reduced(40), Justification::centred, 3);
         } else if (owner.armed_) {
             g.setColour(colours::accent);
-            g.drawText(TRANS("Click where it should go, or click it again to stop."), getLocalBounds().withHeight(22).withY(24).reduced(8, 0),
+            g.drawText(TRANS("Click where it should go, or click it again to stop."), getLocalBounds().withHeight(22).withY(2).reduced(8, 0),
                        Justification::centredRight);
         }
     }
@@ -404,13 +422,8 @@ struct MixerView::Wires : Component {
         for (const Json& e : graph["edges"]) {
             const uint32_t from = e["from"], to = e["to"];
             if (!owner.view(from) || !owner.view(to)) continue;
-            const auto p0 = owner.outPoint(from), p1 = owner.inPoint(to);
-            Path p;
-            p.startNewSubPath(p0);
-            const bool fromSource = dynamic_cast<Source*>(owner.view(from)) != nullptr;
-            const float lane = static_cast<float>(kLane) * 0.45f;
-            if (fromSource) p.cubicTo(p0.translated(60.0f, 0.0f), {p1.x, lane}, p1);
-            else p.cubicTo({p0.x, lane}, {p1.x, lane}, p1);
+            const Path p = owner.wirePath(from, to);
+            const auto p1 = owner.inPoint(to);
             const bool lit = owner.armed_ && (from == owner.armed_ || to == owner.armed_);
             const bool picked = owner.model_.selected() && (from == owner.model_.selected() || to == owner.model_.selected());
             Colour c = colours::forNode(owner.model_.node(from).value_or(Json::object()));
@@ -422,7 +435,7 @@ struct MixerView::Wires : Component {
                 PathStrokeType(1.5f).createDashedStroke(dashed, p, dashes, 2);
                 g.fillPath(dashed);
             } else {
-                g.strokePath(p, PathStrokeType(lit || picked ? 2.6f : 1.8f));
+                g.strokePath(p, PathStrokeType(lit || picked ? 2.4f : 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
             }
             g.fillEllipse(p1.x - 3.0f, p1.y - 3.0f, 6.0f, 6.0f);
         }
@@ -502,26 +515,60 @@ std::vector<uint32_t> MixerView::stripOrder() const {
     return out;
 }
 
+std::vector<uint32_t> MixerView::sourceOrder() const {
+    std::vector<uint32_t> out;
+    for (auto& b : sources_) out.push_back(b->id);
+    return out;
+}
+
 void MixerView::moveStrip(uint32_t node, int index) {
     const auto n = model_.node(node);
     if (!n) return;
     const std::string kind = (*n)["kind"];
-    std::vector<uint32_t> same;
-    for (auto& s : strips_)
-        if (s->kind == kind && s->id != node) same.push_back(s->id);
+    auto ofKind = [&](const std::string& k) {
+        std::vector<uint32_t> ids;
+        if (k == "source") ids = sourceOrder();
+        else
+            for (auto& s : strips_)
+                if (s->kind == k) ids.push_back(s->id);
+        return ids;
+    };
+    std::vector<uint32_t> same = ofKind(kind);
+    std::erase(same, node);
     index = std::clamp(index, 0, static_cast<int>(same.size()));
     same.insert(same.begin() + index, node);
-    // The whole order: each kind's strips in turn, this kind's as moved.
+    if (same == ofKind(kind)) return;
+    // The whole order: each kind in turn, this kind's as moved.
     std::vector<uint32_t> order;
-    for (const char* k : {"channel", "bus", "output"}) {
-        if (kind == k) {
-            order.insert(order.end(), same.begin(), same.end());
-            continue;
-        }
-        for (auto& s : strips_)
-            if (s->kind == k) order.push_back(s->id);
+    for (const char* k : {"source", "channel", "bus", "output"}) {
+        const auto ids = kind == k ? same : ofKind(k);
+        order.insert(order.end(), ids.begin(), ids.end());
     }
-    if (order != stripOrder()) model_.setOrder(order);
+    model_.setOrder(order);
+}
+
+int MixerView::trackOf(uint32_t from, uint32_t to) const {
+    auto it = tracks_.find({from, to});
+    return it == tracks_.end() ? -1 : it->second;
+}
+
+// A route's wire, squared off: up from the output jack (a source's: out to its own riser first)
+// to its track, along it, and down into the input jack, corners rounded.
+Path MixerView::wirePath(uint32_t from, uint32_t to) const {
+    const Point<float> p0 = outPoint(from), p1 = inPoint(to);
+    const float y = static_cast<float>(stripTop_ - 12 - std::max(0, trackOf(from, to)) * kTrack);
+    Path p;
+    p.startNewSubPath(p0);
+    if (auto r = risers_.find(from); r != risers_.end()) {
+        const float x = static_cast<float>(r->second);
+        p.lineTo(x, p0.y);
+        p.lineTo(x, y);
+    } else {
+        p.lineTo(p0.x, y);
+    }
+    p.lineTo(p1.x, y);
+    p.lineTo(p1);
+    return p.createPathWithRoundedCorners(6.0f);
 }
 
 std::string MixerView::click(uint32_t node) {
@@ -696,7 +743,9 @@ void MixerView::rebuild() {
     for (const char* kind : {"channel", "bus", "output"})
         for (uint32_t id : model_.order())
             if (auto n = model_.node(id); n && (*n)["kind"] == kind) nodes.push_back(*n);
-    const std::vector<Json> sources = model_.nodes("source");
+    std::vector<Json> sources;
+    for (uint32_t id : model_.order())
+        if (auto n = model_.node(id); n && (*n)["kind"] == "source") sources.push_back(*n);
     for (const auto& list : {sources, nodes})
         for (const Json& n : list) shape += n["id"].dump() + n["name"].dump() + n.value("colour", std::string()) + n.value("device", std::string()) + ";";
     if (shape == shape_) {
@@ -718,8 +767,7 @@ void MixerView::rebuild() {
             b->selected = model_.selected() == b->id;
             b->repaint();
         }
-        wires_->repaint();
-        desk_->repaint();
+        layOut();  // (the routes may have changed: their tracks are worked out again)
         return;
     }
     shape_ = shape;
@@ -743,6 +791,14 @@ void MixerView::rebuild() {
         b->out.onClick = [this, id] { click(id); };
         b->onClick = [this, id] { click(id); };
         b->onMenu = [this, id] { showStripMenu(id); };
+        b->onDrag = [this, id](int y) {
+            if (auto* v = view(id)) v->setTopLeftPosition(v->getX(), y - kSourceHeight / 2);
+        };
+        b->onDrop = [this, id](int y) {
+            const int to = std::max(0, (y - stripTop_) / (kSourceHeight + 8));
+            layOut();
+            moveStrip(id, to);
+        };
         b->addAndMakeVisible(b->out);
         if (device == "pads" || device == "tape") {
             b->open.setButtonText(TRANS("Open..."));
@@ -787,7 +843,7 @@ void MixerView::rebuild() {
         s->onDrop = [this, pick](int x) {
             const auto n2 = model_.node(pick);
             const int left = n2 ? desk_->groupX[(*n2)["kind"].get<std::string>()] : 0;
-            const int to = std::max(0, (x - left) / (kStripWidth + 2));
+            const int to = std::max(0, (x - left) / (kStripWidth + 2));  // (among its kind)
             layOut();
             moveStrip(pick, to);
         };
@@ -853,15 +909,22 @@ void MixerView::layOut() {
     const int height = std::max(460, viewport_.getHeight() - (viewport_.isHorizontalScrollBarShown() ? viewport_.getScrollBarThickness() : 0));
     desk_->groups.clear();
     desk_->groupX.clear();
+    risers_.clear();
+    tracks_.clear();
+
+    // Across first: each column's x (the heights come once the wires' tracks are known).
     int x = 10;
     if (!sources_.empty()) {
         desk_->groups.push_back({TRANS("SOURCES"), x, kSourceWidth});
-        int y = kLane;
+        for (auto& b : sources_) b->setBounds(x, 0, kSourceWidth, kSourceHeight);
+        // Each source's wires go up at an x of their own, in the gap after the sources, so a lower
+        // source's never cross a higher one's.
+        int riser = x + kSourceWidth + 14;
         for (auto& b : sources_) {
-            b->setBounds(x, y, kSourceWidth, kSourceHeight);
-            y += kSourceHeight + 8;
+            risers_[b->id] = riser;
+            riser += 7;
         }
-        x += kSourceWidth + kGroupGap;
+        x = std::max(x + kSourceWidth + kGroupGap, riser + 24);
     }
     const std::pair<const char*, String> kinds[] = {{"channel", TRANS("CHANNELS")}, {"bus", TRANS("BUSES")}, {"output", TRANS("OUTPUTS")}};
     for (const auto& [kind, title] : kinds) {
@@ -869,19 +932,51 @@ void MixerView::layOut() {
         int count = 0;
         for (auto& s : strips_)
             if (s->kind == kind) {
-                s->setBounds(x + count * (kStripWidth + 2), kLane, kStripWidth, height - kLane - 8);
+                s->setBounds(x + count * (kStripWidth + 2), 0, kStripWidth, 400);
                 ++count;
             }
         if (count == 0) continue;
         desk_->groups.push_back({title, x, count * (kStripWidth + 2)});
         x += count * (kStripWidth + 2) + kGroupGap;
     }
-    desk_->setSize(std::max(x, viewport_.getMaximumVisibleWidth()), height);
+
+    // The tracks: the shortest wires nearest the strips; each goes on the lowest track where it
+    // overlaps no other wire's stretch.
+    struct Stretch {
+        std::pair<uint32_t, uint32_t> edge;
+        float from, to;
+    };
+    std::vector<Stretch> stretches;
+    for (const Json& e : model_.graph()["edges"]) {
+        const uint32_t from = e["from"], to = e["to"];
+        if (!view(from) || !view(to)) continue;
+        const float a = risers_.count(from) ? static_cast<float>(risers_[from]) : outPoint(from).x, b = inPoint(to).x;
+        stretches.push_back({{from, to}, std::min(a, b) - 4.0f, std::max(a, b) + 4.0f});
+    }
+    std::stable_sort(stretches.begin(), stretches.end(), [](const Stretch& a, const Stretch& b) { return a.to - a.from < b.to - b.from; });
+    std::vector<std::vector<std::pair<float, float>>> used;
+    for (const auto& s : stretches) {
+        size_t t = 0;
+        for (; t < used.size(); ++t)
+            if (std::none_of(used[t].begin(), used[t].end(), [&](const auto& u) { return s.from < u.second && u.first < s.to; })) break;
+        if (t == used.size()) used.emplace_back();
+        used[t].push_back({s.from, s.to});
+        tracks_[s.edge] = static_cast<int>(t);
+    }
+    stripTop_ = std::max(kLane, 30 + std::max<int>(1, static_cast<int>(used.size())) * kTrack + 12);
+
+    // Then down: sources and strips below the tracks.
+    int y = stripTop_;
+    for (auto& b : sources_) {
+        b->setTopLeftPosition(b->getX(), y);
+        y += kSourceHeight + 8;
+    }
+    for (auto& s : strips_) s->setBounds(s->getX(), stripTop_, kStripWidth, std::max(300, height - stripTop_ - 8));
+    desk_->setSize(std::max(x, viewport_.getMaximumVisibleWidth()), std::max(height, y + 8));
     wires_->setBounds(desk_->getLocalBounds());
     wires_->repaint();
     desk_->repaint();
 }
-
 Component* MixerView::view(uint32_t node) const {
     for (auto& s : strips_)
         if (s->id == node) return s.get();
@@ -1512,6 +1607,15 @@ PluginsView::~PluginsView() {
 
 void PluginsView::scan() {
     if (scanner_ && scanner_->isThreadRunning()) return;
+    // Without the scanner there's nothing to scan with: said once, not once per plugin.
+    if (!File(String::fromUTF8(tool_.c_str())).existsAsFile()) {
+        status_.setText(TRANS("The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan.")
+                            .replace("%1", File(String::fromUTF8(tool_.c_str())).getFileName()),
+                        dontSendNotification);
+        status_.setColour(Label::textColourId, colours::hot);
+        return;
+    }
+    status_.setColour(Label::textColourId, colours::dim);
     scan_.setEnabled(false);
     status_.setText(TRANS("Scanning..."), dontSendNotification);
     scanDone_ = false;
@@ -1524,7 +1628,12 @@ void PluginsView::scan() {
                     for (const auto& path : hosts::findPlugins(format, folder)) {
                         if (threadShouldExit()) return;
                         std::string error;
-                        auto found = hosts::scanOutOfProcess(format, path, v.tool_, error);
+                        std::vector<hosts::PluginInfo> found;
+                        try {
+                            found = hosts::scanOutOfProcess(format, path, v.tool_, error);
+                        } catch (const std::exception& e) {  // (whatever happens, one plugin's trouble is its own)
+                            error = e.what();
+                        }
                         std::lock_guard<std::mutex> lock(v.mutex_);
                         for (auto& p : found) v.incoming_.push_back(std::move(p));
                         if (!error.empty() && found.empty()) v.incomingProblems_.push_back(path + ": " + error);

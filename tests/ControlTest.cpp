@@ -79,7 +79,7 @@ void commands() {
     CHECK(g["nodes"][2]["device"] == "master");
 
     // Refusals say why, and change nothing.
-    Json bad = c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "connect"}, {"from", 1}, {"to", 30}}}}});
+    Json bad = c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "connect"}, {"from", 30}, {"to", 10}}}}});
     CHECK(bad["ok"] == false && bad["error"].get<std::string>().find("edit 0") != std::string::npos);
     CHECK(c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "explode"}}}}})["ok"] == false);
     CHECK(c.handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", -3}, {"kind", "bus"}, {"name", "x"}}}}})["ok"] == false);
@@ -169,7 +169,7 @@ void commands() {
 
     // A broken session changes nothing.
     Json broken = session;
-    broken["edges"].push_back({{"from", 1}, {"to", 30}});  // a source straight to an output
+    broken["edges"].push_back({{"from", 30}, {"to", 10}});  // an output into a channel
     CHECK(!c2.loadSession(broken).empty());
     Json wrongStack = session;
     wrongStack["stacks"]["10"][0]["modifier"] = "dev.faider.missing";
@@ -214,11 +214,11 @@ void stripsAndUndo() {
     CHECK(c.handle(Json{{"cmd", "setColour"}, {"node", 10}, {"colour", "pink"}})["ok"] == false);
     Json g = ok(c, {{"cmd", "graph"}});
     CHECK(g["nodes"][1]["name"] == "Host" && g["nodes"][1]["colour"] == "#de6fb0" && g["nodes"][1]["pan"] == -1.0f);
-    CHECK(g["order"] == Json({10, 30}));
+    CHECK(g["order"] == Json({1, 10, 30}));
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 20}, {"kind", "bus"}, {"name", "Mix"}}}}});
-    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({10, 20, 30}));  // by kind until chosen
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({1, 10, 20, 30}));  // by kind until chosen
     CHECK(ok(c, {{"cmd", "setOrder"}, {"nodes", {30, 10}}})["ok"] == true);
-    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({30, 10, 20}));  // the rest follow
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({30, 10, 1, 20}));  // the rest follow
     CHECK(c.handle(Json{{"cmd", "setOrder"}, {"nodes", {99}}})["ok"] == false);
 
     // Loudness: outputs only, in the meters.
@@ -235,7 +235,7 @@ void stripsAndUndo() {
         control::Controller c2(e2);
         CHECK(c2.loadSession(session).empty());
         Json g2 = ok(c2, {{"cmd", "graph"}});
-        CHECK(e2.pan(voice) == -1.0f && g2["nodes"][1]["colour"] == "#de6fb0" && g2["order"] == Json({30, 10, 20}));
+        CHECK(e2.pan(voice) == -1.0f && g2["nodes"][1]["colour"] == "#de6fb0" && g2["order"] == Json({30, 10, 1, 20}));
         CHECK(ok(c2, {{"cmd", "history"}})["undo"].empty());  // (a session loaded: a fresh history)
     }
 
@@ -244,7 +244,7 @@ void stripsAndUndo() {
     CHECK(!h["undo"].empty() && h["redo"].empty());
     // Back through the order, the bus, the colour, the rename: each comes back as it was.
     CHECK(ok(c, {{"cmd", "undo"}})["done"] == "strip order");
-    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({10, 20, 30}));
+    CHECK(ok(c, {{"cmd", "graph"}})["order"] == Json({1, 10, 20, 30}));
     CHECK(ok(c, {{"cmd", "undo"}})["done"] == "routing");  // the bus added
     CHECK(!e.graph().find(graph::NodeId{20}));
     CHECK(ok(c, {{"cmd", "undo"}})["done"] == "colour");

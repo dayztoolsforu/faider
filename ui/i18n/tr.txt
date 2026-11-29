@@ -180,6 +180,7 @@ countries: tr
 "The audio couldn't start: %1" = "Ses başlatılamadı: %1"
 "The device's format (Windows' Default Format): what it runs at, shared and exclusive." = "Cihazın biçimi (Windows'un varsayılan biçimi): paylaşımlı ve özel modda neyle çalıştığı."
 "The new language is used from Faider's next start." = "Yeni dil, Faider'ın bir sonraki açılışından itibaren kullanılır."
+"The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan." = "Eklenti tarayıcısı (%1) Faider'ın yanında değil: Faider'ı yeniden kur ya da faider-scan'i derle."
 "Threshold" = "Eşik"
 "Time" = "Süre"
 "Tools" = "Araçlar"

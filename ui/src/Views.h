@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <map>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -91,8 +92,14 @@ public:
     juce::Button& redoButton() { return redo_; }
     // The strips left to right (channels, then buses, then outputs).
     std::vector<uint32_t> stripOrder() const;
-    // Moves a strip to a place among its own kind (0: leftmost), as dragging it there does.
+    // The sources top to bottom.
+    std::vector<uint32_t> sourceOrder() const;
+    // Moves a strip (or a source) to a place among its own kind (0: leftmost, or topmost), as
+    // dragging it there does.
     void moveStrip(uint32_t node, int index);
+    // The track a route's wire runs along above the strips (0: the lowest), or -1. Wires whose
+    // stretches overlap get tracks of their own, so none lies on another.
+    int trackOf(uint32_t from, uint32_t to) const;
     // A strip's or source's menu (right-click on it).
     void showStripMenu(uint32_t node);
     // Meters and loudness read again (the view's timer does it 30 times a second).
@@ -134,6 +141,10 @@ private:
     juce::Component* view(uint32_t node) const;
     juce::Point<float> outPoint(uint32_t node) const;
     juce::Point<float> inPoint(uint32_t node) const;
+    juce::Path wirePath(uint32_t from, uint32_t to) const;
+    std::map<std::pair<uint32_t, uint32_t>, int> tracks_;
+    std::map<uint32_t, int> risers_;  // a source's: the x its wires go up at
+    int stripTop_ = 64;
     Model& model_;
     Editors* editors_;
     std::unique_ptr<Desk> desk_;

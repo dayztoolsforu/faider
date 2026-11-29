@@ -180,6 +180,7 @@ countries: cn sg
 "The audio couldn't start: %1" = "音频无法启动：%1"
 "The device's format (Windows' Default Format): what it runs at, shared and exclusive." = "设备的格式（Windows 的默认格式）：共享模式和独占模式下运行的格式。"
 "The new language is used from Faider's next start." = "新语言将在 Faider 下次启动时生效。"
+"The plugin scanner (%1) isn't next to Faider: reinstall Faider, or build faider-scan." = "插件扫描器（%1）不在 Faider 旁边：请重新安装 Faider，或编译 faider-scan。"
 "Threshold" = "阈值"
 "Time" = "时间"
 "Tools" = "工具"

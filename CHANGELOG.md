@@ -56,8 +56,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 
 ### The console
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the
-  routes drawn as wires. Click a source (or a strip's output jack), then a strip, to connect or
-  disconnect them.
+  routes drawn as squared-off wires, each on a track of its own above the strips. Click a source (or
+  a strip's output jack), then a strip, to connect or disconnect them. Sources can go straight into
+  buses and outputs, and any number of inputs can feed a bus or an output. Sources and strips can be
+  dragged into a new order.
 - Small-format strips: name, FX (its sections, in a popout), pan, meter, fader, mute and record.
   They can be renamed, coloured, keyed and dragged into order among their kind.
 - Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its

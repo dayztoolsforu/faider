@@ -60,13 +60,19 @@ void console() {
     main.mixer().click(voice);
     main.mixer().click(speakers);
     CHECK(model.connected(voice, speakers));
-    // Not allowed: a source straight to an output. Refused, said why, nothing changed.
-    main.mixer().click(mic);
+    // Not allowed: an output into a channel. Refused, said why, nothing changed.
     main.mixer().click(speakers);
+    main.mixer().click(voice);
     CHECK(main.mixer().armed() == 0);
     const std::string refused = model.lastError();
     std::printf("routing refusal: %s\n", refused.c_str());
     CHECK(!refused.empty());
+    CHECK(!model.connected(speakers, voice));
+    // A source straight into the output as well: allowed (an output mixes all that feed it).
+    main.mixer().click(mic);
+    CHECK(main.mixer().click(speakers).empty() && model.connected(mic, speakers));
+    main.mixer().click(mic);
+    main.mixer().click(speakers);
     CHECK(!model.connected(mic, speakers));
     // Clicking the same pair again disconnects.
     main.mixer().click(voice);
@@ -78,6 +84,33 @@ void console() {
     main.mixer().click(mic);
     main.mixer().click(mic);
     CHECK(main.mixer().armed() == 0);
+
+    // Many into one: two channels and a source all into a bus. Each wire runs on a track of its own
+    // where it would lie on another; the sources can be put in another order.
+    {
+        CHECK(model.addNode("source", "Line", 2, "default").empty());
+        CHECK(model.addNode("channel", "Game", 2).empty());
+        CHECK(model.addNode("bus", "Mix", 2).empty());
+        model.dispatchPendingMessages();
+        const uint32_t line = idOf(model, "source", 1), game = idOf(model, "channel", 1), mix = idOf(model, "bus");
+        for (auto [from, to] : {std::pair{voice, mix}, std::pair{game, mix}, std::pair{line, mix}}) {
+            main.mixer().click(from);
+            CHECK(main.mixer().click(to).empty());
+        }
+        model.dispatchPendingMessages();
+        CHECK(model.connected(voice, mix) && model.connected(game, mix) && model.connected(line, mix));
+        const int a = main.mixer().trackOf(voice, mix), b = main.mixer().trackOf(game, mix), c = main.mixer().trackOf(line, mix);
+        CHECK(a >= 0 && b >= 0 && c >= 0 && a != b && b != c && a != c);
+        // (the wires leave above the strips: the strips start below the tracks)
+        CHECK(main.mixer().nodeBounds(voice).getY() > main.mixer().nodeBounds(mic).getY() - 1);
+        CHECK(main.mixer().sourceOrder() == std::vector<uint32_t>({mic, line}));
+        main.mixer().moveStrip(line, 0);  // (as dragging it to the top does)
+        model.dispatchPendingMessages();
+        CHECK(main.mixer().sourceOrder() == std::vector<uint32_t>({line, mic}));
+        CHECK(main.mixer().nodeBounds(line).getY() < main.mixer().nodeBounds(mic).getY());
+        CHECK(model.removeNode(mix).empty() && model.removeNode(game).empty() && model.removeNode(line).empty());
+        model.dispatchPendingMessages();
+    }
 
     // The strips: one per channel and output (a source has none); the fader and mute reach the engine.
     model.dispatchPendingMessages();

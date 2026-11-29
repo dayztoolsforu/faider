@@ -47,9 +47,13 @@
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
 //       / {"cmd":"tape","node"} (playlist, playing, current, position)
-//   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P} / {"cmd":"oscTargetRemove","index":I}
-//       every event, as OSC, to each target (/faider/fader i:node f:db, /faider/mute i:node T|F,
-//       /faider/param i i i f, /faider/bypass i i T|F)
+//   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P,"meters":Hz?} / {"cmd":"oscTargetRemove","index":I}
+//       every event, as OSC, to each target: by id (/faider/fader i:node f:db, /faider/mute i:node T|F,
+//       /faider/param i i i f, /faider/bypass i i T|F) and by name (/faider/strip/<name>/fader, /volume,
+//       /mute, /on, /pan, /section/<n>/in, /section/<n>/<p>: the addresses OSC takes, below). With
+//       "meters" (1..30 a second): /faider/strip/<name>/level f:0..1 and /activity s:playing|silent|off,
+//       sources' as /faider/source/<name>/...
+//   {"cmd":"oscSync"} (OSC: /faider/sync)            every strip's state, by name, to every target
 //   {"cmd":"obsConnect","host"?,"port"?,"password"?} / {"cmd":"obsStatus"} / {"cmd":"obsRules"}
 //       / {"cmd":"obsRuleAdd","from":"obs","event":E,"match":{...},"command":{...}}
 //       / {"cmd":"obsRuleAdd","from":"faider","match":{...},"request":R,"data":{...}}
@@ -80,6 +84,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -219,9 +224,15 @@ private:
     struct OscTarget {
         std::string host;
         uint16_t port;
+        int meters = 0;  // a second; 0: none
+        std::chrono::steady_clock::time_point next{};
     };
     std::vector<OscTarget> oscTargets_;
     std::string recordFolder_;
+    std::string oscName(uint32_t node) const;                  // a node's name, fit for an OSC address
+    std::vector<OscMessage> namedOsc(const Json& event) const;  // an event's messages by name
+    void oscSync();
+    void sendMeters();
     // A node named in an OSC address (or by its id): a strip's first, then (if allowed) a source's.
     std::optional<uint32_t> oscNode(const std::string& segment, bool strips, bool sources) const;
     std::unique_ptr<ObsClient> obs_;

@@ -152,8 +152,79 @@ engine::TapePlayer* Controller::tapeOf(const Json& request) {
     return it->second.get();
 }
 
-void Controller::emit(Json event) {
-    // OSC targets at once (UDP: nothing to wait for).
+std::string Controller::oscName(uint32_t node) const {
+    const graph::Node* n = engine_.graph().find(NodeId{node});
+    if (!n) return std::to_string(node);
+    std::string out = n->name;
+    for (char& ch : out)  // (what an OSC address can't hold; incoming names ignore _ anyway)
+        if (std::string_view(" #*,/?[]{}").find(ch) != std::string_view::npos) ch = '_';
+    return out.empty() ? std::to_string(node) : out;
+}
+
+std::vector<OscMessage> Controller::namedOsc(const Json& event) const {
+    std::vector<OscMessage> out;
+    const std::string kind = event.value("event", "");
+    if (!event.contains("node")) return out;
+    const uint32_t node = event["node"].get<uint32_t>();
+    const std::string at = "/faider/strip/" + oscName(node);
+    if (kind == "fader") {
+        const float db = event["db"].get<float>();
+        out.push_back({at + "/fader", {db}});
+        out.push_back({at + "/volume", {static_cast<float>(dbToVolume(db))}});
+    } else if (kind == "pan") {
+        out.push_back({at + "/pan", {event["pan"].get<float>()}});
+    } else if (kind == "mute") {
+        const bool muted = event["muted"].get<bool>();
+        out.push_back({at + "/mute", {muted}});
+        out.push_back({at + "/on", {!muted}});
+    } else if (kind == "bypass") {
+        out.push_back({at + "/section/" + std::to_string(event["slot"].get<uint32_t>() + 1) + "/in", {!event["bypassed"].get<bool>()}});
+    } else if (kind == "param") {
+        out.push_back({at + "/section/" + std::to_string(event["slot"].get<uint32_t>() + 1) + "/" + std::to_string(event["param"].get<uint32_t>() + 1),
+                       {event["value"].get<float>()}});
+    }
+    return out;
+}
+
+// Every strip's state, by name, to every target (a surface just started asks for it).
+void Controller::oscSync() {
+    if (oscTargets_.empty()) return;
+    for (const auto& n : engine_.graph().nodes()) {
+        if (n.kind == NodeKind::Source) continue;
+        std::vector<OscMessage> all;
+        for (const Json& e : {Json{{"event", "fader"}, {"node", n.id.value}, {"db", engine_.fader(n.id)}},
+                              Json{{"event", "pan"}, {"node", n.id.value}, {"pan", engine_.pan(n.id)}},
+                              Json{{"event", "mute"}, {"node", n.id.value}, {"muted", engine_.muted(n.id)}}})
+            for (auto& m : namedOsc(e)) all.push_back(std::move(m));
+        for (const auto& t : oscTargets_)
+            for (const auto& m : all) sendOsc(t.host, t.port, m);
+    }
+}
+
+// Levels and what each node is doing, to the targets that asked, at their rate.
+void Controller::sendMeters() {
+    const auto now = std::chrono::steady_clock::now();
+    std::vector<OscMessage> all;
+    bool built = false;
+    for (auto& t : oscTargets_) {
+        if (t.meters <= 0 || now < t.next) continue;
+        t.next = now + std::chrono::milliseconds(1000 / t.meters);
+        if (!built) {
+            built = true;
+            for (const auto& n : engine_.graph().nodes()) {
+                const float level = engine_.level(n.id);
+                const bool source = n.kind == NodeKind::Source;
+                const std::string at = (source ? "/faider/source/" : "/faider/strip/") + oscName(n.id.value);
+                const char* activity = !source && engine_.muted(n.id) ? "off" : level > 0.001f ? "playing" : "silent";
+                all.push_back({at + "/level", {std::min(level, 1.0f)}});
+                all.push_back({at + "/activity", {std::string(activity)}});
+            }
+        }
+        for (const auto& m : all) sendOsc(t.host, t.port, m);
+    }
+}
+
+void Controller::emit(Json event) {    // OSC targets at once (UDP: nothing to wait for).
     std::optional<OscMessage> osc;
     const std::string kind = event.value("event", "");
     if (kind == "fader") osc = OscMessage{"/faider/fader", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["db"].get<float>()}};
@@ -165,8 +236,13 @@ void Controller::emit(Json event) {
     else if (kind == "bypass")
         osc = OscMessage{"/faider/bypass", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
                                            event["bypassed"].get<bool>()}};
-    if (osc)
-        for (const auto& t : oscTargets_) sendOsc(t.host, t.port, *osc);
+    if (osc && !oscTargets_.empty()) {
+        const auto named = namedOsc(event);
+        for (const auto& t : oscTargets_) {
+            sendOsc(t.host, t.port, *osc);
+            for (const auto& m : named) sendOsc(t.host, t.port, m);
+        }
+    }
     if (onEvent) onEvent(event);
     pending_.push_back(std::move(event));
 }
@@ -818,13 +894,17 @@ Json Controller::handleOne(const Json& request) {
             if (auto e = t->lastError(); !e.empty()) reply["warning"] = e;
         } else if (cmd == "oscTargets") {
             Json list = Json::array();
-            for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}});
+            for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}, {"meters", t.meters}});
             reply["targets"] = list;
         } else if (cmd == "oscTargetAdd") {
             const auto host = field<std::string>(request, "host");
             const auto port = field<int>(request, "port");
             if (host.empty() || port <= 0 || port > 65535) return fail("a target is a host and a port (1..65535)");
-            oscTargets_.push_back({host, static_cast<uint16_t>(port)});
+            const int meters = request.value("meters", 0);
+            if (meters < 0 || meters > 30) return fail("meters: 0..30 a second");
+            oscTargets_.push_back({host, static_cast<uint16_t>(port), meters});
+        } else if (cmd == "oscSync") {
+            oscSync();
         } else if (cmd == "oscTargetRemove") {
             const auto index = field<size_t>(request, "index");
             if (index >= oscTargets_.size()) return fail("no such target");
@@ -996,6 +1076,10 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
         if (j.is_object()) return j;
         return std::nullopt;
     }
+    if (what == "sync" && p.size() == 2) {
+        if (letGo) return std::nullopt;
+        return Json{{"cmd", "oscSync"}};
+    }
     if ((what == "undo" || what == "redo") && p.size() == 2) {
         if (letGo) return std::nullopt;
         return Json{{"cmd", what}};
@@ -1093,6 +1177,7 @@ void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
 
 void Controller::tick() {
     glideStep();
+    sendMeters();
     engine_.refreshLatency();
     engine_.collect();
 }
@@ -1241,7 +1326,7 @@ Json Controller::session() const {
     for (const auto& m : midi_) midi.push_back(toJson(m));
     s["midi"] = midi;
     Json osc = Json::array();
-    for (const auto& t : oscTargets_) osc.push_back({{"host", t.host}, {"port", t.port}});
+    for (const auto& t : oscTargets_) osc.push_back({{"host", t.host}, {"port", t.port}, {"meters", t.meters}});
     s["oscTargets"] = osc;
     Json in = Json::array(), out = Json::array();
     for (const auto& r : obsBridge_->rules()) in.push_back({{"event", r.event}, {"match", r.match}, {"command", r.command}});
@@ -1321,7 +1406,8 @@ std::string Controller::loadSession(const Json& s) {
         }
         oscTargets_.clear();
         if (s.contains("oscTargets"))
-            for (const Json& t : s["oscTargets"]) oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0))});
+            for (const Json& t : s["oscTargets"])
+                oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0)), std::clamp(t.value("meters", 0), 0, 30)});
         obsBridge_->clear();
         if (s.contains("obs")) {
             const Json& o = s["obs"];

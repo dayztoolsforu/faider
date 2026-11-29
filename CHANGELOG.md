@@ -99,6 +99,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - OSC by name: /faider/strip/Voice/fader, /volume (as Simple's %), /mute, /on, /pan, /record,
   sections; scenes, pads, tape, routes, undo and redo; /faider/cmd runs any command. Buttons let go
   are ignored by one-shot addresses. The addresses by id still work.
+- OSC feedback by name (the addresses OSC takes), /faider/sync for a surface that has just started,
+  and meters per target (level and playing/silent/off, 1-30 a second), kept in sessions.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

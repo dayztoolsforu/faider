@@ -330,15 +330,16 @@ By id:
 | `/faider/volume` | device id (string), volume (0 to 1) |
 | `/faider/mute` | device id (string), true or false |
 
-`oscTargetAdd` sends every change out as OSC to a host and port, such as TouchOSC or a DAW:
+**Feedback.** Each OSC target (`oscTargetAdd`, host and port) gets every change: by id as before
+(`/faider/fader`, `/faider/mute`, `/faider/param`, `/faider/bypass`), and by name on the same
+addresses Faider takes, so a tablet's controls follow what's changed elsewhere:
+`/faider/strip/<strip>/fader`, `/volume`, `/mute`, `/on`, `/pan`, `/section/<n>/in` and
+`/section/<n>/<parameter>`.
 
-| Address | Arguments |
+| | |
 |---|---|
-| `/faider/fader` | node, dB |
-| `/faider/mute` | node, true or false |
-| `/faider/param` | node, slot, parameter, value |
-| `/faider/bypass` | node, slot, true or false |
-
+| `/faider/sync` | Sends every strip's state to every target: send it when a surface starts |
+| `"meters": 1-30` on `oscTargetAdd` | That many times a second: `/faider/strip/<strip>/level` (0 to 1) and `/activity` (`playing`, `silent`, `off`); sources as `/faider/source/<source>/...` |
 ### OBS
 
 Faider connects to OBS 28 or later through obs-websocket 5, on port 4455 by default. Rules work in

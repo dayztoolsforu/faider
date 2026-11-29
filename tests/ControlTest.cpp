@@ -503,7 +503,60 @@ void oscByName() {
     CHECK(!c.oscCommand({"/elsewhere/strip/Voice/fader", {0.0f}}));
 }
 
-void midi() {    engine::Engine e(48000.0, 256);
+// OSC feedback: changes by name too; a sync sends every strip's state; meters at a target's rate.
+void oscFeedback() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    control::OscServer listener;
+    std::string error;
+    CHECK(listener.start(0, error));
+    CHECK(c.handle(Json{{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}, {"meters", 31}})["ok"] == false);
+    ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}, {"meters", 30}});
+    auto collect = [&](auto done) {
+        std::vector<control::OscMessage> got;
+        for (int i = 0; i < 200 && !done(got); ++i) {
+            for (auto& m : listener.take()) got.push_back(std::move(m));
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return got;
+    };
+    auto find = [](const std::vector<control::OscMessage>& got, const std::string& address) -> const control::OscMessage* {
+        for (const auto& m : got)
+            if (m.address == address) return &m;
+        return nullptr;
+    };
+    // A fader moved: its dB and its volume, by name.
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -12.0f}});
+    auto got = collect([&](const auto& g) { return find(g, "/faider/strip/Voice/volume") != nullptr; });
+    CHECK(find(got, "/faider/strip/Voice/fader") && std::get<float>(find(got, "/faider/strip/Voice/fader")->args[0]) == -12.0f);
+    CHECK(find(got, "/faider/strip/Voice/volume") && std::fabs(std::get<float>(find(got, "/faider/strip/Voice/volume")->args[0]) - 0.5f) < 1e-4f);
+    // A section in or out: by its place from 1.
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
+    listener.take();
+    ok(c, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}});
+    got = collect([&](const auto& g) { return find(g, "/faider/strip/Voice/section/1/in") != nullptr; });
+    CHECK(find(got, "/faider/strip/Voice/section/1/in") && !std::get<bool>(find(got, "/faider/strip/Voice/section/1/in")->args[0]));
+    // /faider/sync: every strip's state.
+    listener.take();
+    const auto sync = c.oscCommand({"/faider/sync", {}});
+    CHECK(sync && (*sync)["cmd"] == "oscSync");
+    ok(c, *sync);
+    got = collect([&](const auto& g) { return find(g, "/faider/strip/Speakers/pan") != nullptr; });
+    CHECK(find(got, "/faider/strip/Voice/on") && find(got, "/faider/strip/Speakers/fader") && !find(got, "/faider/strip/Mic/fader"));
+    // Meters, at the target's rate: levels and what each is doing (sources too).
+    listener.take();
+    c.tick();
+    got = collect([&](const auto& g) { return find(g, "/faider/source/Mic/activity") != nullptr; });
+    CHECK(find(got, "/faider/strip/Voice/level") && find(got, "/faider/source/Mic/level"));
+    CHECK(find(got, "/faider/source/Mic/activity") && std::get<std::string>(find(got, "/faider/source/Mic/activity")->args[0]) == "silent");
+    // Kept in a session, with its rate.
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["oscTargets"][0]["meters"] == 30);
+    listener.stop();
+}
+void midi() {
+    engine::Engine e(48000.0, 256);
     control::Controller c(e);
     ok(c, kGraph);
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.gain"}}}}});
@@ -597,11 +650,13 @@ void events() {
     CHECK(c.handle(Json{{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", 70000}})["ok"] == false);
     ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
     std::vector<control::OscMessage> got;
-    for (int i = 0; i < 100 && got.empty(); ++i) {
-        got = listener.take();
+    for (int i = 0; i < 100 && got.size() < 3; ++i) {  // (by id, then by name: /mute and /on)
+        for (auto& m : listener.take()) got.push_back(std::move(m));
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    CHECK(got.size() == 1 && got[0].address == "/faider/mute" && std::get<int32_t>(got[0].args[0]) == 30 && std::get<bool>(got[0].args[1]));
+    CHECK(got.size() == 3 && got[0].address == "/faider/mute" && std::get<int32_t>(got[0].args[0]) == 30 && std::get<bool>(got[0].args[1]));
+    CHECK(got[1].address == "/faider/strip/Speakers/mute" && std::get<bool>(got[1].args[0]));
+    CHECK(got[2].address == "/faider/strip/Speakers/on" && !std::get<bool>(got[2].args[0]));
     CHECK(ok(c, {{"cmd", "oscTargets"}})["targets"].size() == 1);
 
     // To WebSocket clients: one client's change, the other hears it.
@@ -965,6 +1020,7 @@ int main() {
     pluginsKept();
     hotkeys();
     oscByName();
+    oscFeedback();
     midi();
     events();
     scenes();

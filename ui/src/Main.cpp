@@ -177,6 +177,10 @@ public:
             for (const auto& a : windows::listAudioApps()) list.push_back({{"exe", a.exe}, {"name", a.name}, {"pid", a.processId}});
             return list;
         });
+        // OSC recordings: where the record buttons put theirs.
+        const File recordings = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
+        recordings.createDirectory();
+        controller_->setRecordFolder(recordings.getFullPathName().toStdString());
         binder_ = std::make_unique<windows::Binder>(host_);
         controller_->onGraphChanged = [this] { binder_->sync(); };
 

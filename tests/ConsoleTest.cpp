@@ -550,6 +550,7 @@ void console() {
         CHECK(!desk.fxButton(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.stateLabel(voice)->isVisible());
         CHECK(desk.mute(voice)->getButtonText() == "On");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("%"));
+        CHECK(std::fabs(control::Controller::dbToVolume(-6.0f) - desk.fader(voice)->valueToProportionOfLength(-6.0)) < 1e-6);  // (OSC's volume: the same %)
         desk.updateMeters();
         CHECK(desk.stateLabel(voice)->getText() == "Silent" && desk.activity(mic) == "Silent" && !desk.carrying(mic));
         desk.mute(voice)->setToggleState(true, dontSendNotification);

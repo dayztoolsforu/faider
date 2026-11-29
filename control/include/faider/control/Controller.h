@@ -55,6 +55,15 @@
 //       / {"cmd":"obsRuleAdd","from":"faider","match":{...},"request":R,"data":{...}}
 //       / {"cmd":"obsRuleRemove","from":"obs"|"faider","index":I}
 //
+// OSC by name (port 7291; strips, scenes and sources by name, any case, spaces/_/- ignored, or by id;
+// a strip's name wins over a source's; numbers from 1):
+//   /faider/strip/<s>/fader f:dB | /volume f:0..1 (the fader's travel, as Simple's %) | /mute T|F
+//       | /on T|F | /pan f | /record T|F (to the record folder) | /section/<n>/in T|F | /section/<n>/<p> f
+//   /faider/scene/<name> [f:glide s] | /faider/pad/<source>/<n> | /faider/pad/<source>/stop
+//   /faider/tape/<source>/play|pause|next | /faider/route/<from>/<to> T|F | /faider/undo | /faider/redo
+//   /faider/cmd s:<any command as JSON>
+//   One-shot addresses (scene, pad, tape, undo, redo) ignore a 0 or F first argument: a button let go.
+//
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
 // "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent,
 // WebSocket clients, OSC targets and OBS rules.
@@ -101,6 +110,13 @@ public:
 
     // The command an OSC message stands for, if it's one Faider knows.
     static std::optional<Json> fromOsc(const OscMessage& message);
+    // The same, with the addresses by name (above): what OSC messages run.
+    std::optional<Json> oscCommand(const OscMessage& message) const;
+    // Simple's volume (0..1: the fader's travel as the console draws it) to dB, and back.
+    static float volumeToDb(double volume);
+    static double dbToVolume(float db);
+    // Where OSC recordings go (<folder>\<strip> <date time>.wav); empty: OSC can't record.
+    void setRecordFolder(std::string folder) { recordFolder_ = std::move(folder); }
 
     // Answers everything waiting on the servers (either may be null), then housekeeping.
     void serve(WebSocketServer* ws, OscServer* osc);
@@ -205,6 +221,9 @@ private:
         uint16_t port;
     };
     std::vector<OscTarget> oscTargets_;
+    std::string recordFolder_;
+    // A node named in an OSC address (or by its id): a strip's first, then (if allowed) a source's.
+    std::optional<uint32_t> oscNode(const std::string& segment, bool strips, bool sources) const;
     std::unique_ptr<ObsClient> obs_;
     std::unique_ptr<ObsBridge> obsBridge_;
     std::string obsHost_ = "127.0.0.1";

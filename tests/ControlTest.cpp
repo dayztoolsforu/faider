@@ -449,8 +449,61 @@ void hotkeys() {
     CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
 }
 
-void midi() {
+// OSC by name: strips, routes, scenes, sections, any command; buttons let go ignored; the volume
+// matches the console's fader travel; numbers still work.
+void oscByName() {
     engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 20}, {"kind", "bus"}, {"name", "Headset mix"}}}}});
+    auto run = [&](const std::string& address, std::vector<control::OscArg> args) {
+        auto cmd = c.oscCommand({address, std::move(args)});
+        if (cmd) CHECK(c.handle(*cmd)["ok"] == true);
+        return cmd.has_value();
+    };
+    const graph::NodeId voice{10};
+    CHECK(run("/faider/strip/Voice/fader", {-6.0f}) && std::fabs(e.fader(voice) + 6.0f) < 1e-4f);
+    CHECK(run("/faider/strip/voice/mute", {int32_t{1}}) && e.muted(voice));
+    CHECK(run("/faider/strip/VOICE/on", {true}) && !e.muted(voice));
+    CHECK(run("/faider/strip/10/pan", {-0.5f}) && std::fabs(e.pan(voice) + 0.5f) < 1e-4f);
+    CHECK(run("/faider/strip/Voice/volume", {1.0f}) && e.fader(voice) == engine::kFaderMax);
+    CHECK(run("/faider/strip/Voice/volume", {0.0f}) && e.fader(voice) == engine::kFaderMin);
+    CHECK(std::fabs(control::Controller::dbToVolume(-12.0f) - 0.5) < 1e-6);  // (the fader's middle)
+    CHECK(std::fabs(control::Controller::volumeToDb(control::Controller::dbToVolume(-30.0f)) + 30.0f) < 1e-3f);
+    CHECK(!c.oscCommand({"/faider/strip/Mic/fader", {0.0f}}));  // (a source isn't a strip)
+    CHECK(!c.oscCommand({"/faider/strip/Nobody/fader", {0.0f}}));
+    // Routes by name (spaces, _ and - alike): on, on again (nothing to do), off.
+    CHECK(run("/faider/route/Mic/Headset_mix", {int32_t{1}}) && e.graph().hasEdge(graph::NodeId{1}, graph::NodeId{20}));
+    CHECK(!c.oscCommand({"/faider/route/Mic/Headset_mix", {int32_t{1}}}));
+    CHECK(run("/faider/route/mic/headset-mix", {int32_t{0}}) && !e.graph().hasEdge(graph::NodeId{1}, graph::NodeId{20}));
+    // Scenes: by name; a button let go does nothing; a glide in seconds.
+    ok(c, {{"cmd", "sceneSave"}, {"name", "Live Show"}});
+    CHECK(c.oscCommand({"/faider/scene/live_show", {int32_t{1}}}).value()["name"] == "Live Show");
+    CHECK(!c.oscCommand({"/faider/scene/live_show", {int32_t{0}}}));
+    CHECK(c.oscCommand({"/faider/scene/LiveShow", {3.0f}}).value()["glide"] == 3.0);
+    CHECK(!c.oscCommand({"/faider/scene/nothing", {}}));
+    // A section in or out, by its place (from 1).
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
+    CHECK(run("/faider/strip/Voice/section/1/in", {false}));
+    e.process(256);  // (in or out reaches the section through the audio thread)
+    CHECK(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"][0]["bypassed"] == true);
+    CHECK(!c.oscCommand({"/faider/strip/Voice/section/0/in", {true}}));
+    // Any command; undo; recording only with a folder.
+    CHECK(c.oscCommand({"/faider/cmd", {std::string(R"({"cmd":"version"})")}}).value()["cmd"] == "version");
+    CHECK(!c.oscCommand({"/faider/cmd", {std::string("not json")}}));
+    CHECK(c.oscCommand({"/faider/undo", {}}).value()["cmd"] == "undo");
+    CHECK(!c.oscCommand({"/faider/undo", {int32_t{0}}}));
+    CHECK(!c.oscCommand({"/faider/strip/Voice/record", {true}}));
+    c.setRecordFolder("C:\\rec");
+    const auto rec = c.oscCommand({"/faider/strip/Voice/record", {true}});
+    CHECK(rec && (*rec)["path"].get<std::string>().rfind("C:\\rec\\Voice ", 0) == 0);
+    CHECK(c.oscCommand({"/faider/strip/Voice/record", {false}}).value()["cmd"] == "recordStop");
+    // By id, as before.
+    CHECK(c.oscCommand({"/faider/fader", {int32_t{10}, -3.0f}}).value()["cmd"] == "setFader");
+    CHECK(!c.oscCommand({"/elsewhere/strip/Voice/fader", {0.0f}}));
+}
+
+void midi() {    engine::Engine e(48000.0, 256);
     control::Controller c(e);
     ok(c, kGraph);
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.gain"}}}}});
@@ -911,6 +964,7 @@ int main() {
     stripsAndUndo();
     pluginsKept();
     hotkeys();
+    oscByName();
     midi();
     events();
     scenes();

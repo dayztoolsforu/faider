@@ -7,6 +7,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <ctime>
+#include <string_view>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 
 #include "faider/hosts/Catalog.h"
@@ -912,12 +917,169 @@ std::optional<Json> Controller::fromOsc(const OscMessage& m) {
     return std::nullopt;
 }
 
-void Controller::serve(WebSocketServer* ws, OscServer* osc) {
-    if (ws)
+namespace {
+// An OSC address segment or a name, as matched: letters and digits only, lower case.
+std::string oscKey(const std::string& s) {
+    std::string out;
+    for (unsigned char ch : s)
+        if (std::isalnum(ch)) out += static_cast<char>(std::tolower(ch));
+        else if (ch >= 0x80) out += static_cast<char>(ch);  // (other scripts kept as they are)
+    return out;
+}
+// "3" -> 3; anything else -> -1.
+long oscNumber(const std::string& s) {
+    if (s.empty() || s.size() > 9 || !std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); })) return -1;
+    return std::stol(s);
+}
+// JUCE's skew for a fader whose middle is -12 dB (as the console's faders are drawn).
+double faderSkew() {
+    return std::log(0.5) / std::log((-12.0 - engine::kFaderMin) / (engine::kFaderMax - engine::kFaderMin));
+}
+}  // namespace
+
+float Controller::volumeToDb(double volume) {
+    if (!(volume > 0.0)) return engine::kFaderMin;
+    const double p = std::exp(std::log(std::min(volume, 1.0)) / faderSkew());
+    return static_cast<float>(engine::kFaderMin + (engine::kFaderMax - engine::kFaderMin) * p);
+}
+
+double Controller::dbToVolume(float db) {
+    const double n = (std::clamp(db, engine::kFaderMin, engine::kFaderMax) - engine::kFaderMin) / (engine::kFaderMax - engine::kFaderMin);
+    return n <= 0.0 ? 0.0 : std::pow(n, faderSkew());
+}
+
+std::optional<uint32_t> Controller::oscNode(const std::string& segment, bool strips, bool sources) const {
+    if (const long id = oscNumber(segment); id >= 0) {
+        const graph::Node* n = engine_.graph().find(NodeId{static_cast<uint32_t>(id)});
+        if (n && (n->kind == NodeKind::Source ? sources : strips)) return n->id.value;
+    }
+    const std::string key = oscKey(segment);
+    if (key.empty()) return std::nullopt;
+    for (bool wantSource : {false, true}) {
+        if (wantSource ? !sources : !strips) continue;
+        for (const auto& n : engine_.graph().nodes())
+            if ((n.kind == NodeKind::Source) == wantSource && oscKey(n.name) == key) return n.id.value;
+    }
+    return std::nullopt;
+}
+
+std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
+    std::vector<std::string> p;
+    for (size_t at = 0; at <= m.address.size();) {
+        const size_t slash = std::min(m.address.find('/', at), m.address.size());
+        if (slash > at) p.push_back(m.address.substr(at, slash - at));
+        at = slash + 1;
+    }
+    if (p.size() < 2 || p[0] != "faider") return std::nullopt;
+    auto num = [&](size_t i) -> std::optional<double> {
+        if (i >= m.args.size()) return std::nullopt;
+        if (auto* v = std::get_if<int32_t>(&m.args[i])) return *v;
+        if (auto* v = std::get_if<float>(&m.args[i])) return *v;
+        return std::nullopt;
+    };
+    auto flag = [&](size_t i) -> std::optional<bool> {
+        if (i >= m.args.size()) return std::nullopt;
+        if (auto* v = std::get_if<bool>(&m.args[i])) return *v;
+        if (auto n = num(i)) return *n >= 0.5;
+        return std::nullopt;
+    };
+    auto text = [&](size_t i) -> std::optional<std::string> {
+        if (i < m.args.size())
+            if (auto* v = std::get_if<std::string>(&m.args[i])) return *v;
+        return std::nullopt;
+    };
+    const bool letGo = flag(0).has_value() && !*flag(0);  // (a button's release: one-shots ignore it)
+    const std::string& what = p[1];
+
+    if (what == "cmd" && p.size() == 2 && text(0)) {
+        Json j = Json::parse(*text(0), nullptr, false);
+        if (j.is_object()) return j;
+        return std::nullopt;
+    }
+    if ((what == "undo" || what == "redo") && p.size() == 2) {
+        if (letGo) return std::nullopt;
+        return Json{{"cmd", what}};
+    }
+    if (what == "strip" && p.size() >= 4) {
+        const auto node = oscNode(p[2], true, false);
+        if (!node) return std::nullopt;
+        const std::string& f = p[3];
+        if (p.size() == 4) {
+            if (f == "fader" && num(0)) return Json{{"cmd", "setFader"}, {"node", *node}, {"db", *num(0)}};
+            if (f == "volume" && num(0)) return Json{{"cmd", "setFader"}, {"node", *node}, {"db", volumeToDb(*num(0))}};
+            if (f == "mute" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", *flag(0)}};
+            if (f == "on" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", !*flag(0)}};
+            if (f == "pan" && num(0)) return Json{{"cmd", "setPan"}, {"node", *node}, {"pan", *num(0)}};
+            if (f == "record" && flag(0)) {
+                if (!*flag(0)) return Json{{"cmd", "recordStop"}, {"node", *node}};
+                if (recordFolder_.empty()) return std::nullopt;
+                // <folder>\<strip> <date time>.wav, the strip's name made safe for a file.
+                std::string name = engine_.graph().find(NodeId{*node})->name;
+                for (char& ch : name)
+                    if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
+                const std::time_t now = std::time(nullptr);
+                std::tm local{};
+                localtime_s(&local, &now);
+                char stamp[32];
+                std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
+                return Json{{"cmd", "record"}, {"node", *node}, {"path", recordFolder_ + "\\" + name + " " + stamp + ".wav"}};
+            }
+            return std::nullopt;
+        }
+        if (p.size() == 6 && f == "section") {
+            const long slot = oscNumber(p[4]);
+            if (slot < 1) return std::nullopt;
+            if (p[5] == "in" && flag(0))
+                return Json{{"cmd", "setBypassed"}, {"node", *node}, {"slot", slot - 1}, {"bypassed", !*flag(0)}};
+            const long param = oscNumber(p[5]);
+            if (param >= 1 && num(0))
+                return Json{{"cmd", "setParam"}, {"node", *node}, {"slot", slot - 1}, {"param", param - 1}, {"value", *num(0)}};
+        }
+        return std::nullopt;
+    }
+    if (what == "scene" && p.size() == 3) {
+        if (letGo) return std::nullopt;
+        for (const auto& [name, scene] : scenes_)
+            if (oscKey(name) == oscKey(p[2])) {
+                Json c = {{"cmd", "sceneRecall"}, {"name", name}};
+                if (num(0) && *num(0) > 1.0) c["glide"] = *num(0);  // (1: a button's press, not a glide)
+                return c;
+            }
+        return std::nullopt;
+    }
+    if (what == "pad" && p.size() == 4) {
+        if (letGo) return std::nullopt;
+        const auto node = oscNode(p[2], false, true);
+        if (!node) return std::nullopt;
+        if (p[3] == "stop") return Json{{"cmd", "padStop"}, {"node", *node}};
+        const long pad = oscNumber(p[3]);
+        if (pad >= 1) return Json{{"cmd", "padTrigger"}, {"node", *node}, {"pad", pad - 1}};
+        return std::nullopt;
+    }
+    if (what == "tape" && p.size() == 4) {
+        if (letGo) return std::nullopt;
+        const auto node = oscNode(p[2], false, true);
+        if (!node) return std::nullopt;
+        if (p[3] == "play") return Json{{"cmd", "tapePlay"}, {"node", *node}};
+        if (p[3] == "pause") return Json{{"cmd", "tapePause"}, {"node", *node}};
+        if (p[3] == "next") return Json{{"cmd", "tapeNext"}, {"node", *node}};
+        return std::nullopt;
+    }
+    if (what == "route" && p.size() == 4) {
+        const auto from = oscNode(p[2], true, true), to = oscNode(p[3], true, false);
+        if (!from || !to) return std::nullopt;
+        const bool want = flag(0).value_or(true);
+        if (want == engine_.graph().hasEdge(NodeId{*from}, NodeId{*to})) return std::nullopt;  // (as it is already)
+        return Json{{"cmd", "apply"}, {"edits", {{{"op", want ? "connect" : "disconnect"}, {"from", *from}, {"to", *to}}}}};
+    }
+    return fromOsc(m);  // (the addresses by id)
+}
+
+void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
         for (const auto& m : ws->take()) ws->send(m.client, handle(m.text));
     if (osc)
         for (const auto& m : osc->take())
-            if (auto command = fromOsc(m)) handle(*command);
+            if (auto command = oscCommand(m)) handle(*command);
     if (obs_->connected()) obsBridge_->pump(0);  // OBS events -> Faider commands (which may add events)
     std::vector<Json> events;
     events.swap(pending_);

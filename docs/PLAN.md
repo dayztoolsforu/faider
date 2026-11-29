@@ -211,6 +211,12 @@ the rest in order.
 4. **Automation**
    - 17a. Macros and triggers. 17b. Global hotkeys and push-to-talk. *(first)* 17c. App rules.
      17d. Talking-while-muted warning.
+   - Automation (added 2026-11-29, user: "osc controlling or otherwise"; first, before 14a):
+     17e. OSC by name for everything (strips, routes, scenes, pads, tape, recording, sections,
+     /faider/cmd). *(done)* 17f. OSC feedback (values, optional meters and activity, /faider/sync).
+     17g. Settings > Automation: OSC port and targets, OBS connection and rules, an OSC monitor.
+     Then 17a (macros and triggers), 17h. Ducking as a trigger rule (Voice playing: Music -12 dB),
+     17i. Control-surface templates (TouchOSC / Open Stage Control from the mix).
 5. **Setup and everyday use**
    - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. 18c. Notices.
      18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,

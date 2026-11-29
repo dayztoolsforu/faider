@@ -295,7 +295,31 @@ The full form of each command is in `control/include/faider/control/Controller.h
 
 ### OSC
 
-OSC comes in on UDP port 7291:
+OSC comes in on UDP port 7291. Strips, sources and scenes are named in the address: case, spaces,
+`_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's id works too. Where a strip
+and a source share a name, the strip is meant. Sections and pads count from 1.
+
+| Address | Arguments |
+|---|---|
+| `/faider/strip/<strip>/fader` | dB |
+| `/faider/strip/<strip>/volume` | 0 to 1, as Simple mode's % |
+| `/faider/strip/<strip>/mute` | true or false |
+| `/faider/strip/<strip>/on` | true or false |
+| `/faider/strip/<strip>/pan` | -1 to +1 |
+| `/faider/strip/<strip>/record` | true starts (to `Music\Faider`), false stops |
+| `/faider/strip/<strip>/section/<n>/in` | true or false |
+| `/faider/strip/<strip>/section/<n>/<parameter>` | value |
+| `/faider/scene/<scene>` | optional glide in seconds |
+| `/faider/pad/<source>/<n>`, `/faider/pad/<source>/stop` | — |
+| `/faider/tape/<source>/play`, `pause`, `next` | — |
+| `/faider/route/<from>/<to>` | true connects, false disconnects |
+| `/faider/undo`, `/faider/redo` | — |
+| `/faider/cmd` | any protocol command, as JSON text |
+
+Buttons on a tablet send 1 when pressed and 0 when let go. Scene, pad, tape, undo and redo act on
+the press only.
+
+By id:
 
 | Address | Arguments |
 |---|---|

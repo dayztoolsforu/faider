@@ -151,7 +151,6 @@ public:
     void showAddMenu(const std::string& kind);
     // The apps using audio now, as the add menu lists them: (name, exe), one each, by name.
     std::vector<std::pair<std::string, std::string>> appChoices();
-    static constexpr int kStripWidth = 76;
     juce::ComboBox& glideBox() { return glide_; }
     juce::Button& recallButton() { return recall_; }
     void saveScene(const std::string& name);

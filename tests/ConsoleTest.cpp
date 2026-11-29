@@ -804,6 +804,31 @@ void console() {
         model.dispatchPendingMessages();
         CHECK(engine.active(graph::NodeId{voice}) && desk.nodeBounds(speakers).getX() == before);
     }
+    // Strips as wide as their content: room for M S R, wider for a longer name, never huge.
+    {
+        auto& desk = main.mixer();
+        CHECK(desk.nodeBounds(voice).getWidth() >= 96 && desk.nodeBounds(voice).getWidth() <= 150);
+        CHECK(desk.mute(voice)->getWidth() >= 24);
+        model.rename(speakers, "Headset and speakers");
+        model.dispatchPendingMessages();
+        const int wide = desk.nodeBounds(speakers).getWidth();
+        CHECK(wide > desk.nodeBounds(voice).getWidth() && wide <= 150);
+        model.rename(speakers, "Speakers");
+        model.dispatchPendingMessages();
+    }
+    // (FAIDER_SNAPSHOTS: the desk, Pro and Simple)
+    if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+        auto& desk = main.mixer();
+        desk.setSize(1200, 700);
+        for (bool simple : {false, true}) {
+            desk.setSimple(simple);
+            FileOutputStream out(File(folder).getChildFile(simple ? "desk-simple.png" : "desk-pro.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(desk.createComponentSnapshot(desk.getLocalBounds()), out);
+        }
+        desk.setSimple(false);
+    }
 
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {

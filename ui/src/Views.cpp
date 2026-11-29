@@ -226,6 +226,8 @@ constexpr int kSourceHeight = 46;
 constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
 constexpr int kTrack = 9;          // between the tracks the wires run along
 constexpr int kSpacer = 24;        // a spacer's gap after a strip
+constexpr int kMinStrip = 96;      // a strip: room for M S R and the fader's value
+constexpr int kMaxStrip = 150;     // (a longer name is shrunk to fit)
 constexpr int kDrawerWidth = 470;  // a strip's sections, slid out beside it
 
 // A jack: where a wire leaves (or arrives). Click an output jack to start a route.
@@ -290,7 +292,14 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
     Label loudness;
     TextButton mute{"M"}, solo{"S"}, rec{"R"};
-    Label state;              // Simple: what it's doing
+    Label state;
+    int width = 96;  // fitted to its name (fitWidth)
+    // As wide as its name needs between its jacks, and never narrower than its M S R keys and its
+    // fader's value need; a long name stops at kMaxStrip (and is shrunk to fit).
+    void fitWidth() {
+        const int text = GlyphArrangement::getStringWidthInt(name.getFont(), name.getText());
+        width = std::clamp(text + 2 * 14 + 2 * 4 + 12, kMinStrip, kMaxStrip);
+    }              // Simple: what it's doing
     bool simple = false;
     std::vector<bool> sections;  // in (true) or out, in order
     bool selected = false, dragging = false;
@@ -1219,6 +1228,7 @@ void MixerView::rebuild() {
         s->name.setJustificationType(Justification::centred);
         s->name.setFont(Font(FontOptions(13.0f)));
         s->name.setMinimumHorizontalScale(0.6f);
+        s->fitWidth();
         s->name.setInterceptsMouseClicks(false, false);
         s->fx.setColour(TextButton::buttonColourId, colours::raised.brighter(0.1f));
         const uint32_t pick = n["id"];
@@ -1240,12 +1250,17 @@ void MixerView::rebuild() {
         s->out.onClick = [this, pick] { click(pick); };
         s->out.lit = armed_ == pick;
         s->onDrag = [this, pick](int x) {
-            if (auto* v = view(pick)) v->setTopLeftPosition(x - kStripWidth / 2, v->getY());
+            if (auto* v = view(pick)) v->setTopLeftPosition(x - v->getWidth() / 2, v->getY());
         };
         s->onDrop = [this, pick](int x) {
             const auto n2 = model_.node(pick);
             const int left = n2 ? desk_->groupX[(*n2)["kind"].get<std::string>()] : 0;
-            const int to = std::max(0, (x - left) / (kStripWidth + 2));  // (among its kind)
+            // (among its kind: past how many of their middles it was let go)
+            int to = 0;
+            if (n2)
+                for (auto& other : strips_)
+                    if (other->kind == (*n2)["kind"].get<std::string>() && other->id != pick && x > other->getX() + other->width / 2) ++to;
+            (void) left;
             layOut();
             moveStrip(pick, to);
         };
@@ -1442,8 +1457,8 @@ void MixerView::layOut() {
         int at = x;
         for (auto& s : strips_)
             if (s->kind == kind) {
-                s->setBounds(at, 0, kStripWidth, 400);
-                at += kStripWidth + 2;
+                s->setBounds(at, 0, s->width, 400);
+                at += s->width + 2;
                 if (auto n = model_.node(s->id); n && n->value("spacer", false)) at += kSpacer;  // (a gap after it)
                 ++count;
                 // The sections slid out of this strip: the room for them, beside it.
@@ -1485,7 +1500,7 @@ void MixerView::layOut() {
         b->setTopLeftPosition(b->getX(), y);
         y += kSourceHeight + 8;
     }
-    for (auto& s : strips_) s->setBounds(s->getX(), stripTop_, kStripWidth, std::max(300, height - stripTop_ - 8));
+    for (auto& s : strips_) s->setBounds(s->getX(), stripTop_, s->width, std::max(300, height - stripTop_ - 8));
     if (drawer_)
         if (auto* v = view(drawerNode_)) {
             const int width = static_cast<int>(std::round(drawerShown_ * kDrawerWidth));

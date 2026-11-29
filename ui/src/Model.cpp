@@ -59,6 +59,7 @@ std::string Model::run(const Json& command) {
     Json reply = controller_.handle(command);
     note_.clear();
     lastError_ = reply.value("ok", false) ? std::string() : reply.value("error", std::string("refused"));
+    if (onMessage && !lastError_.empty()) onMessage(command.value("cmd", std::string()) + ": " + lastError_, true);
     const std::string cmd = command.value("cmd", "");
     if (cmd != "setParam" && cmd != "setBypassed" && cmd != "padTrigger") refresh();
     sendChangeMessage();

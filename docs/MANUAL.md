@@ -450,6 +450,8 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <
 | `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change. One that won't load is kept as `session.bad-<time>.json`. |
 | `%APPDATA%\Faider-next\history` | The last 60 versions: one every 2 minutes while it changes, and at start and exit |
 | `%APPDATA%\Faider-next\mixes` | Mixes saved by name |
+| `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14): the start, errors, device changes, scenes, macros, recordings |
+| `%APPDATA%\Faider-next\crashes` | A crash report (minidump) if Faider closes unexpectedly; the next start says so |
 | `%APPDATA%\Faider-next\settings.json` | The console's own settings. A damaged file is set aside as `settings.bad.json`. |
 | `%APPDATA%\Faider-next\plugins.json` | The plugins found |
 | `%APPDATA%\Faider-next\Extensions` | Extensions |
@@ -465,3 +467,5 @@ faider [--clock] [--master <device id>] [--port <ws>] [--osc <osc>] [--session <
 | The audio started on the built-in clock | The chosen device couldn't start. The status line says why. Settings > Audio. |
 | Crackles | Settings > Audio > Streams shows which stream has underruns. Try a larger block or ASIO buffer. |
 | A session loaded without a section | Its plugin has gone. The status line names it. |
+| Something went wrong earlier | The day's file in `logs` says what happened and when. |
+| "Crashed last time" | Send the file from `crashes` with a description; it shows where Faider stopped. |

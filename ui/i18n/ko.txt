@@ -339,3 +339,4 @@ countries: ko
 "Restore" = "복원"
 "Save as" = "다른 이름으로 저장"
 "Saved" = "저장됨"
+"Crashed last time: %1" = "지난번 비정상 종료: %1"

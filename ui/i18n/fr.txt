@@ -339,3 +339,4 @@ countries: fr be ca ch
 "Restore" = "Restaurer"
 "Save as" = "Enregistrer sous"
 "Saved" = "Enregistrés"
+"Crashed last time: %1" = "Plantage la dernière fois : %1"

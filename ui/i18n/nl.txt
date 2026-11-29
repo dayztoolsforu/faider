@@ -339,3 +339,4 @@ countries: nl be
 "Restore" = "Herstellen"
 "Save as" = "Opslaan als"
 "Saved" = "Opgeslagen"
+"Crashed last time: %1" = "Vorige keer gecrasht: %1"

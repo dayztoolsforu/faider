@@ -4,6 +4,7 @@
 
 #include "Check.h"
 
+#include "../ui/src/EventLog.h"
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
 #include "../ui/src/SessionStore.h"
@@ -753,6 +754,33 @@ void console() {
         CHECK(page.savedMixes() == 0);
         page.setStore(nullptr);
         model.dispatchPendingMessages();
+        folder.deleteRecursively();
+    }
+
+    // The event log: a line each, problems marked, old days gone; a crash dump written; the model's
+    // errors and notes go to it.
+    {
+        const File folder = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-log-test");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        const File old = folder.getChildFile("faider-2000-01-01.log");
+        old.replaceWithText("old");
+        old.setLastModificationTime(Time::getCurrentTime() - RelativeTime::days(30));
+        ui::EventLog log(folder);
+        CHECK(!old.existsAsFile());
+        log.add("Started");
+        log.add("Devices changed");
+        log.add("setFader: no such node", true);
+        const auto lines = log.tail(2);
+        CHECK(lines.size() == 2 && lines[0].endsWith("  Devices changed") && lines[1].endsWith("  ! setFader: no such node"));
+        const File dump = folder.getChildFile("crashes").getChildFile("crash-test.dmp");
+        CHECK(ui::crash::writeDump(dump) && dump.getSize() > 0 && ui::crash::newest(dump.getParentDirectory()) == dump);
+        std::vector<std::pair<std::string, bool>> said;
+        model.onMessage = [&](const std::string& text, bool problem) { said.push_back({text, problem}); };
+        model.run(control::Json{{"cmd", "setFader"}, {"node", 999}, {"db", 0}});
+        model.note("Scanned");
+        CHECK(said.size() == 2 && said[0].first == "setFader: no such node" && said[0].second && said[1] == std::make_pair(std::string("Scanned"), false));
+        model.onMessage = nullptr;
         folder.deleteRecursively();
     }
 

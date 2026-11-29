@@ -84,14 +84,18 @@ public:
         refresh();
         sendChangeMessage();
     }
+    // Every error and note, as it's said (the console logs them).
+    std::function<void(const std::string& text, bool problem)> onMessage;
     void report(const std::string& error) {
         lastError_ = error;
+        if (onMessage && !error.empty()) onMessage(error, true);
         sendChangeMessage();
     }
     // Something to say that isn't an error (shown until the next change).
     void note(const std::string& text) {
         lastError_.clear();
         note_ = text;
+        if (onMessage && !text.empty()) onMessage(text, false);
         sendChangeMessage();
     }
     const std::string& lastNote() const { return note_; }

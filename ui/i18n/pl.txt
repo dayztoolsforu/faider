@@ -339,3 +339,4 @@ countries: pl
 "Restore" = "Przywróć"
 "Save as" = "Zapisz jako"
 "Saved" = "Zapisane"
+"Crashed last time: %1" = "Ostatnio wystąpiła awaria: %1"

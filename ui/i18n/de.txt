@@ -339,3 +339,4 @@ countries: de at ch
 "Restore" = "Wiederherstellen"
 "Save as" = "Speichern als"
 "Saved" = "Gespeichert"
+"Crashed last time: %1" = "Letztes Mal abgestürzt: %1"

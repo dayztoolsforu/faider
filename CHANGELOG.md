@@ -113,6 +113,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   without moving its fader. Strip menu: Duck under, Duck by. Kept in sessions.
 - The mix saved within a second of each change (written whole), the last 60 versions kept, a mix
   that won't load set aside instead of written over, and mixes saved by name: Settings > Mix.
+- An event log (logs\, a file a day, 14 days) and crash reports (a minidump in crashes\, said at the
+  next start).
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

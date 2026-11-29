@@ -339,3 +339,4 @@ countries: br pt
 "Restore" = "Restaurar"
 "Save as" = "Salvar como"
 "Saved" = "Salvos"
+"Crashed last time: %1" = "Falhou da última vez: %1"

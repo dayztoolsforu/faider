@@ -339,3 +339,4 @@ countries: tr
 "Restore" = "Geri yükle"
 "Save as" = "Farklı kaydet"
 "Saved" = "Kayıtlı"
+"Crashed last time: %1" = "Son seferde çöktü: %1"

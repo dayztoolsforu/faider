@@ -339,3 +339,4 @@ countries: es mx ar co cl pe
 "Restore" = "Restaurar"
 "Save as" = "Guardar como"
 "Saved" = "Guardadas"
+"Crashed last time: %1" = "Se cerró inesperadamente la última vez: %1"

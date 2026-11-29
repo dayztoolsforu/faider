@@ -1,6 +1,7 @@
 // Faider Console: the engine on this machine's devices, with the console window, and the same
 // control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
 
+#include "EventLog.h"
 #include "Hotkeys.h"
 #include "Language.h"
 #include "Model.h"
@@ -206,6 +207,13 @@ public:
                 info += "  |  " + TRANS("Missing: %1").replace("%1", names).toStdString();
             }
         }
+        // Crashed last time: said once (the dump's in crashes\). From now on a crash writes one.
+        const File crashes = sessionFile().getParentDirectory().getChildFile("crashes");
+        if (const File last = ui::crash::newest(crashes); last.existsAsFile() && ui::settings::get("crashSeen") != last.getFileName()) {
+            info += "  |  " + TRANS("Crashed last time: %1").replace("%1", last.getFileName()).toStdString();
+            ui::settings::set("crashSeen", last.getFileName());
+        }
+        ui::crash::install(crashes);
         savePlugins();
         std::string error;
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
@@ -214,6 +222,22 @@ public:
 
         controller_->setMidiDevices(midi_.openAll());
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
+        // The event log: what the start said, every error and note, and what happened.
+        log_.add("Faider " + String(FAIDER_VERSION));
+        for (const auto& part : StringArray::fromTokens(String(info), "|", ""))
+            if (part.trim().isNotEmpty()) log_.add(part.trim());
+        model_->onMessage = [this](const std::string& text, bool problem) { log_.add(String::fromUTF8(text.c_str()), problem); };
+        controller_->onEvent = [this](const control::Json& e) {
+            const std::string kind = e.value("event", "");
+            auto nameOf = [&] {
+                const auto* n = e.contains("node") ? host_.engine().graph().find(graph::NodeId{e["node"].get<uint32_t>()}) : nullptr;
+                return n ? String::fromUTF8(n->name.c_str()) : String();
+            };
+            if (kind == "devices") log_.add("Devices changed");
+            else if (kind == "scene") log_.add("Scene " + String::fromUTF8(e.value("name", std::string()).c_str()));
+            else if (kind == "macro") log_.add("Macro " + String::fromUTF8(e.value("name", std::string()).c_str()));
+            else if (kind == "recording") log_.add((e.value("recording", false) ? "Recording " : "Stopped recording ") + nameOf());
+        };
         model_->onPluginsChanged = [this] { savePlugins(); };
         const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
         auto* content = new ui::MainComponent(*model_, tool.toStdString(), info);
@@ -255,6 +279,7 @@ public:
             const control::Json last = controller_->session();
             store_.save(last);
             store_.keepVersion(last);  // (where this run ended)
+            log_.add("Closed");
         }
         hotkeys_.clear();
         tray_.reset();
@@ -463,6 +488,7 @@ private:
     std::unique_ptr<ui::Overlay> overlay_;
     uint64_t ticks_ = 0;
     ui::SessionStore store_{sessionFile().getParentDirectory()};
+    ui::EventLog log_{sessionFile().getParentDirectory().getChildFile("logs")};
     int oscPort_ = 7291;
 };
 

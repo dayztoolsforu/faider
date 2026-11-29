@@ -21,10 +21,14 @@
 #include "faider/hosts/Extensions.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_gui_extra/juce_gui_extra.h>
+
+#include "FaiderAssets.h"
 
 #define NOMINMAX
 #include <windows.h>
 
+#include <climits>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -210,7 +214,10 @@ public:
         content->setAudioSystem(&audio_);
         main_ = content;
         content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("Taken by another app") : String(); };
+        content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
         window_ = std::make_unique<Window>(content);
+        makeTray();
+        if (ui::settings::getInt("overlay", 0) != 0) toggleOverlay();
         startTimer(5);
     }
 
@@ -222,6 +229,10 @@ public:
             session.replaceWithText(String(controller_->session().dump(2)));
         }
         hotkeys_.clear();
+        tray_.reset();
+        mini_.reset();
+        miniView_.reset();
+        overlay_.reset();
         main_ = nullptr;
         window_.reset();
         model_.reset();
@@ -261,8 +272,90 @@ public:
         }
         if (main_) main_->hotkeys().refresh();
     }
-    void toggleOverlay() {}
-    void toggleMini() {}
+    // The tray icon: a click shows or hides the mini mixer; its menu has the rest.
+    void makeTray() {
+        tray_ = std::make_unique<Tray>();
+        const Image icon = ImageCache::getFromMemory(FaiderAssets::faider_png, FaiderAssets::faider_pngSize);
+        tray_->setIconImage(icon, icon);
+        tray_->setIconTooltip("Faider");
+        tray_->onClick = [this] { toggleMini(); };
+        tray_->onMenu = [this] {
+            PopupMenu menu;
+            menu.addItem(1, TRANS("Open"));
+            menu.addItem(2, TRANS("Mini mixer"), true, mini_ && mini_->isVisible());
+            menu.addItem(3, TRANS("Overlay"), true, overlay_ && overlay_->isOnDesktop());
+            menu.addSeparator();
+            menu.addItem(4, TRANS("Quit"));
+            Process::makeForegroundProcess();  // (so the menu closes when clicked away from)
+            menu.showMenuAsync(PopupMenu::Options(), [this](int r) {
+                if (r == 1) showMain();
+                if (r == 2) toggleMini();
+                if (r == 3) toggleOverlay();
+                if (r == 4) systemRequestedQuit();
+            });
+        };
+    }
+
+    void showMain() {
+        if (!window_) return;
+        window_->setVisible(true);
+        window_->setMinimised(false);
+        window_->toFront(true);
+    }
+
+    void toggleMini() {
+        if (!model_) return;
+        const bool pinned = ui::settings::getInt("miniPinned", 0) != 0;
+        if (!mini_) {
+            miniView_ = std::make_unique<ui::MiniMixer>(*model_);
+            miniView_->onOpen = [this] { showMain(); };
+            miniView_->onPin = [this](bool on) {
+                ui::settings::set("miniPinned", on ? 1 : 0);
+                if (mini_) mini_->setAlwaysOnTop(on);
+            };
+            miniView_->setPinned(pinned);
+            mini_ = std::make_unique<MiniWindow>(miniView_.get());
+            // Bottom right, above the taskbar.
+            if (const auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                mini_->setTopLeftPosition(d->userArea.getRight() - mini_->getWidth() - 16, d->userArea.getBottom() - mini_->getHeight() - 16);
+        }
+        const bool show = !mini_->isVisible();
+        mini_->setAlwaysOnTop(pinned);
+        mini_->setVisible(show);
+        if (show) mini_->toFront(true);
+    }
+
+    // The overlay: on top, never activated (so a game keeps the keyboard), where it was left.
+    void toggleOverlay() {
+        if (!model_) return;
+        if (!overlay_) {
+            overlay_ = std::make_unique<ui::Overlay>(*model_);
+            overlay_->onMoved = [](Point<int> p) {
+                ui::settings::set("overlayX", p.x);
+                ui::settings::set("overlayY", p.y);
+            };
+        }
+        if (overlay_->isOnDesktop()) {
+            overlay_->removeFromDesktop();
+            overlay_->setVisible(false);
+            ui::settings::set("overlay", 0);
+            return;
+        }
+        overlay_->refresh();
+        const auto& displays = Desktop::getInstance().getDisplays();
+        Point<int> at{ui::settings::getInt("overlayX", INT_MIN), ui::settings::getInt("overlayY", INT_MIN)};
+        if (at.x == INT_MIN || displays.getDisplayForPoint(at) == nullptr)  // (never saved, or that screen is gone)
+            if (const auto* d = displays.getPrimaryDisplay()) at = d->userArea.getTopLeft() + Point<int>(24, 24);
+        overlay_->setTopLeftPosition(at);
+        overlay_->setVisible(true);
+        overlay_->addToDesktop(ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresKeyPresses | ComponentPeer::windowIsSemiTransparent);
+        if (auto* peer = overlay_->getPeer()) {
+            const auto hwnd = static_cast<HWND>(peer->getNativeHandle());
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        ui::settings::set("overlay", 1);
+    }
 
     void savePlugins() {
         std::string why;
@@ -281,6 +374,24 @@ private:
             setVisible(true);
         }
         void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
+    };
+    struct MiniWindow : DocumentWindow {
+        explicit MiniWindow(Component* content) : DocumentWindow(TRANS("Mini mixer"), ui::colours::background, DocumentWindow::closeButton) {
+            setUsingNativeTitleBar(true);
+            setContentNonOwned(content, true);  // (fitted to it, and again when its strips change)
+            setResizable(false, false);
+        }
+        void closeButtonPressed() override { setVisible(false); }
+    };
+    struct Tray : SystemTrayIconComponent {
+        std::function<void()> onClick, onMenu;
+        void mouseDown(const MouseEvent& e) override {
+            if (e.mods.isPopupMenu()) {
+                if (onMenu) onMenu();
+            } else if (onClick) {
+                onClick();
+            }
+        }
     };
 
     void timerCallback() override {
@@ -317,6 +428,10 @@ private:
     ui::MainComponent* main_ = nullptr;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
+    std::unique_ptr<Tray> tray_;
+    std::unique_ptr<ui::MiniMixer> miniView_;
+    std::unique_ptr<MiniWindow> mini_;
+    std::unique_ptr<ui::Overlay> overlay_;
     uint64_t ticks_ = 0;
 };
 

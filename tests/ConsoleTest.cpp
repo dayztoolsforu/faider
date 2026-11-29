@@ -477,6 +477,66 @@ void console() {
         CHECK(keys.rows() == 0);
     }
 
+    // The mini mixer: the outputs until strips are chosen; then those, in the desk's order. Its
+    // fader and mute work the strip; changes made elsewhere show on it.
+    {
+        ui::settings::set("mini", "");
+        ui::MiniMixer mini(model);
+        CHECK(mini.strips() == 1 && mini.stripId(0) == speakers);
+        ui::MiniMixer::choose(voice, true);
+        ui::MiniMixer::choose(speakers, true);
+        CHECK(ui::MiniMixer::isChosen(voice) && ui::MiniMixer::chosen().size() == 2);
+        mini.refresh();
+        CHECK(mini.strips() == 2 && mini.stripId(0) == voice && mini.stripId(1) == speakers);
+        CHECK(mini.getWidth() >= 2 * 72);
+        mini.fader(0)->setValue(-6.0, sendNotificationSync);
+        CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.01f);
+        const bool was = engine.muted(graph::NodeId{voice});
+        mini.mute(0)->setToggleState(!was, dontSendNotification);
+        mini.mute(0)->onClick();
+        CHECK(engine.muted(graph::NodeId{voice}) == !was);
+        model.setMute(voice, was);
+        model.setFader(voice, 0.0f);
+        model.dispatchPendingMessages();
+        CHECK(mini.mute(0)->getToggleState() == was && std::fabs(mini.fader(0)->getValue()) < 0.01);
+        mini.tick();  // (reads the meters)
+        bool opened = false, pinned = false;
+        mini.onOpen = [&] { opened = true; };
+        mini.onPin = [&](bool on) { pinned = on; };
+        mini.openButton().onClick();
+        mini.pinButton().setToggleState(true, dontSendNotification);
+        mini.pinButton().onClick();
+        CHECK(opened && pinned);
+        ui::MiniMixer::choose(voice, false);
+        CHECK(!ui::MiniMixer::isChosen(voice));
+        ui::settings::set("mini", "");
+    }
+
+    // The overlay: the channels a mic feeds (an app's isn't one), live or muted, and the scenes.
+    {
+        if (!model.connected(mic, voice)) model.toggleRoute(mic, voice);
+        ui::Overlay overlay(model);
+        CHECK(overlay.mics() == std::vector<uint32_t>{voice});
+        CHECK(!overlay.isOnDesktop());
+        const size_t before = overlay.sceneKeys();  // (the scenes saved earlier)
+        CHECK(model.run(control::Json{{"cmd", "sceneSave"}, {"name", "Live"}}).empty());
+        model.dispatchPendingMessages();
+        CHECK(overlay.sceneKeys() == before + 1 && overlay.sceneKey(0)->getButtonText() == "Live");
+        model.setMute(voice, true);
+        overlay.sceneKey(0)->onClick();  // (recalls it: the voice live again, as saved)
+        CHECK(!engine.muted(graph::NodeId{voice}));
+        overlay.tick();
+        Image shot(Image::ARGB, overlay.getWidth(), overlay.getHeight(), true, SoftwareImageType());
+        {
+            Graphics g(shot);
+            overlay.paint(g);
+        }
+        CHECK(shot.getPixelAt(overlay.getWidth() / 2, 3).getAlpha() > 0);
+        model.run(control::Json{{"cmd", "sceneDelete"}, {"name", "Live"}});
+        model.dispatchPendingMessages();
+        CHECK(overlay.sceneKeys() == before);
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

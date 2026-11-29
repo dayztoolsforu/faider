@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <optional>
+#include <set>
 #include <thread>
 
 namespace faider::ui {
@@ -745,9 +746,12 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(2, TRANS("Plugins"));
         menu.addItem(3, TRANS("MIDI"));
         menu.addItem(6, TRANS("Hotkeys"));
+        menu.addSeparator();
+        menu.addItem(7, TRANS("Mini mixer"));
+        menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys"};
-            if (r > 0 && r < 7 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay"};
+            if (r > 0 && r < 9 && onTool) onTool(names[r]);
         });
     };
     for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &scene_, &glide_,
@@ -879,6 +883,7 @@ void MixerView::showStripMenu(uint32_t node) {
         menu.addSubMenu(TRANS("Key from"), keys, !keyIds.empty());
         menu.addItem(5, TRANS("Clear its key"), key.has_value());
         if (kind == "output") menu.addItem(4, TRANS("Reset the loudness reading"));
+        menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
     } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
         menu.addItem(6, TRANS("Open..."));
     }
@@ -908,6 +913,9 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.clearKey(node);
         } else if (r == 6) {
             openPlayer(node);
+        } else if (r == 8) {
+            MiniMixer::choose(node, !MiniMixer::isChosen(node));
+            model_.sync();
         } else if (r == 7) {
             if (armed_ == node) armed_ = 0;
             model_.removeNode(node);
@@ -2778,6 +2786,282 @@ ComboBox* HotkeysView::targetBox(size_t row) { return row < rows_.size() ? &rows
 ComboBox* HotkeysView::padBox(size_t row) { return row < rows_.size() ? &rows_[row]->pad : nullptr; }
 Label* HotkeysView::statusLabel(size_t row) { return row < rows_.size() ? &rows_[row]->status : nullptr; }
 
+// ---------------------------------------------------------------- MiniMixer
+
+struct MiniMixer::Column : Component {
+    uint32_t id = 0;
+    Label name;
+    Slider fader;
+    TextButton mute;
+    LedMeter meter;
+    void resized() override {
+        auto b = getLocalBounds();
+        name.setBounds(b.removeFromTop(22));
+        b.removeFromTop(4);
+        mute.setBounds(b.removeFromBottom(26));
+        b.removeFromBottom(4);
+        meter.setBounds(b.removeFromRight(10));
+        b.removeFromRight(2);
+        fader.setBounds(b);
+    }
+};
+
+std::vector<uint32_t> MiniMixer::chosen() {
+    std::vector<uint32_t> out;
+    StringArray ids;
+    ids.addTokens(settings::get("mini"), ",", "");
+    for (const auto& id : ids)
+        if (id.trim().isNotEmpty()) out.push_back(static_cast<uint32_t>(id.trim().getLargeIntValue()));
+    return out;
+}
+
+bool MiniMixer::isChosen(uint32_t node) {
+    const auto list = chosen();
+    return std::find(list.begin(), list.end(), node) != list.end();
+}
+
+void MiniMixer::choose(uint32_t node, bool in) {
+    auto list = chosen();
+    std::erase(list, node);
+    if (in) list.push_back(node);
+    StringArray ids;
+    for (auto id : list) ids.add(String(id));
+    settings::set("mini", ids.joinIntoString(","));
+}
+
+MiniMixer::MiniMixer(Model& model) : model_(model) {
+    open_.setButtonText(TRANS("Open"));
+    open_.onClick = [this] {
+        if (onOpen) onOpen();
+    };
+    pin_.setButtonText(TRANS("Pin"));
+    pin_.setClickingTogglesState(true);
+    pin_.setColour(TextButton::buttonOnColourId, colours::accent.darker(0.3f));
+    pin_.onClick = [this] {
+        if (onPin) onPin(pin_.getToggleState());
+    };
+    addAndMakeVisible(open_);
+    addAndMakeVisible(pin_);
+    model_.addChangeListener(this);
+    refresh();
+    startTimerHz(30);
+}
+
+MiniMixer::~MiniMixer() { model_.removeChangeListener(this); }
+
+void MiniMixer::setPinned(bool pinned) { pin_.setToggleState(pinned, dontSendNotification); }
+
+uint32_t MiniMixer::stripId(size_t i) const { return i < columns_.size() ? columns_[i]->id : 0; }
+Slider* MiniMixer::fader(size_t i) { return i < columns_.size() ? &columns_[i]->fader : nullptr; }
+Button* MiniMixer::mute(size_t i) { return i < columns_.size() ? &columns_[i]->mute : nullptr; }
+LedMeter* MiniMixer::meter(size_t i) { return i < columns_.size() ? &columns_[i]->meter : nullptr; }
+
+void MiniMixer::refresh() {
+    // The chosen strips still in the mix, in the desk's order; else the outputs.
+    std::vector<Json> wanted;
+    const auto picked = chosen();
+    for (uint32_t id : model_.order())
+        if (auto n = model_.node(id); n && (*n)["kind"] != "source" &&
+                                      (picked.empty() ? (*n)["kind"] == "output" : std::find(picked.begin(), picked.end(), id) != picked.end()))
+            wanted.push_back(*n);
+    std::string shape;
+    for (const Json& n : wanted) shape += std::to_string(n["id"].get<uint32_t>()) + str(n, "name").toStdString() + ";";
+    if (shape != shape_) {
+        shape_ = shape;
+        columns_.clear();
+        for (const Json& n : wanted) {
+            auto c = std::make_unique<Column>();
+            const uint32_t id = n["id"];
+            c->id = id;
+            c->name.setText(str(n, "name"), dontSendNotification);
+            c->name.setJustificationType(Justification::centred);
+            c->name.setFont(Font(FontOptions(13.0f)));
+            c->name.setColour(Label::backgroundColourId, colours::forNode(n).withAlpha(0.25f));
+            c->fader.setSliderStyle(Slider::LinearVertical);
+            c->fader.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+            c->fader.setRange(engine::kFaderMin, engine::kFaderMax, 0.1);
+            c->fader.setSkewFactorFromMidPoint(-12.0);
+            c->fader.setDoubleClickReturnValue(true, 0.0);
+            c->fader.setPopupDisplayEnabled(true, true, nullptr);
+            c->fader.setTextValueSuffix(" dB");
+            c->fader.onValueChange = [this, id, f = &c->fader] { model_.setFader(id, static_cast<float>(f->getValue())); };
+            c->mute.setButtonText(TRANS("Mute"));
+            c->mute.setClickingTogglesState(true);
+            c->mute.setColour(TextButton::buttonOnColourId, colours::hot);
+            c->mute.onClick = [this, id, m = &c->mute] { model_.setMute(id, m->getToggleState()); };
+            for (Component* comp : std::initializer_list<Component*>{&c->name, &c->fader, &c->mute, &c->meter}) c->addAndMakeVisible(comp);
+            addAndMakeVisible(*c);
+            columns_.push_back(std::move(c));
+        }
+        setSize(std::max(200, 12 + static_cast<int>(columns_.size()) * 78), 320);
+        resized();
+    }
+    for (auto& c : columns_)
+        if (auto n = model_.node(c->id)) {
+            if (!c->fader.isMouseButtonDown()) c->fader.setValue(n->value("fader", 0.0), dontSendNotification);
+            c->mute.setToggleState(n->value("muted", false), dontSendNotification);
+        }
+}
+
+void MiniMixer::timerCallback() {
+    const Json meters = model_.meters();
+    for (auto& c : columns_) {
+        const auto it = meters.find(std::to_string(c->id));
+        c->meter.setLevel(it != meters.end() ? it->value("level", 0.0f) : 0.0f);
+    }
+}
+
+void MiniMixer::resized() {
+    auto b = getLocalBounds().reduced(6);
+    auto top = b.removeFromTop(26);
+    pin_.setBounds(top.removeFromRight(56));
+    top.removeFromRight(4);
+    open_.setBounds(top.removeFromRight(64));
+    b.removeFromTop(6);
+    for (auto& c : columns_) {
+        c->setBounds(b.removeFromLeft(72));
+        b.removeFromLeft(6);
+    }
+}
+
+void MiniMixer::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    g.setColour(colours::dim);
+    g.setFont(Font(FontOptions(13.0f, Font::bold)));
+    g.drawText("FAIDER", getLocalBounds().reduced(8, 6).removeFromTop(26), Justification::centredLeft);
+}
+
+// ---------------------------------------------------------------- Overlay
+
+namespace {
+constexpr int kOverlayPad = 8, kOverlayRow = 26, kOverlayWidth = 240, kOverlayKey = 22;
+}
+
+Overlay::Overlay(Model& model) : model_(model) {
+    setOpaque(false);
+    setAlwaysOnTop(true);
+    setWantsKeyboardFocus(false);
+    model_.addChangeListener(this);
+    refresh();
+    startTimerHz(20);
+}
+
+Overlay::~Overlay() { model_.removeChangeListener(this); }
+
+Button* Overlay::sceneKey(size_t i) { return i < scenes_.size() ? scenes_[i].get() : nullptr; }
+
+void Overlay::refresh() {
+    // Mic channels: those a source on an input device feeds (not pads, tape or an app).
+    std::set<uint32_t> inputs;
+    for (const Json& n : model_.graph()["nodes"])
+        if (n["kind"] == "source") {
+            const std::string d = n.value("device", "");
+            if (!d.empty() && d != "pads" && d != "tape" && d.rfind("app:", 0) != 0) inputs.insert(n["id"].get<uint32_t>());
+        }
+    std::vector<uint32_t> mics;
+    for (uint32_t id : model_.order())
+        if (auto n = model_.node(id); n && (*n)["kind"] == "channel")
+            for (const Json& e : model_.graph()["edges"])
+                if (e["to"].get<uint32_t>() == id && inputs.count(e["from"].get<uint32_t>())) {
+                    mics.push_back(id);
+                    break;
+                }
+    const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
+    const std::string shape = Json(mics).dump() + scenes.dump();
+    if (shape == shape_ && getWidth() > 0) return;
+    shape_ = shape;
+    mics_ = mics;
+    levels_.assign(mics_.size(), 0.0f);
+    scenes_.clear();
+    for (size_t i = 0; i < scenes.size() && i < 4; ++i) {
+        auto k = std::make_unique<TextButton>(String::fromUTF8(scenes[i].get<std::string>().c_str()));
+        k->setWantsKeyboardFocus(false);
+        k->setMouseClickGrabsKeyboardFocus(false);
+        k->onClick = [this, name = scenes[i].get<std::string>()] { model_.run(Json{{"cmd", "sceneRecall"}, {"name", name}}); };
+        addAndMakeVisible(*k);
+        scenes_.push_back(std::move(k));
+    }
+    const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
+    setSize(kOverlayWidth, 2 * kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
+    resized();
+    repaint();
+}
+
+void Overlay::timerCallback() {
+    if (isOnDesktop()) readLevels();
+}
+
+void Overlay::readLevels() {
+    const Json meters = model_.meters();
+    for (size_t i = 0; i < mics_.size(); ++i) {
+        const auto it = meters.find(std::to_string(mics_[i]));
+        levels_[i] = it != meters.end() ? it->value("input", 0.0f) : 0.0f;  // (before the fader and mute: seen while muted)
+    }
+    repaint();
+}
+
+void Overlay::paint(Graphics& g) {
+    const auto r = getLocalBounds().toFloat();
+    g.setColour(colours::panel.withAlpha(0.88f));
+    g.fillRoundedRectangle(r, 6.0f);
+    g.setColour(colours::line);
+    g.drawRoundedRectangle(r.reduced(0.5f), 6.0f, 1.0f);
+    if (mics_.empty()) {
+        g.setColour(colours::dim);
+        g.setFont(Font(FontOptions(12.0f)));
+        g.drawText(TRANS("No mic channels"), Rectangle<int>(kOverlayPad, kOverlayPad, getWidth() - 2 * kOverlayPad, kOverlayRow),
+                   Justification::centredLeft);
+        return;
+    }
+    int y = kOverlayPad;
+    for (size_t i = 0; i < mics_.size(); ++i) {
+        auto row = Rectangle<int>(kOverlayPad, y, getWidth() - 2 * kOverlayPad, kOverlayRow);
+        y += kOverlayRow + 4;
+        const auto n = model_.node(mics_[i]);
+        if (!n) continue;
+        const bool live = !n->value("muted", false);
+        const float db = toDb(levels_[i]);
+        const bool talking = db > -40.0f;
+        const Colour state = live ? colours::good : colours::hot;
+        g.setColour(state.withAlpha(talking ? 1.0f : 0.2f));
+        g.fillEllipse(static_cast<float>(row.getX()) + 1.0f, static_cast<float>(row.getCentreY()) - 5.0f, 10.0f, 10.0f);
+        row.removeFromLeft(18);
+        auto tag = row.removeFromRight(64).reduced(0, 3);
+        g.setColour(state.withAlpha(talking || !live ? 0.95f : 0.5f));
+        g.fillRoundedRectangle(tag.toFloat(), 3.0f);
+        g.setColour(Colours::black);
+        g.setFont(Font(FontOptions(11.0f, Font::bold)));
+        g.drawText(live ? TRANS("LIVE") : TRANS("MUTED"), tag, Justification::centred);
+        row.removeFromRight(6);
+        auto meter = row.removeFromBottom(4);
+        g.setColour(colours::text);
+        g.setFont(Font(FontOptions(13.0f)));
+        g.drawFittedText(str(*n, "name"), row, Justification::centredLeft, 1, 0.8f);
+        g.setColour(colours::background);
+        g.fillRect(meter);
+        g.setColour(live ? colours::good : colours::dim);
+        g.fillRect(meter.withWidth(roundToInt(static_cast<float>(meter.getWidth()) * jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f))));
+    }
+}
+
+void Overlay::resized() {
+    const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
+    auto b = Rectangle<int>(kOverlayPad, kOverlayPad + rows * (kOverlayRow + 4), getWidth() - 2 * kOverlayPad, kOverlayKey);
+    const int n = static_cast<int>(scenes_.size());
+    if (n == 0) return;
+    const int w = (b.getWidth() - (n - 1) * 4) / n;
+    for (auto& k : scenes_) {
+        k->setBounds(b.removeFromLeft(w));
+        b.removeFromLeft(4);
+    }
+}
+
+void Overlay::mouseDown(const MouseEvent& e) { dragger_.startDraggingComponent(this, e); }
+void Overlay::mouseDrag(const MouseEvent& e) { dragger_.dragComponent(this, e, nullptr); }
+void Overlay::mouseUp(const MouseEvent&) {
+    if (onMoved) onMoved(getScreenPosition());
+}
+
 // ---------------------------------------------------------------- SettingsView (General)
 
 SettingsView::SettingsView() {
@@ -2934,7 +3218,13 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
-    mixer_.onTool = [this](const String& tool) { openTool(tool); };
+    mixer_.onTool = [this](const String& tool) {
+        if (tool == "mini" || tool == "overlay") {
+            if (onWindow) onWindow(tool);
+            return;
+        }
+        openTool(tool);
+    };
     mixer_.scanTool = plugins_.tool();
     mixer_.onScan = [this] {
         openTool("plugins");

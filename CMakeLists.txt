@@ -231,11 +231,14 @@ file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.t
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
+# The console's icon (the tray's too).
+juce_add_binary_data(FaiderAssets HEADER_NAME FaiderAssets.h NAMESPACE FaiderAssets SOURCES ui/assets/faider.png)
+
 juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider"
     ICON_BIG "${CMAKE_SOURCE_DIR}/ui/assets/faider.png")
 target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
-target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics
+target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 add_dependencies(FaiderConsole faider-scan)
 # The console scans plugins (and checks extensions) with faider-scan.exe from its own folder.

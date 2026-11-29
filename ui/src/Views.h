@@ -472,6 +472,75 @@ private:
     int capturing_ = -1;
 };
 
+// The mini mixer (tray, hotkey or Tools): a fader, meter and mute for each strip ticked In mini
+// mixer on its menu (the outputs if none). Open brings up the console; Pin keeps it on top.
+class MiniMixer : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit MiniMixer(Model& model);
+    ~MiniMixer() override;
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    std::function<void()> onOpen;
+    std::function<void(bool)> onPin;
+    void setPinned(bool pinned);
+    // The strips chosen for it (settings "mini"), and whether one is.
+    static std::vector<uint32_t> chosen();
+    static bool isChosen(uint32_t node);
+    static void choose(uint32_t node, bool in);
+    // For checks.
+    size_t strips() const { return columns_.size(); }
+    uint32_t stripId(size_t i) const;
+    juce::Slider* fader(size_t i);
+    juce::Button* mute(size_t i);
+    LedMeter* meter(size_t i);
+    juce::Button& openButton() { return open_; }
+    juce::Button& pinButton() { return pin_; }
+    void tick() { timerCallback(); }
+
+private:
+    struct Column;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void timerCallback() override;
+    Model& model_;
+    juce::TextButton open_, pin_;
+    std::vector<std::unique_ptr<Column>> columns_;
+    std::string shape_;
+};
+
+// The in-game overlay: on top of everything, never taking the keyboard from the game. Each mic
+// channel (fed by an input device) with LIVE or MUTED, a light while you talk and its level; the
+// first four scenes as keys. Drag to move. Put on screen by the console (it makes it no-activate).
+class Overlay : public juce::Component, private juce::ChangeListener, private juce::Timer {
+public:
+    explicit Overlay(Model& model);
+    ~Overlay() override;
+    void refresh();
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    std::function<void(juce::Point<int>)> onMoved;  // dragged: where it is now
+    // For checks.
+    const std::vector<uint32_t>& mics() const { return mics_; }
+    size_t sceneKeys() const { return scenes_.size(); }
+    juce::Button* sceneKey(size_t i);
+    float talking(size_t i) const { return i < levels_.size() ? levels_[i] : 0.0f; }
+    void tick() { readLevels(); }
+
+private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void timerCallback() override;
+    void readLevels();
+    Model& model_;
+    std::vector<uint32_t> mics_;
+    std::vector<float> levels_;
+    std::vector<std::unique_ptr<juce::TextButton>> scenes_;
+    std::string shape_;
+    juce::ComponentDragger dragger_;
+};
+
 // Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
@@ -527,6 +596,8 @@ public:
     SettingsView& settings() { return settings_; }
     SettingsPanel& settingsPanel() { return settingsPanel_; }
     HotkeysView& hotkeys() { return hotkeys_; }
+    // The console's own windows from the Tools menu ("mini", "overlay").
+    std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
     // such tool).
     void setAudioSystem(AudioSystem* system);

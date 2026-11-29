@@ -537,6 +537,58 @@ private:
     std::string shape_;
 };
 
+// Settings > Macros: each macro's steps (scene, mute, volume, wait, pad, record, another macro) and
+// what runs it besides its Run button (an app, a device, a level held, a time, a scene).
+class MacrosView : public juce::Component, private juce::Timer {
+public:
+    explicit MacrosView(Model& model);
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void select(const std::string& name);
+    const std::string& selected() const { return selected_; }
+    // For checks.
+    juce::TextEditor& nameBox() { return newName_; }
+    juce::Button& newButton() { return add_; }
+    size_t macros() const { return list_.size(); }
+    juce::Button& runButton() { return run_; }
+    juce::Button& removeButton() { return remove_; }
+    juce::ComboBox& stepKindBox() { return stepKind_; }
+    juce::ComboBox& stepTargetBox() { return stepTarget_; }
+    juce::TextEditor& stepValueBox() { return stepValue_; }
+    juce::Button& addStepButton() { return addStep_; }
+    size_t steps() const { return steps_.size(); }
+    juce::String stepText(size_t i) const;
+    juce::Button* removeStepButton(size_t i);
+    juce::ComboBox& triggerKindBox() { return trigKind_; }
+    juce::ComboBox& triggerTargetBox() { return trigTarget_; }
+    juce::TextEditor& triggerValueBox() { return trigValue_; }
+    juce::Button& addTriggerButton() { return addTrigger_; }
+    size_t triggers() const { return triggerRows_.size(); }
+    juce::String triggerText(size_t i) const;
+    juce::Button* removeTriggerButton(size_t i);
+
+private:
+    struct Row;
+    void timerCallback() override { refresh(); }
+    void fillStepTargets();
+    void fillTriggerTargets();
+    Json stepsOf(const std::string& name);
+    juce::String describeStep(const Json& step) const;
+    juce::String describeTrigger(const Json& trigger) const;
+    juce::String nameOf(uint32_t node) const;
+    Model& model_;
+    std::string selected_, shape_;
+    std::vector<std::unique_ptr<juce::TextButton>> list_;
+    juce::TextEditor newName_, stepValue_, trigValue_;
+    juce::TextButton add_, run_, remove_, addStep_, addTrigger_;
+    juce::Label title_, stepsTitle_, triggersTitle_, empty_;
+    juce::ComboBox stepKind_, stepTarget_, trigKind_, trigTarget_;
+    std::vector<Json> stepTargets_, trigTargets_;  // what each target item stands for
+    std::vector<std::unique_ptr<Row>> steps_, triggerRows_;
+    std::vector<size_t> triggerIndex_;  // each row's place in the controller's list
+};
+
 // The mini mixer (tray, hotkey or Tools): a fader, meter and mute for each strip ticked In mini
 // mixer on its menu (the outputs if none). Open brings up the console; Pin keeps it on top.
 class MiniMixer : public juce::Component, private juce::ChangeListener, private juce::Timer {
@@ -662,6 +714,7 @@ public:
     SettingsPanel& settingsPanel() { return settingsPanel_; }
     HotkeysView& hotkeys() { return hotkeys_; }
     AutomationView& automation() { return automation_; }
+    MacrosView& macros() { return macros_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
@@ -690,6 +743,7 @@ private:
     SettingsView settings_;
     HotkeysView hotkeys_;
     AutomationView automation_;
+    MacrosView macros_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

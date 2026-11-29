@@ -761,12 +761,13 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(3, TRANS("MIDI"));
         menu.addItem(6, TRANS("Hotkeys"));
         menu.addItem(9, TRANS("Automation"));
+        menu.addItem(10, TRANS("Macros"));
         menu.addSeparator();
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation"};
-            if (r > 0 && r < 10 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros"};
+            if (r > 0 && r < 11 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -2745,13 +2746,14 @@ void AudioView::paint(Graphics& g) {
 // ---------------------------------------------------------------- HotkeysView
 
 namespace {
-const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini"};
+const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini"};
 String hotkeyActionName(const std::string& a) {
     if (a == "mute") return TRANS("Mute");
     if (a == "talk") return TRANS("Hold to talk");
     if (a == "cut") return TRANS("Hold to mute");
     if (a == "scene") return TRANS("Scene");
     if (a == "pad") return TRANS("Pad");
+    if (a == "macro") return TRANS("Macro");
     if (a == "overlay") return TRANS("Overlay");
     return TRANS("Mini mixer");
 }
@@ -2810,7 +2812,8 @@ HotkeysView::~HotkeysView() { model_.removeChangeListener(this); }
 void HotkeysView::refresh() {
     const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
-    std::string shape = list.dump() + model_.graph()["nodes"].dump() + scenes.dump() + std::to_string(capturing_);
+    std::string shape = list.dump() + model_.graph()["nodes"].dump() + scenes.dump() + std::to_string(capturing_) +
+                        model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array()).dump();
     for (size_t i = 0; i < list.size() && statusOf; ++i) shape += statusOf(i).toStdString();
     if (shape == shape_) return;
     shape_ = shape;
@@ -2852,7 +2855,14 @@ void HotkeysView::refresh() {
                 ++item;
             }
         }
-        r->target.setVisible(onStrip || action == "pad" || action == "scene");
+        if (action == "macro")
+            for (const Json& m : model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array())) {
+                r->target.addItem(str(m, "name"), item);
+                r->targets.push_back(m["name"]);
+                if (m["name"].get<std::string>() == h.value("macro", std::string())) r->target.setSelectedId(item, dontSendNotification);
+                ++item;
+            }
+        r->target.setVisible(onStrip || action == "pad" || action == "scene" || action == "macro");
         for (int p = 1; p <= 64; ++p) r->pad.addItem(String(p), p);
         r->pad.setSelectedId(static_cast<int>(h.value("pad", 0u)) + 1, dontSendNotification);
         r->pad.setVisible(action == "pad");
@@ -2908,6 +2918,11 @@ void HotkeysView::set(size_t index) {
         if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) h["scene"] = r.targets[static_cast<size_t>(t)];
         else if (!scenes.empty()) h["scene"] = scenes[0];
         else return model_.report(TRANS("No scenes").toStdString());
+    } else if (action == "macro") {
+        const Json macros = model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array());
+        if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) h["macro"] = r.targets[static_cast<size_t>(t)];
+        else if (!macros.empty()) h["macro"] = macros[0]["name"];
+        else return model_.report(TRANS("No macros").toStdString());
     }
     model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
     refresh();
@@ -3214,6 +3229,340 @@ void AutomationView::resized() {
 }
 
 void AutomationView::paint(Graphics& g) { g.fillAll(colours::background); }
+
+// ---------------------------------------------------------------- MacrosView
+
+namespace {
+// The step kinds offered, and the trigger kinds ("on" values), in their boxes' order.
+const char* const kStepKinds[] = {"scene", "mute", "unmute", "volume", "wait", "pad", "record", "stop", "macro"};
+const char* const kTriggerKinds[] = {"appStart", "appStop", "deviceOn", "deviceOff", "loud", "silent", "time", "scene"};
+}  // namespace
+
+struct MacrosView::Row : Component {
+    Label text;
+    TextButton remove;
+    Row() {
+        remove.setButtonText(TRANS("Remove"));
+        addAndMakeVisible(text);
+        addAndMakeVisible(remove);
+    }
+    void resized() override {
+        auto b = getLocalBounds();
+        remove.setBounds(b.removeFromRight(80).reduced(0, 3));
+        text.setBounds(b);
+    }
+};
+
+MacrosView::MacrosView(Model& model) : model_(model) {
+    newName_.setTextToShowWhenEmpty(TRANS("Name"), colours::dim);
+    add_.setButtonText(TRANS("New"));
+    add_.onClick = [this] {
+        const std::string name = newName_.getText().trim().toStdString();
+        if (name.empty()) return;
+        if (model_.run(Json{{"cmd", "macroSet"}, {"name", name}, {"steps", Json::array()}}).empty()) {
+            newName_.clear();
+            select(name);
+        }
+    };
+    run_.setButtonText(TRANS("Run"));
+    run_.onClick = [this] {
+        if (!selected_.empty()) model_.run(Json{{"cmd", "macroRun"}, {"name", selected_}});
+    };
+    remove_.setButtonText(TRANS("Remove"));
+    remove_.onClick = [this] {
+        if (selected_.empty()) return;
+        model_.run(Json{{"cmd", "macroRemove"}, {"name", selected_}});
+        selected_.clear();
+        refresh();
+    };
+    title_.setFont(Font(FontOptions(16.0f, Font::bold)));
+    for (auto [label, text] : {std::pair{&stepsTitle_, TRANS("Steps")}, {&triggersTitle_, TRANS("Runs when")}}) {
+        label->setText(text.toUpperCase(), dontSendNotification);
+        label->setFont(Font(FontOptions(11.0f, Font::bold)));
+        label->setColour(Label::textColourId, colours::dim);
+    }
+    empty_.setText(TRANS("No macros"), dontSendNotification);
+    empty_.setColour(Label::textColourId, colours::dim);
+    stepKind_.addItemList({TRANS("Scene"), TRANS("Mute"), TRANS("Unmute"), TRANS("Volume"), TRANS("Wait"), TRANS("Pad"), TRANS("Record"),
+                           TRANS("Stop recording"), TRANS("Macro")},
+                          1);
+    stepKind_.setSelectedItemIndex(0, dontSendNotification);
+    stepKind_.onChange = [this] { fillStepTargets(); };
+    addStep_.setButtonText(TRANS("Add"));
+    addStep_.onClick = [this] {
+        if (selected_.empty()) return;
+        const std::string kind = kStepKinds[std::max(0, stepKind_.getSelectedItemIndex())];
+        const int t = stepTarget_.getSelectedItemIndex();
+        const Json target = t >= 0 && static_cast<size_t>(t) < stepTargets_.size() ? stepTargets_[static_cast<size_t>(t)] : Json();
+        const double value = stepValue_.getText().getDoubleValue();
+        Json step;
+        if (kind == "wait") step = {{"wait", value}};
+        else if (target.is_null()) return model_.report(TRANS("No target").toStdString());
+        else if (kind == "scene") step = {{"cmd", "sceneRecall"}, {"name", target}};
+        else if (kind == "mute" || kind == "unmute") step = {{"cmd", "setMute"}, {"node", target}, {"muted", kind == "mute"}};
+        else if (kind == "volume") step = {{"cmd", "setFader"}, {"node", target}, {"db", control::Controller::volumeToDb(value / 100.0)}};
+        else if (kind == "pad") step = {{"cmd", "padTrigger"}, {"node", target}, {"pad", std::max(1, roundToInt(value)) - 1}};
+        else if (kind == "record") step = {{"cmd", "record"}, {"node", target}};
+        else if (kind == "stop") step = {{"cmd", "recordStop"}, {"node", target}};
+        else step = {{"cmd", "macroRun"}, {"name", target}};
+        Json steps = stepsOf(selected_);
+        steps.push_back(step);
+        model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", steps}});
+        refresh();
+    };
+    trigKind_.addItemList({TRANS("App starts"), TRANS("App closes"), TRANS("Device connects"), TRANS("Device disconnects"), TRANS("Goes loud"),
+                           TRANS("Goes silent"), TRANS("Time"), TRANS("Scene recalled")},
+                          1);
+    trigKind_.setSelectedItemIndex(0, dontSendNotification);
+    trigKind_.onChange = [this] { fillTriggerTargets(); };
+    addTrigger_.setButtonText(TRANS("Add"));
+    addTrigger_.onClick = [this] {
+        if (selected_.empty()) return;
+        const std::string on = kTriggerKinds[std::max(0, trigKind_.getSelectedItemIndex())];
+        const int t = trigTarget_.getSelectedItemIndex();
+        const Json target = t >= 0 && static_cast<size_t>(t) < trigTargets_.size() ? trigTargets_[static_cast<size_t>(t)] : Json();
+        const String value = trigValue_.getText().trim();
+        Json trigger = {{"on", on}, {"macro", selected_}};
+        if (on == "appStart" || on == "appStop") trigger["exe"] = value.toStdString();
+        else if (on == "deviceOn" || on == "deviceOff") trigger["device"] = value.toStdString();
+        else if (on == "time") trigger["at"] = value.toStdString();
+        else if (target.is_null()) return model_.report(TRANS("No target").toStdString());
+        else if (on == "scene") trigger["name"] = target;
+        else {
+            trigger["node"] = target;
+            trigger["seconds"] = value.isEmpty() ? 1.0 : value.getDoubleValue();
+        }
+        if (model_.run(Json{{"cmd", "triggerAdd"}, {"trigger", trigger}}).empty()) trigValue_.clear();
+        refresh();
+    };
+    for (TextEditor* e : {&newName_, &stepValue_, &trigValue_}) {
+        e->setJustification(Justification::centredLeft);
+        e->setIndents(8, 0);
+    }
+    for (Component* c : std::initializer_list<Component*>{&newName_, &add_, &run_, &remove_, &title_, &stepsTitle_, &triggersTitle_, &empty_,
+                                                          &stepKind_, &stepTarget_, &stepValue_, &addStep_, &trigKind_, &trigTarget_,
+                                                          &trigValue_, &addTrigger_})
+        addAndMakeVisible(c);
+    refresh();
+    startTimer(400);
+}
+
+Json MacrosView::stepsOf(const std::string& name) {
+    for (const Json& m : model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array()))
+        if (m.value("name", "") == name) return m.value("steps", Json::array());
+    return Json::array();
+}
+
+String MacrosView::nameOf(uint32_t node) const {
+    if (auto n = model_.node(node)) return str(*n, "name");
+    return String(static_cast<int>(node));
+}
+
+String MacrosView::describeStep(const Json& s) const {
+    if (s.contains("wait")) return TRANS("Wait") + " " + String(s["wait"].get<double>(), 1) + " s";
+    const std::string cmd = s.value("cmd", "");
+    const uint32_t node = s.contains("node") && s["node"].is_number() ? s["node"].get<uint32_t>() : 0;
+    if (cmd == "sceneRecall") return TRANS("Scene") + " " + str(s, "name");
+    if (cmd == "setMute") return (s.value("muted", false) ? TRANS("Mute") : TRANS("Unmute")) + " " + nameOf(node);
+    if (cmd == "setFader")
+        return TRANS("Volume") + " " + nameOf(node) + " " + String(roundToInt(control::Controller::dbToVolume(s.value("db", 0.0f)) * 100.0)) + "%";
+    if (cmd == "padTrigger") return TRANS("Pad") + " " + nameOf(node) + " " + String(s.value("pad", 0) + 1);
+    if (cmd == "record") return TRANS("Record") + " " + nameOf(node);
+    if (cmd == "recordStop") return TRANS("Stop recording") + " " + nameOf(node);
+    if (cmd == "macroRun") return TRANS("Macro") + " " + str(s, "name");
+    return String::fromUTF8(cmd.c_str());
+}
+
+String MacrosView::describeTrigger(const Json& t) const {
+    const std::string on = t.value("on", "");
+    const auto at = std::find_if(std::begin(kTriggerKinds), std::end(kTriggerKinds), [&](const char* k) { return on == k; });
+    const String kind = at == std::end(kTriggerKinds) ? String(on) : trigKind_.getItemText(static_cast<int>(at - std::begin(kTriggerKinds)));
+    if (on == "appStart" || on == "appStop") return kind + " " + str(t, "exe");
+    if (on == "deviceOn" || on == "deviceOff") return kind + " " + str(t, "device");
+    if (on == "time") return kind + " " + str(t, "at");
+    if (on == "scene") return kind + " " + str(t, "name");
+    return kind + " " + nameOf(t.value("node", 0u)) + " " + String(t.value("seconds", 1.0), 1) + " s";
+}
+
+void MacrosView::fillStepTargets() {
+    const std::string kind = kStepKinds[std::max(0, stepKind_.getSelectedItemIndex())];
+    const int was = stepTarget_.getSelectedItemIndex();
+    stepTarget_.clear(dontSendNotification);
+    stepTargets_.clear();
+    auto add = [&](const String& text, const Json& value) {
+        stepTargets_.push_back(value);
+        stepTarget_.addItem(text, static_cast<int>(stepTargets_.size()));
+    };
+    if (kind == "scene")
+        for (const Json& s : model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()))
+            add(String::fromUTF8(s.get<std::string>().c_str()), s);
+    else if (kind == "macro")
+        for (const Json& m : model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array())) add(str(m, "name"), m["name"]);
+    else if (kind != "wait")
+        for (const Json& n : model_.graph()["nodes"]) {
+            const bool fits = kind == "pad" ? n.value("device", "") == "pads" : n["kind"] != "source";
+            if (fits) add(str(n, "name"), n["id"]);
+        }
+    if (was >= 0 && was < stepTarget_.getNumItems()) stepTarget_.setSelectedItemIndex(was, dontSendNotification);
+    stepTarget_.setVisible(kind != "wait");
+    stepValue_.setVisible(kind == "wait" || kind == "volume" || kind == "pad");
+    stepValue_.setTextToShowWhenEmpty(kind == "wait" ? TRANS("Seconds") : kind == "volume" ? "%" : TRANS("Pad"), colours::dim);
+    resized();
+}
+
+void MacrosView::fillTriggerTargets() {
+    const std::string on = kTriggerKinds[std::max(0, trigKind_.getSelectedItemIndex())];
+    const int was = trigTarget_.getSelectedItemIndex();
+    trigTarget_.clear(dontSendNotification);
+    trigTargets_.clear();
+    auto add = [&](const String& text, const Json& value) {
+        trigTargets_.push_back(value);
+        trigTarget_.addItem(text, static_cast<int>(trigTargets_.size()));
+    };
+    if (on == "scene")
+        for (const Json& s : model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()))
+            add(String::fromUTF8(s.get<std::string>().c_str()), s);
+    else if (on == "loud" || on == "silent")
+        for (const Json& n : model_.graph()["nodes"]) add(str(n, "name"), n["id"]);
+    if (was >= 0 && was < trigTarget_.getNumItems()) trigTarget_.setSelectedItemIndex(was, dontSendNotification);
+    trigTarget_.setVisible(on == "scene" || on == "loud" || on == "silent");
+    trigValue_.setVisible(on != "scene");
+    trigValue_.setTextToShowWhenEmpty(on == "appStart" || on == "appStop" ? TRANS("Program name")
+                                      : on == "deviceOn" || on == "deviceOff" ? TRANS("Device")
+                                      : on == "time"                          ? "HH:MM"
+                                                                              : TRANS("Seconds"),
+                                      colours::dim);
+    resized();
+}
+
+void MacrosView::select(const std::string& name) {
+    selected_ = name;
+    shape_.clear();
+    refresh();
+}
+
+void MacrosView::refresh() {
+    auto& c = model_.controller();
+    const Json macros = c.handle(Json{{"cmd", "macros"}}).value("macros", Json::array());
+    const Json triggers = c.handle(Json{{"cmd", "triggers"}}).value("triggers", Json::array());
+    if (!selected_.empty() && std::none_of(macros.begin(), macros.end(), [&](const Json& m) { return m.value("name", "") == selected_; }))
+        selected_.clear();
+    if (selected_.empty() && !macros.empty()) selected_ = macros[0].value("name", "");
+    const std::string shape = macros.dump() + triggers.dump() + selected_ + model_.graph()["nodes"].dump() +
+                              c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()).dump();
+    if (shape == shape_) return;
+    shape_ = shape;
+    list_.clear();
+    for (const Json& m : macros) {
+        auto b = std::make_unique<TextButton>(str(m, "name"));
+        const std::string name = m.value("name", "");
+        b->setColour(TextButton::buttonColourId, name == selected_ ? colours::accent.darker(0.35f) : colours::raised);
+        b->onClick = [this, name] { select(name); };
+        addAndMakeVisible(*b);
+        list_.push_back(std::move(b));
+    }
+    steps_.clear();
+    triggerRows_.clear();
+    triggerIndex_.clear();
+    title_.setText(String::fromUTF8(selected_.c_str()), dontSendNotification);
+    if (!selected_.empty()) {
+        const Json steps = stepsOf(selected_);
+        for (size_t i = 0; i < steps.size(); ++i) {
+            auto row = std::make_unique<Row>();
+            row->text.setText(String(static_cast<int>(i) + 1) + ".  " + describeStep(steps[i]), dontSendNotification);
+            row->remove.onClick = [this, i] {
+                Json now = stepsOf(selected_);
+                if (i < now.size()) now.erase(now.begin() + static_cast<std::ptrdiff_t>(i));
+                model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", now}});
+                refresh();
+            };
+            addAndMakeVisible(*row);
+            steps_.push_back(std::move(row));
+        }
+        for (size_t i = 0; i < triggers.size(); ++i) {
+            if (triggers[i].value("macro", "") != selected_) continue;
+            auto row = std::make_unique<Row>();
+            row->text.setText(describeTrigger(triggers[i]), dontSendNotification);
+            row->remove.onClick = [this, i] {
+                model_.run(Json{{"cmd", "triggerRemove"}, {"index", i}});
+                refresh();
+            };
+            addAndMakeVisible(*row);
+            triggerRows_.push_back(std::move(row));
+            triggerIndex_.push_back(i);
+        }
+    }
+    const bool any = !selected_.empty();
+    for (Component* comp : std::initializer_list<Component*>{&run_, &remove_, &title_, &stepsTitle_, &triggersTitle_, &stepKind_, &addStep_,
+                                                             &trigKind_, &addTrigger_})
+        comp->setVisible(any);
+    empty_.setVisible(!any);
+    fillStepTargets();
+    fillTriggerTargets();
+    if (!any) {
+        for (Component* comp : std::initializer_list<Component*>{&stepTarget_, &stepValue_, &trigTarget_, &trigValue_}) comp->setVisible(false);
+    }
+    resized();
+}
+
+String MacrosView::stepText(size_t i) const { return i < steps_.size() ? steps_[i]->text.getText() : String(); }
+Button* MacrosView::removeStepButton(size_t i) { return i < steps_.size() ? &steps_[i]->remove : nullptr; }
+String MacrosView::triggerText(size_t i) const { return i < triggerRows_.size() ? triggerRows_[i]->text.getText() : String(); }
+Button* MacrosView::removeTriggerButton(size_t i) { return i < triggerRows_.size() ? &triggerRows_[i]->remove : nullptr; }
+
+void MacrosView::resized() {
+    auto b = getLocalBounds().reduced(16, 14);
+    auto left = b.removeFromLeft(220);
+    b.removeFromLeft(24);
+    auto line = [](Rectangle<int>& col, int h = 30) {
+        auto r = col.removeFromTop(h);
+        col.removeFromTop(6);
+        return r;
+    };
+    auto r = line(left);
+    add_.setBounds(r.removeFromRight(60));
+    r.removeFromRight(6);
+    newName_.setBounds(r);
+    left.removeFromTop(6);
+    for (auto& m : list_) m->setBounds(line(left));
+    empty_.setBounds(b.withHeight(30));  // (in the title's place: shown only without macros)
+    r = line(b, 30);
+    remove_.setBounds(r.removeFromRight(80));
+    r.removeFromRight(6);
+    run_.setBounds(r.removeFromRight(80));
+    title_.setBounds(r);
+    b.removeFromTop(6);
+    stepsTitle_.setBounds(line(b, 18));
+    for (auto& s : steps_) s->setBounds(line(b));
+    r = line(b);
+    stepKind_.setBounds(r.removeFromLeft(160));
+    r.removeFromLeft(6);
+    addStep_.setBounds(r.removeFromRight(70));
+    r.removeFromRight(6);
+    if (stepValue_.isVisible()) {
+        stepValue_.setBounds(r.removeFromRight(90));
+        r.removeFromRight(6);
+    }
+    stepTarget_.setBounds(r);
+    b.removeFromTop(10);
+    triggersTitle_.setBounds(line(b, 18));
+    for (auto& t : triggerRows_) t->setBounds(line(b));
+    r = line(b);
+    trigKind_.setBounds(r.removeFromLeft(160));
+    r.removeFromLeft(6);
+    addTrigger_.setBounds(r.removeFromRight(70));
+    r.removeFromRight(6);
+    if (trigTarget_.isVisible() && trigValue_.isVisible()) {
+        trigValue_.setBounds(r.removeFromRight(90));
+        r.removeFromRight(6);
+        trigTarget_.setBounds(r);
+    } else {
+        trigTarget_.setBounds(r);
+        trigValue_.setBounds(r);
+    }
+}
+
+void MacrosView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 // ---------------------------------------------------------------- MiniMixer
 
@@ -3638,7 +3987,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
@@ -3647,6 +3996,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
+    settingsPanel_.addPage("macros", TRANS("Macros"), &macros_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
         if (tool == "mini" || tool == "overlay") {
@@ -3682,6 +4032,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "devices") devices_.refresh();
     if (page == "hotkeys") hotkeys_.refresh();
     if (page == "automation") automation_.refresh();
+    if (page == "macros") macros_.refresh();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {

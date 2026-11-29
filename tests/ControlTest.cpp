@@ -570,6 +570,81 @@ void oscFeedback() {
     CHECK(s["oscTargets"][0]["meters"] == 30);
     listener.stop();
 }
+// Macros: checked; steps run in turn, a wait holding the rest; nesting stops; run by OSC and hotkey.
+// Triggers: checked; a level held, a scene recalled, an app started; kept in sessions; a macro
+// removed takes its triggers.
+void macros() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    const graph::NodeId voice{10};
+    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", "x"}, {"steps", {{{"wait", -1}}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", ""}, {"steps", Json::array()}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", "x"}, {"steps", {{{"nope", 1}}}}})["ok"] == false);
+    ok(c, {{"cmd", "macroSet"}, {"name", "Go live"},
+           {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}, {{"wait", 0.05}}, {{"cmd", "setFader"}, {"node", 10}, {"db", -6.0}}}}});
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "macroRun"}, {"name", "Go live"}});
+    CHECK(!e.muted(voice) && e.fader(voice) == 0.0f);  // (up to the wait)
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    c.tick();
+    CHECK(std::fabs(e.fader(voice) + 6.0f) < 1e-4f);
+    CHECK(c.handle(Json{{"cmd", "macroRun"}, {"name", "nothing"}})["ok"] == false);
+    ok(c, {{"cmd", "macroSet"}, {"name", "Loop"}, {"steps", {{{"cmd", "macroRun"}, {"name", "Loop"}}}}});
+    ok(c, {{"cmd", "macroRun"}, {"name", "Loop"}});  // (runs itself: stops, 8 deep)
+    CHECK(c.oscCommand({"/faider/macro/go_live", {}}).value()["name"] == "Go live");
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F8"}, {"action", "macro"}, {"macro", "Go live"}}}});
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
+    CHECK(!e.muted(voice));
+    // Triggers, checked.
+    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "time"}, {"macro", "Go live"}, {"at", "25:00"}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "explode"}, {"macro", "Go live"}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "loud"}, {"macro", "Go live"}, {"node", 77}}}})["ok"] == false);
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "time"}, {"macro", "Go live"}, {"at", "18:00"}}}});
+    // Silent (held 0 s): runs once, not again while it stays silent.
+    ok(c, {{"cmd", "macroSet"}, {"name", "Muted"}, {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", true}}}}});
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "silent"}, {"node", 10}, {"seconds", 0}, {"macro", "Muted"}}}});
+    c.tick();
+    CHECK(e.muted(voice));
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
+    c.tick();
+    CHECK(!e.muted(voice));
+    // A scene recalled.
+    ok(c, {{"cmd", "sceneSave"}, {"name", "Show"}});
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "scene"}, {"name", "Show"}, {"macro", "Muted"}}}});
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Show"}});
+    c.tick();
+    CHECK(e.muted(voice));
+    // An app started (apps are looked at every 2 s).
+    std::vector<std::string> running;
+    c.setAppLister([&] {
+        Json list = Json::array();
+        for (const auto& exe : running) list.push_back({{"exe", exe}, {"name", exe}, {"pid", 1}});
+        return list;
+    });
+    ok(c, {{"cmd", "macroSet"}, {"name", "Chat"}, {"steps", {{{"cmd", "setFader"}, {"node", 10}, {"db", -20.0}}}}});
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "appStart"}, {"exe", "discord.exe"}, {"macro", "Chat"}}}});
+    c.tick();  // (what's running now: nothing started)
+    running = {"Discord.exe"};
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    c.tick();
+    CHECK(std::fabs(e.fader(voice) + 20.0f) < 1e-4f);
+    // Kept in a session.
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["macros"].contains("Go live") && s["triggers"].size() == 4);
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty());
+        CHECK(ok(c2, {{"cmd", "macros"}})["macros"].size() == 4 && ok(c2, {{"cmd", "triggers"}})["triggers"].size() == 4);
+    }
+    // A macro removed: its triggers go too.
+    ok(c, {{"cmd", "macroRemove"}, {"name", "Muted"}});
+    CHECK(ok(c, {{"cmd", "triggers"}})["triggers"].size() == 2);
+    // Recording without a path: the record folder's, or refused without one.
+    CHECK(c.handle(Json{{"cmd", "record"}, {"node", 10}})["ok"] == false);
+}
 void midi() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -1036,6 +1111,7 @@ int main() {
     hotkeys();
     oscByName();
     oscFeedback();
+    macros();
     midi();
     events();
     scenes();

@@ -16,7 +16,16 @@
 //   {"cmd":"hotkeys"} / {"cmd":"hotkeyAdd","hotkey":H} / {"cmd":"hotkeySet","index":I,"hotkey":H}
 //       / {"cmd":"hotkeyRemove","index":I} / {"cmd":"hotkeyPress","index":I} / {"cmd":"hotkeyRelease","index":I}
 //       H = {key:"ctrl + alt + M", action, node?, scene?, pad?}; actions: "mute" (toggles), "talk" (on while
-//       held), "cut" (off while held), "scene", "pad", "overlay", "mini" (the last two: the console's)
+//       held), "cut" (off while held), "scene", "pad", "macro" (macro: its name), "overlay", "mini" (the last
+//       two: the console's)
+//   {"cmd":"macros"} / {"cmd":"macroSet","name":N,"steps":[S,...]} / {"cmd":"macroRemove","name":N}
+//       / {"cmd":"macroRun","name":N}: S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
+//       the steps run in turn (a wait holds the rest), each checked as it runs; a macro may run
+//       another, 8 deep at most. Also: OSC /faider/macro/<name>, the hotkey action "macro".
+//   {"cmd":"triggers"} / {"cmd":"triggerAdd","trigger":T} / {"cmd":"triggerRemove","index":I}
+//       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
+//       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
+//       "scene" (name: when it's recalled). A macro removed takes its triggers with it.
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
 //       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
@@ -42,7 +51,7 @@
 //       / {"cmd":"sceneDelete","name":N}: faders, mutes, sections in or out and parameters; a recall
 //       switches mutes, sections, switches and choices at once and glides the rest
 //   {"cmd":"record","node":N,"path":P} / {"cmd":"recordStop","node":N} / {"cmd":"recordings"}
-//       a node's sound (after its fader) to a 32-bit float WAV
+//       a node's sound (after its fader) to a 32-bit float WAV (no path: the record folder)
 //   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
@@ -91,6 +100,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace faider::hosts {
@@ -184,7 +194,7 @@ private:
     std::map<uint32_t, std::string> colours_;
     std::vector<uint32_t> order_;
     struct Hotkey {
-        std::string key, action, scene;
+        std::string key, action, scene, macro;
         uint32_t node = 0, pad = 0;
     };
     std::vector<Hotkey> hotkeys_;
@@ -234,6 +244,34 @@ private:
     std::vector<OscTarget> oscTargets_;
     std::string recordFolder_;
     std::deque<Json> oscLog_;  // the last OSC messages in (newest last)
+    std::string recordPath(uint32_t node) const;  // <record folder>\<name> <date time>.wav, or empty
+    // Macros and triggers.
+    struct MacroRun {
+        std::string name;
+        size_t step = 0;
+        std::chrono::steady_clock::time_point due{};
+        int depth = 0;
+    };
+    struct TriggerState {
+        bool on = false;
+        std::chrono::steady_clock::time_point since{};
+    };
+    std::map<std::string, Json> macros_;  // name -> steps
+    std::vector<Json> triggers_;
+    std::vector<TriggerState> triggerStates_;  // (one per trigger)
+    std::vector<MacroRun> runs_;
+    int macroDepth_ = 0;       // (while a macro's step runs: how deep)
+    bool runningMacros_ = false;
+    std::set<std::string> appsSeen_, devicesSeen_;
+    bool appsKnown_ = false, devicesKnown_ = false, devicesDirty_ = false;
+    std::chrono::steady_clock::time_point nextAppCheck_{};
+    std::string lastMinute_;
+    std::string startMacro(const std::string& name);  // queued; empty, or why not
+    void runMacros();
+    void checkTriggers();
+    void fire(const std::string& on, const std::function<bool(const Json&)>& matches);
+    Json triggerOf(const Json& j) const;     // checked: throws saying what's wrong
+    static Json macroStepsOf(const Json& j);  // checked: throws saying what's wrong
     std::string oscName(uint32_t node) const;                  // a node's name, fit for an OSC address
     std::vector<OscMessage> namedOsc(const Json& event) const;  // an event's messages by name
     void oscSync();

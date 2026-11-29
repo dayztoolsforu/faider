@@ -236,6 +236,8 @@ void Controller::emit(Json event) {    // OSC targets at once (UDP: nothing to w
     else if (kind == "bypass")
         osc = OscMessage{"/faider/bypass", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
                                            event["bypassed"].get<bool>()}};
+    if (kind == "scene") fire("scene", [&](const Json& t) { return t.value("name", "") == event.value("name", ""); });
+    if (kind == "devices") devicesDirty_ = true;
     if (osc && !oscTargets_.empty()) {
         const auto named = namedOsc(event);
         for (const auto& t : oscTargets_) {
@@ -522,6 +524,7 @@ Json Controller::hotkeyJson(const Hotkey& h) {
     if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") j["node"] = h.node;
     if (h.action == "pad") j["pad"] = h.pad;
     if (h.action == "scene") j["scene"] = h.scene;
+    if (h.action == "macro") j["macro"] = h.macro;
     return j;
 }
 
@@ -529,7 +532,7 @@ Controller::Hotkey Controller::hotkeyOf(const Json& j) const {
     Hotkey h;
     h.key = field<std::string>(j, "key");
     h.action = field<std::string>(j, "action");
-    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini"};
+    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini"};
     if (std::none_of(std::begin(actions), std::end(actions), [&](const char* a) { return h.action == a; }))
         throw std::runtime_error("unknown action \"" + h.action + "\"");
     if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") {
@@ -540,6 +543,7 @@ Controller::Hotkey Controller::hotkeyOf(const Json& j) const {
     }
     if (h.action == "pad") h.pad = field<uint32_t>(j, "pad");
     if (h.action == "scene") h.scene = field<std::string>(j, "scene");
+    if (h.action == "macro") h.macro = field<std::string>(j, "macro");
     return h;
 }
 
@@ -581,7 +585,42 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "cut") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", press}});
             if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
             if (h.action == "pad" && press) return handle(Json{{"cmd", "padTrigger"}, {"node", h.node}, {"pad", h.pad}});
+            if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
+        } else if (cmd == "macros") {
+            Json list = Json::array();
+            for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
+            reply["macros"] = list;
+        } else if (cmd == "macroSet") {
+            const auto name = field<std::string>(request, "name");
+            if (name.empty() || name.size() > 64) return fail("a macro's name is 1..64 characters");
+            macros_[name] = macroStepsOf(request.at("steps"));
+            emit({{"event", "macros"}});
+        } else if (cmd == "macroRemove") {
+            const auto name = field<std::string>(request, "name");
+            if (!macros_.erase(name)) return fail("no macro called " + name);
+            for (size_t i = triggers_.size(); i-- > 0;)  // (its triggers go with it)
+                if (triggers_[i].value("macro", "") == name) {
+                    triggers_.erase(triggers_.begin() + static_cast<std::ptrdiff_t>(i));
+                    triggerStates_.erase(triggerStates_.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            emit({{"event", "macros"}});
+        } else if (cmd == "macroRun") {
+            if (auto why = startMacro(field<std::string>(request, "name")); !why.empty()) return fail(why);
+            runMacros();
+        } else if (cmd == "triggers") {
+            reply["triggers"] = Json(triggers_);
+        } else if (cmd == "triggerAdd") {
+            triggers_.push_back(triggerOf(request.at("trigger")));
+            triggerStates_.emplace_back();
+            reply["index"] = triggers_.size() - 1;
+            emit({{"event", "macros"}});
+        } else if (cmd == "triggerRemove") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= triggers_.size()) return fail("no such trigger");
+            triggers_.erase(triggers_.begin() + static_cast<std::ptrdiff_t>(index));
+            triggerStates_.erase(triggerStates_.begin() + static_cast<std::ptrdiff_t>(index));
+            emit({{"event", "macros"}});
         } else if (cmd == "apps") {
             // One entry per program (an app with several processes once), by name.
             Json list = Json::array();
@@ -836,7 +875,10 @@ Json Controller::handleOne(const Json& request) {
             if (recordings_.count(node) && recordings_[node]->recording()) return fail("already recording that");
             auto recorder = std::make_shared<engine::Recorder>();
             std::string why;
-            if (!recorder->start(field<std::string>(request, "path"), n->channels, engine_.sampleRate(), why)) return fail(why);
+            std::string path = request.value("path", std::string());
+            if (path.empty()) path = recordPath(node);
+            if (path.empty()) return fail("no path (and no record folder)");
+            if (!recorder->start(path, n->channels, engine_.sampleRate(), why)) return fail(why);
             engine_.setTap(NodeId{node}, recorder);
             recordings_[node] = recorder;
             emit({{"event", "recording"}, {"node", node}, {"recording", true}});
@@ -1101,16 +1143,7 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
             if (f == "record" && flag(0)) {
                 if (!*flag(0)) return Json{{"cmd", "recordStop"}, {"node", *node}};
                 if (recordFolder_.empty()) return std::nullopt;
-                // <folder>\<strip> <date time>.wav, the strip's name made safe for a file.
-                std::string name = engine_.graph().find(NodeId{*node})->name;
-                for (char& ch : name)
-                    if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
-                const std::time_t now = std::time(nullptr);
-                std::tm local{};
-                localtime_s(&local, &now);
-                char stamp[32];
-                std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
-                return Json{{"cmd", "record"}, {"node", *node}, {"path", recordFolder_ + "\\" + name + " " + stamp + ".wav"}};
+                return Json{{"cmd", "record"}, {"node", *node}, {"path", recordPath(*node)}};
             }
             return std::nullopt;
         }
@@ -1123,6 +1156,12 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
             if (param >= 1 && num(0))
                 return Json{{"cmd", "setParam"}, {"node", *node}, {"slot", slot - 1}, {"param", param - 1}, {"value", *num(0)}};
         }
+        return std::nullopt;
+    }
+    if (what == "macro" && p.size() == 3) {
+        if (letGo) return std::nullopt;
+        for (const auto& [name, steps] : macros_)
+            if (oscKey(name) == oscKey(p[2])) return Json{{"cmd", "macroRun"}, {"name", name}};
         return std::nullopt;
     }
     if (what == "scene" && p.size() == 3) {
@@ -1161,6 +1200,182 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
         return Json{{"cmd", "apply"}, {"edits", {{{"op", want ? "connect" : "disconnect"}, {"from", *from}, {"to", *to}}}}};
     }
     return fromOsc(m);  // (the addresses by id)
+}
+
+// ---- macros and triggers
+
+Json Controller::macroStepsOf(const Json& j) {
+    if (!j.is_array() || j.size() > 200) throw std::runtime_error("steps: a list of up to 200");
+    for (const Json& s : j) {
+        if (!s.is_object()) throw std::runtime_error("a step is a command or {\"wait\": seconds}");
+        if (s.contains("wait")) {
+            if (!s["wait"].is_number() || !(s["wait"].get<double>() >= 0.0 && s["wait"].get<double>() <= 3600.0))
+                throw std::runtime_error("wait: 0..3600 seconds");
+        } else if (!s.contains("cmd") || !s["cmd"].is_string()) {
+            throw std::runtime_error("a step is a command or {\"wait\": seconds}");
+        }
+    }
+    return j;
+}
+
+Json Controller::triggerOf(const Json& j) const {
+    if (!j.is_object()) throw std::runtime_error("a trigger is {on, macro, ...}");
+    const std::string on = field<std::string>(j, "on"), macro = field<std::string>(j, "macro");
+    if (macro.empty()) throw std::runtime_error("a trigger runs a macro");
+    Json t = {{"on", on}, {"macro", macro}};
+    auto text = [&](const char* key) {
+        const std::string v = field<std::string>(j, key);
+        if (v.empty()) throw std::runtime_error(std::string(key) + " is empty");
+        t[key] = v;
+    };
+    if (on == "appStart" || on == "appStop") text("exe");
+    else if (on == "deviceOn" || on == "deviceOff") text("device");
+    else if (on == "scene") text("name");
+    else if (on == "time") {
+        text("at");
+        const std::string at = t["at"];
+        if (at.size() != 5 || at[2] != ':' || !std::isdigit(static_cast<unsigned char>(at[0])) || !std::isdigit(static_cast<unsigned char>(at[1])) ||
+            !std::isdigit(static_cast<unsigned char>(at[3])) || !std::isdigit(static_cast<unsigned char>(at[4])) || std::stoi(at.substr(0, 2)) > 23 ||
+            std::stoi(at.substr(3, 2)) > 59)
+            throw std::runtime_error("at: HH:MM");
+    } else if (on == "loud" || on == "silent") {
+        const uint32_t node = nodeIdField(j, "node");
+        if (!engine_.graph().find(NodeId{node})) throw std::runtime_error("no such node");
+        const double seconds = j.value("seconds", 1.0);
+        if (!(seconds >= 0.0 && seconds <= 3600.0)) throw std::runtime_error("seconds: 0..3600");
+        t["node"] = node;
+        t["seconds"] = seconds;
+    } else {
+        throw std::runtime_error("unknown trigger \"" + on + "\"");
+    }
+    return t;
+}
+
+std::string Controller::startMacro(const std::string& name) {
+    if (!macros_.count(name)) return "no macro called " + name;
+    if (macroDepth_ >= 8) return "macros run within each other too deep";
+    runs_.push_back({name, 0, {}, macroDepth_});
+    emit({{"event", "macro"}, {"name", name}});
+    return {};
+}
+
+// Each run's next steps, up to a wait not yet over. A step that fails is passed over.
+void Controller::runMacros() {
+    if (runningMacros_) return;  // (a macro started by a step: the loop below gets to it)
+    runningMacros_ = true;
+    const auto now = std::chrono::steady_clock::now();
+    for (size_t r = 0; r < runs_.size(); ++r) {
+        while (true) {
+            auto it = macros_.find(runs_[r].name);
+            if (it == macros_.end() || runs_[r].step >= it->second.size() || now < runs_[r].due) break;
+            const Json step = it->second[runs_[r].step++];
+            if (step.contains("wait")) {
+                runs_[r].due = now + std::chrono::milliseconds(static_cast<int64_t>(step["wait"].get<double>() * 1000.0));
+                break;
+            }
+            macroDepth_ = runs_[r].depth + 1;
+            handle(step);  // (may add runs: runs_ is indexed, not iterated)
+            macroDepth_ = 0;
+        }
+    }
+    std::erase_if(runs_, [&](const MacroRun& run) {
+        auto it = macros_.find(run.name);
+        return it == macros_.end() || run.step >= it->second.size();
+    });
+    runningMacros_ = false;
+}
+
+void Controller::fire(const std::string& on, const std::function<bool(const Json&)>& matches) {
+    for (const Json& t : triggers_)
+        if (t.value("on", "") == on && matches(t)) startMacro(t.value("macro", ""));
+}
+
+namespace {
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+}  // namespace
+
+// What triggers watch over time: levels held, the clock, apps, devices.
+void Controller::checkTriggers() {
+    if (triggers_.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    bool apps = false, devices = false;
+    for (size_t i = 0; i < triggers_.size(); ++i) {
+        const Json& t = triggers_[i];
+        const std::string on = t.value("on", "");
+        apps |= on == "appStart" || on == "appStop";
+        devices |= on == "deviceOn" || on == "deviceOff";
+        if (on != "loud" && on != "silent") continue;
+        TriggerState& st = triggerStates_[i];
+        const float level = engine_.level(NodeId{t["node"].get<uint32_t>()});
+        if ((on == "loud") == (level > 0.001f)) {
+            if (st.since == std::chrono::steady_clock::time_point{}) st.since = now;
+            if (!st.on && now - st.since >= std::chrono::milliseconds(static_cast<int64_t>(t.value("seconds", 1.0) * 1000.0))) {
+                st.on = true;
+                startMacro(t.value("macro", ""));
+            }
+        } else {
+            st = {};
+        }
+    }
+    // The clock: once in the minute it says.
+    const std::time_t clock = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &clock);
+    char minute[8];
+    std::strftime(minute, sizeof minute, "%H:%M", &local);
+    if (lastMinute_ != minute) {
+        const bool first = lastMinute_.empty();
+        lastMinute_ = minute;
+        if (!first) fire("time", [&](const Json& t) { return t.value("at", "") == lastMinute_; });
+    }
+    // Apps, every two seconds: those that started or closed since.
+    if (apps && appLister_ && now >= nextAppCheck_) {
+        nextAppCheck_ = now + std::chrono::seconds(2);
+        std::set<std::string> running;
+        for (const Json& a : appLister_()) running.insert(lower(a.value("exe", "")));
+        if (appsKnown_) {
+            for (const auto& exe : running)
+                if (!appsSeen_.count(exe)) fire("appStart", [&](const Json& t) { return lower(t.value("exe", "")) == exe; });
+            for (const auto& exe : appsSeen_)
+                if (!running.count(exe)) fire("appStop", [&](const Json& t) { return lower(t.value("exe", "")) == exe; });
+        }
+        appsSeen_ = std::move(running);
+        appsKnown_ = true;
+    }
+    // Devices: when Windows says they changed (and once, to know what's there).
+    if (devices && devices_ && (devicesDirty_ || !devicesKnown_)) {
+        devicesDirty_ = false;
+        std::set<std::string> present;
+        for (const auto& d : devices_->backend().list())
+            if (d.present) present.insert(d.name);
+        auto has = [](const std::string& name, const Json& t) { return lower(name).find(lower(t.value("device", ""))) != std::string::npos; };
+        if (devicesKnown_) {
+            for (const auto& name : present)
+                if (!devicesSeen_.count(name)) fire("deviceOn", [&](const Json& t) { return has(name, t); });
+            for (const auto& name : devicesSeen_)
+                if (!present.count(name)) fire("deviceOff", [&](const Json& t) { return has(name, t); });
+        }
+        devicesSeen_ = std::move(present);
+        devicesKnown_ = true;
+    }
+}
+
+std::string Controller::recordPath(uint32_t node) const {
+    if (recordFolder_.empty()) return {};
+    const graph::Node* n = engine_.graph().find(NodeId{node});
+    if (!n) return {};
+    std::string name = n->name;
+    for (char& ch : name)
+        if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &now);
+    char stamp[32];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
+    return recordFolder_ + "\\" + name + " " + stamp + ".wav";
 }
 
 // One OSC message in: run, and logged with what came of it (Settings > Automation shows the log).
@@ -1203,6 +1418,8 @@ void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
 void Controller::tick() {
     glideStep();
     sendMeters();
+    checkTriggers();
+    runMacros();
     engine_.refreshLatency();
     engine_.collect();
 }
@@ -1363,6 +1580,10 @@ Json Controller::session() const {
     Json hotkeys = Json::array();
     for (const auto& h : hotkeys_) hotkeys.push_back(hotkeyJson(h));
     s["hotkeys"] = hotkeys;
+    Json macros = Json::object();
+    for (const auto& [name, steps] : macros_) macros[name] = steps;
+    s["macros"] = macros;
+    s["triggers"] = Json(triggers_);
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -1422,6 +1643,25 @@ std::string Controller::loadSession(const Json& s) {
         if (s.contains("scenes"))
             for (const auto& [name, scene] : s["scenes"].items()) scenes_[name] = scene;
         // Hotkeys: those that still make sense in this mix (a node gone: that one's left out).
+        // Macros and triggers: those that make sense here (a broken one's left out).
+        macros_.clear();
+        runs_.clear();
+        const Json macrosIn = s.value("macros", Json::object());  // (kept: items() of a temporary dangles)
+        for (const auto& [name, steps] : macrosIn.items()) {
+            try {
+                if (!name.empty() && name.size() <= 64) macros_[name] = macroStepsOf(steps);
+            } catch (const std::exception&) {
+            }
+        }
+        triggers_.clear();
+        triggerStates_.clear();
+        for (const Json& j : s.value("triggers", Json::array())) {
+            try {
+                triggers_.push_back(triggerOf(j));
+                triggerStates_.emplace_back();
+            } catch (const std::exception&) {
+            }
+        }
         hotkeys_.clear();
         for (const Json& j : s.value("hotkeys", Json::array())) {
             try {

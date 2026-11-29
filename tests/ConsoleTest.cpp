@@ -644,6 +644,61 @@ void console() {
         CHECK(page.rules() == 0);
     }
 
+    // Settings > Macros: a macro made, its steps and triggers added from the forms, run, trimmed,
+    // removed (its triggers with it).
+    {
+        auto& page = main.macros();
+        auto pick = [](ComboBox& box, const String& text) {
+            for (int i = 0; i < box.getNumItems(); ++i)
+                if (box.getItemText(i) == text) return box.setSelectedItemIndex(i, dontSendNotification);
+        };
+        main.openTool("macros");
+        page.refresh();
+        CHECK(page.macros() == 0);
+        page.nameBox().setText("Go live", dontSendNotification);
+        page.newButton().onClick();
+        CHECK(page.macros() == 1 && page.selected() == "Go live");
+        page.stepKindBox().setSelectedItemIndex(2, sendNotificationSync);  // Unmute
+        pick(page.stepTargetBox(), "Voice");
+        page.addStepButton().onClick();
+        page.stepKindBox().setSelectedItemIndex(4, sendNotificationSync);  // Wait
+        page.stepValueBox().setText("2", dontSendNotification);
+        page.addStepButton().onClick();
+        page.stepKindBox().setSelectedItemIndex(3, sendNotificationSync);  // Volume
+        pick(page.stepTargetBox(), "Voice");
+        page.stepValueBox().setText("50", dontSendNotification);
+        page.addStepButton().onClick();
+        CHECK(page.steps() == 3 && page.stepText(0) == "1.  Unmute Voice" && page.stepText(1) == "2.  Wait 2.0 s" && page.stepText(2) == "3.  Volume Voice 50%");
+        const auto steps = controller.handle(control::Json{{"cmd", "macros"}})["macros"][0]["steps"];
+        CHECK(std::fabs(steps[2]["db"].get<float>() - control::Controller::volumeToDb(0.5)) < 1e-4f);
+        page.triggerKindBox().setSelectedItemIndex(0, sendNotificationSync);  // App starts
+        page.triggerValueBox().setText("Discord.exe", dontSendNotification);
+        page.addTriggerButton().onClick();
+        page.triggerKindBox().setSelectedItemIndex(5, sendNotificationSync);  // Goes silent
+        pick(page.triggerTargetBox(), "Mic");
+        page.triggerValueBox().setText("3", dontSendNotification);
+        page.addTriggerButton().onClick();
+        CHECK(page.triggers() == 2 && page.triggerText(0) == "App starts Discord.exe" && page.triggerText(1) == "Goes silent Mic 3.0 s");
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            page.setSize(990, 700);
+            FileOutputStream out(File(folder).getChildFile("macros.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(page.createComponentSnapshot(page.getLocalBounds()), out);
+        }
+        // Run: up to the wait at once.
+        model.setMute(voice, true);
+        page.runButton().onClick();
+        CHECK(!engine.muted(graph::NodeId{voice}));
+        page.removeStepButton(1)->onClick();
+        page.removeTriggerButton(0)->onClick();
+        CHECK(page.steps() == 2 && page.triggers() == 1 && page.triggerText(0).startsWith("Goes silent"));
+        page.removeButton().onClick();
+        CHECK(page.macros() == 0 && controller.handle(control::Json{{"cmd", "triggers"}})["triggers"].empty());
+        model.setFader(voice, 0.0f);
+        model.dispatchPendingMessages();
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

@@ -104,6 +104,11 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings > Automation: the OSC port, OSC targets (with meters), the last OSC messages in (and what
   came of each: {"cmd":"oscLog"}), the OBS connection and its rules, with forms for an OBS scene
   recalling a Faider scene and a strip's mute muting an OBS input.
+- Macros (Settings > Macros): steps run in turn (scene, mute, unmute, volume, wait, pad, record,
+  another macro, or any command), run from the page, a hotkey, OSC or the protocol, and by
+  triggers: an app starting or closing, a device connecting or going, a strip or source loud or
+  silent for a time, a time of day, a scene recalled. Kept in sessions. `record` without a path
+  uses the record folder.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

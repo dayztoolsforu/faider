@@ -14,6 +14,7 @@ change while it plays, and control from other software.
 - [Plugins](#plugins)
 - [Scenes and recording](#scenes-and-recording)
 - [Hotkeys, tray, mini mixer and overlay](#hotkeys-tray-mini-mixer-and-overlay)
+- [Macros](#macros)
 - [Settings](#settings)
 - [Control from other software](#control-from-other-software)
 - [Faider in a DAW](#faider-in-a-daw)
@@ -197,6 +198,7 @@ Faider hosts **CLAP, VST3 and LV2** plugins as sections.
 | Hold to mute | The strip is muted while the key is held |
 | Scene | Recalls a scene |
 | Pad | Plays a pad |
+| Macro | Runs a macro |
 | Overlay | Shows or hides the overlay |
 | Mini mixer | Shows or hides the mini mixer |
 
@@ -217,6 +219,25 @@ mixer on top.
 
 Drag the overlay where you want it; it reopens there.
 
+## Macros
+
+A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%),
+wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names
+one; add its steps and what runs it.
+
+| Runs it | |
+|---|---|
+| Run | The button on the page |
+| A hotkey | Settings > Hotkeys, action Macro |
+| OSC | `/faider/macro/<name>` |
+| App starts / closes | A program (`Discord.exe`) starting or closing |
+| Device connects / disconnects | A device whose name contains the text |
+| Goes loud / silent | A strip or source loud (or silent) for that many seconds |
+| Time | Every day at HH:MM |
+| Scene recalled | A scene being recalled |
+
+Removing a macro removes what runs it. Macros are kept with the mix.
+
 ## Settings
 
 Tools > Settings. One window, a page for each:
@@ -230,6 +251,7 @@ Tools > Settings. One window, a page for each:
 | MIDI | Mappings and learn |
 | Hotkeys | System-wide keys |
 | Automation | OSC (port, targets, what came in) and OBS (connection, rules) |
+| Macros | Macros and what runs them |
 
 **Audio.**
 
@@ -287,6 +309,7 @@ events: `pan`, `mute`, `param`, `bypass`, `deviceMuted`, `devices`, `graph` and 
 | Recording | `record`, `recordStop`, `recordings` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`; `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
+| Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
 | MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
 | OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove` |
 | OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |
@@ -314,6 +337,7 @@ and a source share a name, the strip is meant. Sections and pads count from 1.
 | `/faider/pad/<source>/<n>`, `/faider/pad/<source>/stop` | — |
 | `/faider/tape/<source>/play`, `pause`, `next` | — |
 | `/faider/route/<from>/<to>` | true connects, false disconnects |
+| `/faider/macro/<macro>` | — |
 | `/faider/undo`, `/faider/redo` | — |
 | `/faider/cmd` | any protocol command, as JSON text |
 

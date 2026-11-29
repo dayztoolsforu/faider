@@ -225,9 +225,10 @@ Json Controller::stackJson(uint32_t node) const {
     if (!stack) return slots;
     for (size_t i = 0; i < stack->size(); ++i) {
         const auto& m = stack->at(i);
-        slots.push_back({{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"latency", m.latencyFrames()},
-                         {"editor", m.hasEditor()},
-                         {"level", m.level()}, {"params", paramsOf(m)}});
+        Json slot = {{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"latency", m.latencyFrames()},
+                     {"editor", m.hasEditor()}, {"level", m.level()}, {"params", paramsOf(m)}};
+        if (const auto* d = findModifier(m.id())) slot["vendor"] = d->vendor ? d->vendor : "";
+        slots.push_back(slot);
     }
     return slots;
 }

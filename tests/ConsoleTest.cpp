@@ -8,6 +8,8 @@
 #include "../ui/src/Model.h"
 #include "../ui/src/Views.h"
 
+#include "faider/hosts/Extensions.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cmath>
@@ -30,9 +32,15 @@ float drawn(const Image& image) {
 uint32_t idOf(ui::Model& m, const char* kind, size_t i = 0) { return m.nodes(kind).at(i)["id"].get<uint32_t>(); }
 
 void console() {
+    // (an extension, one whose section has its own window, outlives the engine running it)
+    hosts::Extensions extensions;
+    {
+        std::string why;
+        CHECK(!extensions.load(FAIDER_EDITOR_EXTENSION, why).empty());
+    }
     engine::Engine engine(48000.0, 256);
     hosts::Catalog catalog;  // (shared, as the console shares it: plugins listed are plugins the controller can add)
-    control::Controller controller(engine, nullptr, &catalog);
+    control::Controller controller(engine, nullptr, &catalog, &extensions);
     ui::Model model(controller, &catalog);
     ui::MainComponent main(model, "faider-scan.exe", "test");
     main.setSize(1280, 760);
@@ -197,7 +205,7 @@ void console() {
     // Its sections: add one, apply a preset, turn a knob, switch a section out.
     model.dispatchPendingMessages();
     sections->rebuild();
-    CHECK(sections->addBox().getNumItems() == 16);
+    CHECK(sections->addBox().getNumItems() == 17);  // (16 built-ins and the test extension's)
     sections->addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
     model.dispatchPendingMessages();
     CHECK(engine.stack(graph::NodeId{voice})->size() == 1);
@@ -239,6 +247,30 @@ void console() {
     CHECK(model.removeSection(voice, 0).empty());
     CHECK(engine.stack(graph::NodeId{voice})->size() == 9);
     CHECK(drawn(sections->createComponentSnapshot(sections->getLocalBounds())) > 0.05f);
+
+    // A plugin with its own window: a placeholder with a button to the window, not its 40
+    // parameters (the button isn't pressed here: it would open a window).
+    {
+        CHECK(model.addSection(voice, "test.editor").empty());
+        model.dispatchPendingMessages();
+        sections->rebuild();
+        const auto last = static_cast<uint32_t>(sections->slotCount() - 1);
+        CHECK(sections->editButton(last) != nullptr && sections->editButton(last)->getButtonText() == "Open window");
+        for (uint32_t p = 0; p < 40; ++p) CHECK(sections->paramSlider(last, p) == nullptr);
+        CHECK(sections->editButton(0) == nullptr && sections->paramSlider(4, 0) != nullptr);  // (Faider's own: their controls)
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            sections->setSize(470, 2400);
+            PNGImageFormat png;
+            FileOutputStream out(File(folder).getChildFile("placeholder.png"));
+            out.setPosition(0);
+            out.truncate();
+            png.writeImageToStream(sections->createComponentSnapshot(sections->getLocalBounds()), out);
+            sections->setSize(470, 700);
+        }
+        CHECK(model.removeSection(voice, last).empty());
+        model.dispatchPendingMessages();
+        sections->rebuild();
+    }
 
     // Pictures of the pages, for a person to look at (FAIDER_SNAPSHOTS=<folder>).
     if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
@@ -340,7 +372,7 @@ void console() {
         auto& desk = main.mixer();
         model.dispatchPendingMessages();
         desk.rebuild();
-        CHECK(desk.listedSections().size() == 16);  // the built-ins
+        CHECK(desk.listedSections().size() == 17);  // the built-ins and the extension's
         desk.searchBox().setText("gate", false);
         desk.searchBox().onTextChange();
         const auto listed = desk.listedSections();
@@ -374,7 +406,7 @@ void console() {
         CHECK(catalog.size() > 1 && engine.stack(graph::NodeId{voice})->size() == before + 1);
         CHECK(model.lastNote().find("Sections list") != std::string::npos);
         model.dispatchPendingMessages();
-        CHECK(desk.listedSections().size() == 16 + catalog.size());
+        CHECK(desk.listedSections().size() == 17 + catalog.size());
         // Not a plugin at all: said so.
         const File broken = File::getSpecialLocation(File::tempDirectory).getChildFile("Broken.vst3");
         broken.replaceWithText("not a plugin");
@@ -429,6 +461,7 @@ void console() {
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     ScopedJuceInitialiser_GUI juce;
     ui::Look look;
     LookAndFeel::setDefaultLookAndFeel(&look);

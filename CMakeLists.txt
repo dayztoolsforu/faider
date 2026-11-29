@@ -305,7 +305,11 @@ target_link_libraries(ConsoleTest PRIVATE faider_control FaiderTranslations juce
 # (a plugin file dropped on a strip: Faider's own VST3, scanned with faider-scan)
 target_compile_definitions(ConsoleTest PRIVATE FAIDER_SCAN_TOOL="$<TARGET_FILE:faider-scan>"
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3")
-add_dependencies(ConsoleTest faider-scan faider_vst3)
+# (a section with its own window: shown as a placeholder with a button to it)
+add_library(editor_extension SHARED tests/editor_extension.c)
+target_link_libraries(editor_extension PRIVATE faider_sdk)
+target_compile_definitions(ConsoleTest PRIVATE FAIDER_EDITOR_EXTENSION="$<TARGET_FILE:editor_extension>")
+add_dependencies(ConsoleTest faider-scan faider_vst3 editor_extension)
 add_test(NAME ConsoleTest COMMAND ConsoleTest)
 
 # Every language's table against the keys in the code.

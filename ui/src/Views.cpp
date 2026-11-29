@@ -1417,8 +1417,11 @@ struct StackView::Slot : Component {
     uint32_t index = 0;
     Label title;
     ToggleButton in{TRANS("In")};
-    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{TRANS("Edit")};
+    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{TRANS("Open window")};
+    // A plugin with its own window: a placeholder (what it is, and a button to its window) rather
+    // than its parameters, which its window shows as its makers meant.
     bool hasEditor = false;
+    Label placeholder;
     LedMeter meter;
     struct Control {
         uint32_t param = 0;
@@ -1432,7 +1435,7 @@ struct StackView::Slot : Component {
     };
     std::vector<Control> controls;
 
-    int heightNeeded() const { return 34 + 26 * static_cast<int>(controls.size()); }
+    int heightNeeded() const { return hasEditor ? 34 + 44 : 34 + 26 * static_cast<int>(controls.size()); }
     void paint(Graphics& g) override {
         g.setColour(in.getToggleState() ? colours::raised : colours::panel);
         g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f);
@@ -1445,8 +1448,13 @@ struct StackView::Slot : Component {
         down.setBounds(top.removeFromRight(26));
         up.setBounds(top.removeFromRight(26));
         in.setBounds(top.removeFromRight(50));
-        if (hasEditor) edit.setBounds(top.removeFromRight(50));
         title.setBounds(top);
+        if (hasEditor) {
+            auto row = b.removeFromTop(40).reduced(0, 4);
+            edit.setBounds(row.removeFromRight(150));
+            placeholder.setBounds(row);
+            return;
+        }
         for (auto& c : controls) {
             auto row = b.removeFromTop(26);
             c.label->setBounds(row.removeFromLeft(140));
@@ -1557,11 +1565,18 @@ void StackView::rebuild() {
                 const auto n = model_.node(target());
                 editors_->open(target(), index, (n ? str(*n, "name") + ": " : String()) + name);
             };
+            slot->edit.setColour(TextButton::buttonColourId, colours::accent.darker(0.3f));
             slot->addAndMakeVisible(slot->edit);
+            String what = str(s, "vendor");
+            slot->placeholder.setText(TRANS("Its controls are in its own window.") + (what.isEmpty() ? String() : "  (" + what + ")"),
+                                      dontSendNotification);
+            slot->placeholder.setColour(Label::textColourId, colours::dim);
+            slot->addAndMakeVisible(slot->placeholder);
         }
         for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
             slot->addAndMakeVisible(c);
         for (const Json& p : s["params"]) {
+            if (slot->hasEditor) break;  // (its window has them)
             Slot::Control c;
             c.param = p["id"];
             c.readOnly = p.value("readOnly", false);

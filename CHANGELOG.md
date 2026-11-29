@@ -69,6 +69,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   other audio programs tidy theirs: a plugin whose file has gone is dropped at start, and one a full
   scan no longer finds in the folders it scanned is dropped then. A session that uses a plugin that
   has gone still loads, without that section, and says which it left out.
+- A plugin with its own window is shown in a strip's sections as a placeholder (what it is, In/Out,
+  move, remove) with an Open window button, rather than a list of its parameters. Plugins without
+  a window, and Faider's own sections, show their controls.
 - Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its
   own window from the Tools menu.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs

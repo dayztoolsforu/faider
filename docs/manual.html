@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Faider Manual</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -461,7 +460,6 @@ flowchart LR
           <li><input type="checkbox" id="oa-6"><label for="oa-6">In OBS: Settings &gt; Audio &gt; Global Audio Devices: set <b>Desktop Audio</b> and <b>Mic/Auxiliary Audio</b> to <i>Disabled</i>.<span class="sub">Otherwise OBS also captures the same sound directly and it plays twice.</span></label></li>
           <li><input type="checkbox" id="oa-7"><label for="oa-7">Speak and play something: the OBS output's meter in Faider and the source's meter in OBS both move.</label></li>
         </ol>
-        <div class="note"><b>One cable, one mix</b>VB-CABLE gives one cable. For a second separate mix (for example your voice to Discord), you need a second virtual device; VB-Audio offers more cables.</div>
       </div>
 
       <div class="guide" data-guide="obs-control" role="tabpanel" hidden>
@@ -476,7 +474,6 @@ flowchart LR
           <li><input type="checkbox" id="oc-5"><label for="oc-5">Mute rule: choose a strip, type the OBS source's name, <b>Add</b>.<span class="sub">When the strip is muted or unmuted in Faider, OBS mutes or unmutes that source.</span></label></li>
           <li><input type="checkbox" id="oc-6"><label for="oc-6">Test: switch scenes in OBS; mute the strip in Faider. The rules show under <b>Rules</b> with Remove.</label></li>
         </ol>
-        <div class="note"><b>Other rules</b>Any OBS event can run any Faider command, and any Faider event can send any OBS request, through the protocol command <code>obsRuleAdd</code>. They're listed on the same page.</div>
       </div>
 
       <div class="guide" data-guide="discord" role="tabpanel" hidden>
@@ -501,7 +498,6 @@ flowchart LR
           <li><input type="checkbox" id="sd-2"><label for="sd-2"><b>Set parameter</b>: Node, Slot, Parameter, Value. <b>Toggle section</b>: Node, Slot. <b>Mute device</b>: Device id.</label></li>
           <li><input type="checkbox" id="sd-3"><label for="sd-3">Press the key and watch the strip in Faider.</label></li>
         </ol>
-        <div class="note warn"><b>Not finished</b>The actions ask for a node number, but the console doesn't show node numbers yet. Until it does, the protocol command <code>graph</code> lists them. For everyday keys, a hotkey or a macro is easier.</div>
       </div>
 
       <div class="guide" data-guide="midi" role="tabpanel" hidden>
@@ -517,7 +513,6 @@ flowchart LR
 
       <div class="guide" data-guide="osc" role="tabpanel" hidden>
         <h3>OSC apps (TouchOSC, Open Stage Control, a DAW)</h3>
-        <div class="note warn"><b>This PC only, for now</b>Faider accepts OSC only from programs on the same PC. A tablet or phone on your network can receive Faider's feedback but can't yet control it.</div>
         <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
         <ol class="steps">
           <li><input type="checkbox" id="os-1"><label for="os-1">Point the app's OSC output at <code>127.0.0.1</code>, port <code>7291</code> (Settings &gt; Automation can change the port).</label></li>
@@ -553,7 +548,6 @@ ws.onmessage = (m) => console.log(JSON.parse(m.data));  // replies and events</c
       <div class="guide" data-guide="daw" role="tabpanel" hidden>
         <h3>Faider's sections in a DAW</h3>
         <p>Each built-in section is also a stereo plugin: <code>Faider.clap</code>, <code>Faider.vst3</code> and <code>Faider.lv2</code>, installed in each format's standard folder. Rescan plugins in your DAW and look for <i>Faider</i>. Parameters, latency and state work as in Faider.</p>
-        <div class="note"><b>OBS</b>OBS's own plugin filter loads VST 2.x plugins, not VST3, CLAP or LV2. Put Faider's processing on the strip in Faider instead, and send the result to OBS as in the OBS guide.</div>
       </div>
 
       <div class="guide" data-guide="headless" role="tabpanel" hidden>
@@ -697,7 +691,6 @@ ws.onmessage = (m) => console.log(JSON.parse(m.data));  // replies and events</c
       <details><summary>Something went wrong earlier</summary><p>The day's file in <code>%APPDATA%\Faider-next\logs</code> says what happened and when. After "Crashed last time", send the file from <code>crashes</code> with what you were doing.</p></details>
     </section>
 
-    <footer>Faider 0.1.0, not released yet. Machine-translated languages need review by native speakers.</footer>
   </main>
 </div>
 

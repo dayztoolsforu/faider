@@ -36,7 +36,7 @@ Faider was rebuilt from scratch. What changed:
 | Routing | Fixed paths, set on a Routing page | A graph on the desk itself: any source into any channel, bus or output, as many inputs as wanted. Each edit is checked first: no loops, channel counts that fit. A batch of edits applies whole or not at all. |
 | Processing | A fixed strip | A stack of sections per strip, in any order. Built-in sections, plugins and extensions are all the same kind of thing. |
 | Plugins | VST3 | CLAP, VST3 and LV2, scanned in a separate process: a plugin that crashes is reported and Faider carries on. |
-| Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin, for a DAW or any host of those formats. (OBS's own filter loads VST 2.x only.) |
+| Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin, for a DAW or any host of those formats. |
 | Extensions | — | Third-party sections in plain C against an MIT-licensed interface (`sdk/`), checked in a separate process before they load. |
 | Control | OSC, MIDI | One JSON command set for everything, over WebSocket and OSC, with an event for every change. OBS rules in both directions, Stream Deck, MIDI with learn. |
 | Undo | — | Undo and redo for the graph, sections, parameters, faders, pans, mutes, names, colours and order. |
@@ -354,7 +354,7 @@ The full form of each command is in `control/include/faider/control/Controller.h
 
 ### OSC
 
-OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in), from programs on this PC only: a tablet on the network gets feedback but can't control Faider yet. Strips, sources and scenes are named in the address: case, spaces,
+OSC comes in on UDP port 7291 (Settings > Automation changes it, and shows the last messages in). Strips, sources and scenes are named in the address: case, spaces,
 `_` and `-` don't matter (`Headset_mix` is "Headset mix"), and a node's id works too. Where a strip
 and a source share a name, the strip is meant. Sections and pads count from 1.
 
@@ -419,8 +419,7 @@ never stored.
 ### Stream Deck
 
 The Stream Deck plugin has three actions: **Set parameter**, **Toggle section** and **Mute
-device**. They ask for a node's number, which the console doesn't show yet; the protocol command
-`graph` lists them.
+device**.
 
 ### MIDI
 

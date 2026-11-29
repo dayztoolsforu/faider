@@ -546,6 +546,7 @@ void console() {
         CHECK(!desk.simple());
         desk.simpleButton().onClick();
         CHECK(desk.simple() && ui::settings::get("mode") == "simple");
+        CHECK(desk.simpleButton().getToggleState() && !desk.proButton().getToggleState());  // (exactly one lit)
         CHECK(!desk.fxButton(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.stateLabel(voice)->isVisible());
         CHECK(desk.mute(voice)->getButtonText() == "On");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("%"));
@@ -557,6 +558,21 @@ void console() {
         CHECK(desk.click(mic).empty() && desk.armed() == 0);  // (no routing in Simple)
         desk.proButton().onClick();
         CHECK(!desk.simple() && ui::settings::get("mode") == "pro");
+        CHECK(!desk.simpleButton().getToggleState() && desk.proButton().getToggleState());
+        desk.simpleButton().onClick();
+        desk.proButton().onClick();
+        CHECK(!desk.simpleButton().getToggleState() && desk.proButton().getToggleState());
+        // (FAIDER_SNAPSHOTS: the mode keys drawn, in each mode)
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            const auto keys = desk.simpleButton().getBounds().getUnion(desk.proButton().getBounds()).expanded(4);
+            for (bool simple : {true, false}) {
+                desk.setSimple(simple);
+                FileOutputStream out(File(folder).getChildFile(simple ? "mode-simple.png" : "mode-pro.png"));
+                out.setPosition(0);
+                out.truncate();
+                PNGImageFormat().writeImageToStream(desk.createComponentSnapshot(keys), out);
+            }
+        }
         CHECK(desk.fxButton(voice)->isVisible() && desk.pan(voice)->isVisible() && !desk.stateLabel(voice)->isVisible());
         CHECK(desk.mute(voice)->getButtonText() == "M");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("dB"));

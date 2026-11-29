@@ -770,16 +770,15 @@ MixerView::MixerView(Model& model, Editors* editors)
     };
     simpleKey_.setButtonText(TRANS("Simple"));
     proKey_.setButtonText(TRANS("Pro"));
-    for (TextButton* k : {&simpleKey_, &proKey_}) {
-        k->setClickingTogglesState(true);
-        k->setRadioGroupId(7001);
+    for (TextButton* k : {&simpleKey_, &proKey_}) {  // (lit by setSimple: exactly one)
         k->setColour(TextButton::buttonOnColourId, colours::accent);
         k->setColour(TextButton::textColourOnId, colours::background);
     }
     simpleKey_.setConnectedEdges(Button::ConnectedOnRight);
     proKey_.setConnectedEdges(Button::ConnectedOnLeft);
     simple_ = settings::get("mode") == "simple";
-    (simple_ ? simpleKey_ : proKey_).setToggleState(true, dontSendNotification);
+    simpleKey_.setToggleState(simple_, dontSendNotification);
+    proKey_.setToggleState(!simple_, dontSendNotification);
     simpleKey_.onClick = [this] { setSimple(true); };
     proKey_.onClick = [this] { setSimple(false); };
     for (Component* c : std::initializer_list<Component*>{&simpleKey_, &proKey_, &undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_,
@@ -1256,7 +1255,8 @@ void MixerView::rebuild() {
 void MixerView::setSimple(bool simple) {
     simple_ = simple;
     settings::set("mode", simple ? "simple" : "pro");
-    (simple ? simpleKey_ : proKey_).setToggleState(true, dontSendNotification);
+    simpleKey_.setToggleState(simple, dontSendNotification);
+    proKey_.setToggleState(!simple, dontSendNotification);
     armed_ = 0;
     if (simple && drawer_) {  // (no sections in Simple)
         drawer_.reset();

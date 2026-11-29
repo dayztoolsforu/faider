@@ -438,6 +438,40 @@ private:
     juce::Rectangle<int> streamsArea_;
 };
 
+// Settings > Hotkeys: system-wide keys (they work while a game has focus), each with what it does
+// and to which strip, scene or pad. Click a key, then press the combination (Esc: cancel).
+class HotkeysView : public juce::Component, private juce::ChangeListener {
+public:
+    explicit HotkeysView(Model& model);
+    ~HotkeysView() override;
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    bool keyPressed(const juce::KeyPress&) override;
+    // Whether Windows took each hotkey (the console's: it registers them). Empty: nothing to say.
+    std::function<juce::String(size_t index)> statusOf;
+    // For checks.
+    size_t rows() const { return rows_.size(); }
+    juce::Button& addButton() { return add_; }
+    juce::Button* keyButton(size_t row);
+    juce::ComboBox* actionBox(size_t row);
+    juce::ComboBox* targetBox(size_t row);
+    juce::ComboBox* padBox(size_t row);
+    juce::Label* statusLabel(size_t row);
+    int capturing() const { return capturing_; }
+
+private:
+    struct Row;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
+    void set(size_t index);  // the row's choices, to the controller
+    Model& model_;
+    juce::TextButton add_;
+    juce::Label empty_;
+    std::vector<std::unique_ptr<Row>> rows_;
+    std::string shape_;
+    int capturing_ = -1;
+};
+
 // Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
@@ -492,6 +526,7 @@ public:
     MidiView& midi() { return midi_; }
     SettingsView& settings() { return settings_; }
     SettingsPanel& settingsPanel() { return settingsPanel_; }
+    HotkeysView& hotkeys() { return hotkeys_; }
     // The Audio tool, once given what it works on (the console's start does; without it there's no
     // such tool).
     void setAudioSystem(AudioSystem* system);
@@ -516,6 +551,7 @@ private:
     PluginsView plugins_;
     MidiView midi_;
     SettingsView settings_;
+    HotkeysView hotkeys_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

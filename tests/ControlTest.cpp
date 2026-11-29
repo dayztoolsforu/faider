@@ -401,6 +401,53 @@ void stripsAndUndo() {
     CHECK(!e.graph().find(voice) && e.graph().find(speakers) && e.graph().find(graph::NodeId{1}));
 }
 
+// Hotkeys: what each does, checked when set; pressing and letting go; kept in sessions; a strip
+// removed takes its hotkeys with it.
+void hotkeys() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    const graph::NodeId voice{10};
+    CHECK(ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "ctrl + alt + T"}, {"action", "talk"}, {"node", 10}}}})["index"] == 0);
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "ctrl + alt + M"}, {"action", "mute"}, {"node", 10}}}});
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "ctrl + alt + O"}, {"action", "overlay"}}}});
+    CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "explode"}}}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "talk"}, {"node", 1}}}})["ok"] == false);  // (a source)
+    CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "talk"}, {"node", 77}}}})["ok"] == false);
+    CHECK(ok(c, {{"cmd", "hotkeys"}})["hotkeys"].size() == 3);
+    // Hold to talk: on while held, off again when let go.
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
+    CHECK(!e.muted(voice));
+    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 0}});
+    CHECK(e.muted(voice));
+    // Mute: each press flips it; letting go does nothing.
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 1}});
+    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 1}});
+    CHECK(!e.muted(voice));
+    // The console's own (overlay): announced for it.
+    std::vector<Json> events;
+    c.onEvent = [&](const Json& ev) { events.push_back(ev); };
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 2}});
+    CHECK(!events.empty() && events.back()["event"] == "hotkey" && events.back()["action"] == "overlay");
+    c.onEvent = nullptr;
+    // Kept in a session.
+    Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["hotkeys"].size() == 3 && s["hotkeys"][0]["key"] == "ctrl + alt + T");
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty());
+        CHECK(ok(c2, {{"cmd", "hotkeys"}})["hotkeys"].size() == 3);
+    }
+    // The voice removed: its two hotkeys go; the overlay's stays.
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
+    const Json left = ok(c, {{"cmd", "hotkeys"}})["hotkeys"];
+    CHECK(left.size() == 1 && left[0]["action"] == "overlay");
+    CHECK(c.handle(Json{{"cmd", "hotkeyRemove"}, {"index", 5}})["ok"] == false);
+    CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
+}
+
 void midi() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -862,6 +909,7 @@ int main() {
     commands();
     stripsAndUndo();
     pluginsKept();
+    hotkeys();
     midi();
     events();
     scenes();

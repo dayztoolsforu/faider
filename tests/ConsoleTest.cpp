@@ -434,6 +434,49 @@ void console() {
         CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
     }
 
+    // Hotkeys: added from the page, the key set by pressing it (one without Ctrl, Alt or an F key
+    // refused), its action and strip chosen; the controller has it all.
+    {
+        auto& keys = main.hotkeys();
+        main.openTool("hotkeys");
+        keys.refresh();
+        CHECK(keys.rows() == 0);
+        keys.addButton().onClick();
+        CHECK(keys.rows() == 1 && keys.capturing() == 0 && keys.keyButton(0)->getButtonText() == "Press keys");
+        CHECK(keys.keyPressed(KeyPress('t', ModifierKeys(), 0)));  // (no Ctrl or Alt: not taken)
+        CHECK(keys.capturing() == 0 && keys.statusLabel(0)->getText().isNotEmpty());
+        const KeyPress chord('t', ModifierKeys::ctrlModifier | ModifierKeys::altModifier, 0);
+        CHECK(keys.keyPressed(chord));
+        auto list = controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
+        CHECK(list.size() == 1 && list[0]["action"] == "talk" && list[0]["node"] == voice);
+        CHECK(KeyPress::createFromDescription(String(list[0]["key"].get<std::string>())) == chord);
+        CHECK(keys.capturing() == -1 && keys.keyButton(0)->getButtonText() == String(list[0]["key"].get<std::string>()).toUpperCase());
+        // Another action: mute, on the speakers.
+        keys.actionBox(0)->setSelectedItemIndex(0, sendNotificationSync);
+        keys.targetBox(0)->setSelectedItemIndex(1, sendNotificationSync);
+        list = controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
+        CHECK(list[0]["action"] == "mute" && list[0]["node"] == speakers);
+        // What Windows said shows on its row.
+        keys.statusOf = [](size_t) { return String("Taken by another app"); };
+        keys.refresh();
+        CHECK(keys.statusLabel(0)->getText() == "Taken by another app");
+        keys.statusOf = nullptr;
+        // Pressing it (as the console does when Windows reports it): the speakers muted, then not.
+        const bool was = engine.muted(graph::NodeId{speakers});
+        controller.handle(control::Json{{"cmd", "hotkeyPress"}, {"index", 0}});
+        CHECK(engine.muted(graph::NodeId{speakers}) != was);
+        controller.handle(control::Json{{"cmd", "hotkeyPress"}, {"index", 0}});
+        CHECK(engine.muted(graph::NodeId{speakers}) == was);
+        keys.refresh();
+        CHECK(keys.rows() == 1);
+        keys.keyButton(0)->onClick();
+        CHECK(keys.keyPressed(KeyPress(KeyPress::escapeKey)) && keys.capturing() == -1);
+        // (the remove button)
+        model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", 0}});
+        keys.refresh();
+        CHECK(keys.rows() == 0);
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

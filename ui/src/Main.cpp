@@ -1,6 +1,7 @@
 // Faider Console: the engine on this machine's devices, with the console window, and the same
 // control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
 
+#include "Hotkeys.h"
 #include "Language.h"
 #include "Model.h"
 #include "Settings.h"
@@ -25,6 +26,7 @@
 #include <windows.h>
 
 #include <fstream>
+#include <set>
 #include <sstream>
 
 namespace {
@@ -206,6 +208,8 @@ public:
             else if (model_) model_->report(TRANS("Restart failed").toStdString());
         };
         content->setAudioSystem(&audio_);
+        main_ = content;
+        content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("Taken by another app") : String(); };
         window_ = std::make_unique<Window>(content);
         startTimer(5);
     }
@@ -217,6 +221,8 @@ public:
             session.getParentDirectory().createDirectory();
             session.replaceWithText(String(controller_->session().dump(2)));
         }
+        hotkeys_.clear();
+        main_ = nullptr;
         window_.reset();
         model_.reset();
         midi_.close();
@@ -228,6 +234,35 @@ public:
     }
 
     void systemRequestedQuit() override { quit(); }
+
+    // The hotkeys, registered with Windows again whenever the list changes (one Windows refuses:
+    // another app owns that combination, said on the Hotkeys page).
+    void syncHotkeys() {
+        const auto list = controller_->handle(control::Json{{"cmd", "hotkeys"}}).value("hotkeys", control::Json::array());
+        const std::string shape = list.dump();
+        if (shape == hotkeysShape_) return;
+        hotkeysShape_ = shape;
+        hotkeys_.clear();
+        hotkeysRefused_.clear();
+        for (size_t i = 0; i < list.size(); ++i) {
+            const std::string key = list[i].value("key", ""), action = list[i].value("action", "");
+            if (key.empty()) continue;
+            auto press = [this, i, action] {
+                if (action == "overlay") return toggleOverlay();
+                if (action == "mini") return toggleMini();
+                controller_->handle(control::Json{{"cmd", "hotkeyPress"}, {"index", i}});
+                model_->sync();
+            };
+            auto release = [this, i] {
+                controller_->handle(control::Json{{"cmd", "hotkeyRelease"}, {"index", i}});
+                model_->sync();
+            };
+            if (!hotkeys_.add(static_cast<int>(i) + 1, KeyPress::createFromDescription(key), press, release)) hotkeysRefused_.insert(i);
+        }
+        if (main_) main_->hotkeys().refresh();
+    }
+    void toggleOverlay() {}
+    void toggleMini() {}
 
     void savePlugins() {
         std::string why;
@@ -253,6 +288,7 @@ private:
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
         controller_->serve(&ws_, &osc_);
+        if (ticks_ % 50 == 0) syncHotkeys();
         // Devices: at once when Windows says something changed; every 2 s anyway.
         const bool changed = watcher_.take();
         if (changed || ++ticks_ % 400 == 0) {
@@ -275,6 +311,10 @@ private:
     control::OscServer osc_;
     windows::MidiInputs midi_;
     windows::DeviceWatcher watcher_;
+    ui::GlobalHotkeys hotkeys_;
+    std::set<size_t> hotkeysRefused_;
+    std::string hotkeysShape_;
+    ui::MainComponent* main_ = nullptr;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
     uint64_t ticks_ = 0;

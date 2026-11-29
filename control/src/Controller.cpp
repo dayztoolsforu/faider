@@ -436,12 +436,71 @@ std::string Controller::replay(const std::vector<Json>& commands) {
     return why;
 }
 
+Json Controller::hotkeyJson(const Hotkey& h) {
+    Json j = {{"key", h.key}, {"action", h.action}};
+    if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") j["node"] = h.node;
+    if (h.action == "pad") j["pad"] = h.pad;
+    if (h.action == "scene") j["scene"] = h.scene;
+    return j;
+}
+
+Controller::Hotkey Controller::hotkeyOf(const Json& j) const {
+    Hotkey h;
+    h.key = field<std::string>(j, "key");
+    h.action = field<std::string>(j, "action");
+    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini"};
+    if (std::none_of(std::begin(actions), std::end(actions), [&](const char* a) { return h.action == a; }))
+        throw std::runtime_error("unknown action \"" + h.action + "\"");
+    if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") {
+        h.node = nodeIdField(j, "node");
+        const graph::Node* n = engine_.graph().find(NodeId{h.node});
+        if (!n) throw std::runtime_error("no such node");
+        if (h.action != "pad" && n->kind == NodeKind::Source) throw std::runtime_error("a source has no mute");
+    }
+    if (h.action == "pad") h.pad = field<uint32_t>(j, "pad");
+    if (h.action == "scene") h.scene = field<std::string>(j, "scene");
+    return h;
+}
+
 Json Controller::handleOne(const Json& request) {
     Json reply;
     try {
         const auto cmd = field<std::string>(request, "cmd");
         if (cmd == "graph") {
             reply = graphJson();
+        } else if (cmd == "hotkeys") {
+            Json list = Json::array();
+            for (const auto& h : hotkeys_) list.push_back(hotkeyJson(h));
+            reply["hotkeys"] = list;
+        } else if (cmd == "hotkeyAdd" || cmd == "hotkeySet") {
+            const Hotkey h = hotkeyOf(request.at("hotkey"));
+            if (cmd == "hotkeyAdd") {
+                hotkeys_.push_back(h);
+                reply["index"] = hotkeys_.size() - 1;
+            } else {
+                const auto index = field<size_t>(request, "index");
+                if (index >= hotkeys_.size()) return fail("no such hotkey");
+                hotkeys_[index] = h;
+            }
+            emit({{"event", "hotkeys"}});
+        } else if (cmd == "hotkeyRemove") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= hotkeys_.size()) return fail("no such hotkey");
+            hotkeys_.erase(hotkeys_.begin() + static_cast<std::ptrdiff_t>(index));
+            emit({{"event", "hotkeys"}});
+        } else if (cmd == "hotkeyPress" || cmd == "hotkeyRelease") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= hotkeys_.size()) return fail("no such hotkey");
+            const Hotkey h = hotkeys_[index];
+            const bool press = cmd == "hotkeyPress";
+            const NodeId node{h.node};
+            // Each through its own command, so it's checked, announced and undoable as any other.
+            if (h.action == "mute" && press) return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", !engine_.muted(node)}});
+            if (h.action == "talk") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", !press}});
+            if (h.action == "cut") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", press}});
+            if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
+            if (h.action == "pad" && press) return handle(Json{{"cmd", "padTrigger"}, {"node", h.node}, {"pad", h.pad}});
+            if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
         } else if (cmd == "apps") {
             // One entry per program (an app with several processes once), by name.
             Json list = Json::array();
@@ -475,6 +534,7 @@ Json Controller::handleOne(const Json& request) {
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
             // (a node gone leaves the order too: a new node given its id later starts afresh)
             std::erase_if(order_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
+            std::erase_if(hotkeys_, [&](const Hotkey& h) { return h.node && !engine_.graph().find(NodeId{h.node}); });
             bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});
@@ -1025,6 +1085,9 @@ Json Controller::session() const {
     Json scenes = Json::object();
     for (const auto& [name, scene] : scenes_) scenes[name] = scene;
     s["scenes"] = scenes;
+    Json hotkeys = Json::array();
+    for (const auto& h : hotkeys_) hotkeys.push_back(hotkeyJson(h));
+    s["hotkeys"] = hotkeys;
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -1083,6 +1146,14 @@ std::string Controller::loadSession(const Json& s) {
         glides_.clear();
         if (s.contains("scenes"))
             for (const auto& [name, scene] : s["scenes"].items()) scenes_[name] = scene;
+        // Hotkeys: those that still make sense in this mix (a node gone: that one's left out).
+        hotkeys_.clear();
+        for (const Json& j : s.value("hotkeys", Json::array())) {
+            try {
+                hotkeys_.push_back(hotkeyOf(j));
+            } catch (const std::exception&) {
+            }
+        }
         oscTargets_.clear();
         if (s.contains("oscTargets"))
             for (const Json& t : s["oscTargets"]) oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0))});

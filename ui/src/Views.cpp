@@ -1,5 +1,6 @@
 #include "Views.h"
 
+#include "Hotkeys.h"
 #include "Language.h"
 #include "Settings.h"
 
@@ -743,9 +744,10 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(1, TRANS("Devices"));
         menu.addItem(2, TRANS("Plugins"));
         menu.addItem(3, TRANS("MIDI"));
+        menu.addItem(6, TRANS("Hotkeys"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio"};
-            if (r > 0 && r < 6 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys"};
+            if (r > 0 && r < 7 && onTool) onTool(names[r]);
         });
     };
     for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &scene_, &glide_,
@@ -2566,6 +2568,216 @@ void AudioView::paint(Graphics& g) {
     }
 }
 
+// ---------------------------------------------------------------- HotkeysView
+
+namespace {
+const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini"};
+String hotkeyActionName(const std::string& a) {
+    if (a == "mute") return TRANS("Mute");
+    if (a == "talk") return TRANS("Hold to talk");
+    if (a == "cut") return TRANS("Hold to mute");
+    if (a == "scene") return TRANS("Scene");
+    if (a == "pad") return TRANS("Pad");
+    if (a == "overlay") return TRANS("Overlay");
+    return TRANS("Mini mixer");
+}
+}  // namespace
+
+struct HotkeysView::Row : Component {
+    TextButton key, remove;
+    ComboBox action, target, pad;
+    Label status;
+    std::vector<Json> targets;  // what target's items stand for (a node id, or a scene's name)
+    void resized() override {
+        auto b = getLocalBounds().reduced(4);
+        key.setBounds(b.removeFromLeft(190));
+        b.removeFromLeft(8);
+        action.setBounds(b.removeFromLeft(150));
+        b.removeFromLeft(8);
+        remove.setBounds(b.removeFromRight(80));
+        b.removeFromRight(8);
+        status.setBounds(b.removeFromRight(170));
+        if (pad.isVisible()) {
+            pad.setBounds(b.removeFromRight(80));
+            b.removeFromRight(8);
+        }
+        target.setBounds(b.withWidth(std::min(b.getWidth(), 240)));
+    }
+};
+
+HotkeysView::HotkeysView(Model& model) : model_(model) {
+    add_.setButtonText(TRANS("Add hotkey"));
+    add_.onClick = [this] {
+        // A new one: hold to talk on the first strip, if there is one; else the overlay.
+        Json h = {{"key", ""}, {"action", "overlay"}};
+        for (const Json& n : model_.graph()["nodes"])
+            if (n["kind"] != "source") {
+                h = {{"key", ""}, {"action", "talk"}, {"node", n["id"]}};
+                break;
+            }
+        if (model_.run(Json{{"cmd", "hotkeyAdd"}, {"hotkey", h}}).empty()) {
+            refresh();
+            capturing_ = static_cast<int>(rows_.size()) - 1;  // (its key next)
+            refresh();
+            grabKeyboardFocus();
+        }
+    };
+    empty_.setText(TRANS("No hotkeys"), dontSendNotification);
+    empty_.setColour(Label::textColourId, colours::dim);
+    addAndMakeVisible(add_);
+    addAndMakeVisible(empty_);
+    setWantsKeyboardFocus(true);
+    model_.addChangeListener(this);
+    refresh();
+}
+
+HotkeysView::~HotkeysView() { model_.removeChangeListener(this); }
+
+void HotkeysView::refresh() {
+    const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+    const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
+    std::string shape = list.dump() + model_.graph()["nodes"].dump() + scenes.dump() + std::to_string(capturing_);
+    for (size_t i = 0; i < list.size() && statusOf; ++i) shape += statusOf(i).toStdString();
+    if (shape == shape_) return;
+    shape_ = shape;
+    rows_.clear();
+    for (size_t i = 0; i < list.size(); ++i) {
+        const Json& h = list[i];
+        auto r = std::make_unique<Row>();
+        const std::string key = h.value("key", ""), action = h.value("action", "");
+        r->key.setButtonText(static_cast<int>(i) == capturing_ ? TRANS("Press keys") : key.empty() ? TRANS("Set key") : String(key).toUpperCase());
+        r->key.setColour(TextButton::buttonColourId, static_cast<int>(i) == capturing_ ? colours::accent.darker(0.3f) : colours::raised);
+        r->key.onClick = [this, i] {
+            capturing_ = capturing_ == static_cast<int>(i) ? -1 : static_cast<int>(i);
+            refresh();
+            grabKeyboardFocus();
+        };
+        int item = 1;
+        for (const char* a : kHotkeyActions) {
+            r->action.addItem(hotkeyActionName(a), item);
+            if (action == a) r->action.setSelectedId(item, dontSendNotification);
+            ++item;
+        }
+        // What it acts on: a strip (mute, talk, cut), a scene, or a pads source and a pad.
+        const bool onStrip = action == "mute" || action == "talk" || action == "cut";
+        item = 1;
+        if (onStrip || action == "pad") {
+            for (const Json& n : model_.graph()["nodes"]) {
+                const bool fits = onStrip ? n["kind"] != "source" : n.value("device", "") == "pads";
+                if (!fits) continue;
+                r->target.addItem(str(n, "name"), item);
+                r->targets.push_back(n["id"]);
+                if (n["id"].get<uint32_t>() == h.value("node", 0u)) r->target.setSelectedId(item, dontSendNotification);
+                ++item;
+            }
+        } else if (action == "scene") {
+            for (const Json& s : scenes) {
+                r->target.addItem(String::fromUTF8(s.get<std::string>().c_str()), item);
+                r->targets.push_back(s);
+                if (s.get<std::string>() == h.value("scene", std::string())) r->target.setSelectedId(item, dontSendNotification);
+                ++item;
+            }
+        }
+        r->target.setVisible(onStrip || action == "pad" || action == "scene");
+        for (int p = 1; p <= 64; ++p) r->pad.addItem(String(p), p);
+        r->pad.setSelectedId(static_cast<int>(h.value("pad", 0u)) + 1, dontSendNotification);
+        r->pad.setVisible(action == "pad");
+        r->status.setColour(Label::textColourId, colours::hot);
+        if (statusOf) r->status.setText(statusOf(i), dontSendNotification);
+        r->remove.setButtonText(TRANS("Remove"));
+        r->remove.onClick = [this, i] {
+            if (capturing_ == static_cast<int>(i)) capturing_ = -1;
+            model_.run(Json{{"cmd", "hotkeyRemove"}, {"index", i}});
+            refresh();
+        };
+        r->action.onChange = [this, i] { set(i); };
+        r->target.onChange = [this, i] { set(i); };
+        r->pad.onChange = [this, i] { set(i); };
+        for (Component* c : std::initializer_list<Component*>{&r->key, &r->action, &r->target, &r->pad, &r->status, &r->remove})
+            r->addChildComponent(c);
+        for (Component* c : std::initializer_list<Component*>{&r->key, &r->action, &r->status, &r->remove}) c->setVisible(true);
+        addAndMakeVisible(*r);
+        rows_.push_back(std::move(r));
+    }
+    empty_.setVisible(rows_.empty());
+    resized();
+}
+
+void HotkeysView::set(size_t index) {
+    if (index >= rows_.size()) return;
+    const Row& r = *rows_[index];
+    const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+    if (index >= list.size()) return;
+    const int a = r.action.getSelectedItemIndex();
+    if (a < 0) return;
+    const std::string action = kHotkeyActions[a];
+    Json h = {{"key", list[index].value("key", "")}, {"action", action}};
+    const bool onStrip = action == "mute" || action == "talk" || action == "cut";
+    const bool sameKind = list[index].value("action", "") == action ||
+                          (onStrip && (list[index]["action"] == "mute" || list[index]["action"] == "talk" || list[index]["action"] == "cut"));
+    const int t = sameKind ? r.target.getSelectedItemIndex() : -1;
+    if (onStrip || action == "pad") {
+        // (another kind of action: its first fitting target)
+        Json node;
+        if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) node = r.targets[static_cast<size_t>(t)];
+        else
+            for (const Json& n : model_.graph()["nodes"])
+                if (onStrip ? n["kind"] != "source" : n.value("device", "") == "pads") {
+                    node = n["id"];
+                    break;
+                }
+        if (node.is_null()) return model_.report((onStrip ? TRANS("Add a channel first") : TRANS("Add a Pads source first")).toStdString());
+        h["node"] = node;
+        if (action == "pad") h["pad"] = std::max(0, r.pad.getSelectedId() - 1);
+    } else if (action == "scene") {
+        const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
+        if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) h["scene"] = r.targets[static_cast<size_t>(t)];
+        else if (!scenes.empty()) h["scene"] = scenes[0];
+        else return model_.report(TRANS("Save a scene first").toStdString());
+    }
+    model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
+    refresh();
+}
+
+bool HotkeysView::keyPressed(const KeyPress& key) {
+    if (capturing_ < 0) return false;
+    const auto index = static_cast<size_t>(capturing_);
+    if (key == KeyPress::escapeKey) {
+        capturing_ = -1;
+        refresh();
+        return true;
+    }
+    if (!GlobalHotkeys::usable(key)) {
+        if (index < rows_.size()) rows_[index]->status.setText(TRANS("Use Ctrl, Alt or F1-F24"), dontSendNotification);
+        return true;
+    }
+    const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+    if (index < list.size()) {
+        Json h = list[index];
+        h["key"] = key.getTextDescription().toStdString();
+        model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
+    }
+    capturing_ = -1;
+    refresh();
+    return true;
+}
+
+void HotkeysView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    add_.setBounds(b.removeFromTop(30).withWidth(150));
+    b.removeFromTop(10);
+    empty_.setBounds(b.removeFromTop(30));
+    for (auto& r : rows_) r->setBounds(b.removeFromTop(38));
+}
+
+void HotkeysView::paint(Graphics& g) { g.fillAll(colours::background); }
+
+Button* HotkeysView::keyButton(size_t row) { return row < rows_.size() ? &rows_[row]->key : nullptr; }
+ComboBox* HotkeysView::actionBox(size_t row) { return row < rows_.size() ? &rows_[row]->action : nullptr; }
+ComboBox* HotkeysView::targetBox(size_t row) { return row < rows_.size() ? &rows_[row]->target : nullptr; }
+ComboBox* HotkeysView::padBox(size_t row) { return row < rows_.size() ? &rows_[row]->pad : nullptr; }
+Label* HotkeysView::statusLabel(size_t row) { return row < rows_.size() ? &rows_[row]->status : nullptr; }
+
 // ---------------------------------------------------------------- SettingsView (General)
 
 SettingsView::SettingsView() {
@@ -2713,13 +2925,14 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
     settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
     settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
     settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
+    settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) { openTool(tool); };
     mixer_.scanTool = plugins_.tool();
@@ -2747,6 +2960,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "audio" && audio_) audio_->refresh();
     if (page == "midi") midi_.refresh();
     if (page == "devices") devices_.refresh();
+    if (page == "hotkeys") hotkeys_.refresh();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {

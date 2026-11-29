@@ -13,6 +13,10 @@
 //   {"cmd":"setOrder","nodes":[N,...]}                 the strips' order (nodes left out follow, by kind)
 //   {"cmd":"setPan","node":N,"pan":P}                  -1..+1, balance (stereo nodes)
 //   {"cmd":"loudnessReset","node":N}                   an output's integrated loudness starts again
+//   {"cmd":"hotkeys"} / {"cmd":"hotkeyAdd","hotkey":H} / {"cmd":"hotkeySet","index":I,"hotkey":H}
+//       / {"cmd":"hotkeyRemove","index":I} / {"cmd":"hotkeyPress","index":I} / {"cmd":"hotkeyRelease","index":I}
+//       H = {key:"ctrl + alt + M", action, node?, scene?, pad?}; actions: "mute" (toggles), "talk" (on while
+//       held), "cut" (off while held), "scene", "pad", "overlay", "mini" (the last two: the console's)
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
 //       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
@@ -154,6 +158,13 @@ private:
     bool replaying_ = false;
     std::map<uint32_t, std::string> colours_;
     std::vector<uint32_t> order_;
+    struct Hotkey {
+        std::string key, action, scene;
+        uint32_t node = 0, pad = 0;
+    };
+    std::vector<Hotkey> hotkeys_;
+    Hotkey hotkeyOf(const Json& j) const;  // checked: throws saying what's wrong
+    static Json hotkeyJson(const Hotkey& h);
     const faider_modifier_descriptor* findModifier(const std::string& id) const;
     // leftOut: given, a plugin that has gone is left out (named there) rather than refused.
     std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out,

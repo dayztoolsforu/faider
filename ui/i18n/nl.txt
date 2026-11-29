@@ -38,6 +38,7 @@ countries: nl be
 "Clear" = "Wissen"
 "Clear its key" = "Key verwijderen"
 "Click where it should go, or click it again to stop." = "Klik waar het heen moet, of klik er nog eens op om te stoppen."
+"Close" = "Sluiten"
 "Colour" = "Kleur"
 "Compressor" = "Compressor"
 "De-esser" = "De-esser"

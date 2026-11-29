@@ -38,6 +38,7 @@ countries: es mx ar co cl pe
 "Clear" = "Borrar"
 "Clear its key" = "Quitar su key"
 "Click where it should go, or click it again to stop." = "Haz clic donde debe ir, o vuelve a hacer clic en él para dejarlo."
+"Close" = "Cerrar"
 "Colour" = "Color"
 "Compressor" = "Compresor"
 "De-esser" = "De-esser"

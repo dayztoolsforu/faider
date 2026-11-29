@@ -38,6 +38,7 @@ countries: de at ch
 "Clear" = "Löschen"
 "Clear its key" = "Key entfernen"
 "Click where it should go, or click it again to stop." = "Klicke an, wohin es gehen soll, oder klicke es noch einmal an, um abzubrechen."
+"Close" = "Schließen"
 "Colour" = "Farbe"
 "Compressor" = "Kompressor"
 "De-esser" = "De-Esser"

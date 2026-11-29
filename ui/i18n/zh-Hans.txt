@@ -38,6 +38,7 @@ countries: cn sg
 "Clear" = "清除"
 "Clear its key" = "清除其侧链"
 "Click where it should go, or click it again to stop." = "点击要送往的地方，或再次点击它以取消。"
+"Close" = "关闭"
 "Colour" = "颜色"
 "Compressor" = "压缩器"
 "De-esser" = "齿音消除"

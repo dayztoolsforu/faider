@@ -190,13 +190,19 @@ void console() {
     }
     CHECK(main.editors().count() == 0);
 
-    // The strip's features: FX opens its sections in a popout (caught here, so nothing opens).
+    // The strip's features: FX slides its sections out beside it, in the desk (nothing floats: no
+    // popout is asked for); the strips to its right move over to make room.
     std::unique_ptr<Component> popout;
     main.mixer().showPopout = [&](std::unique_ptr<Component> c, Rectangle<int>) { popout = std::move(c); };
     CHECK(main.mixer().fxButton(voice) != nullptr && main.mixer().fxButton(voice)->getButtonText() == "FX");
+    const int speakersWas = main.mixer().nodeBounds(speakers).getX();
     main.mixer().fxButton(voice)->onClick();
-    auto* sections = dynamic_cast<ui::StackView*>(popout.get());
-    CHECK(sections != nullptr && model.selected() == voice);
+    main.mixer().settle();
+    auto* sections = main.mixer().drawer();
+    CHECK(sections != nullptr && popout == nullptr && model.selected() == voice && main.mixer().drawerNode() == voice);
+    CHECK(sections && sections->getParentComponent() != nullptr && sections->getWidth() == 470);
+    CHECK(main.mixer().nodeBounds(speakers).getX() >= speakersWas + 470);
+    CHECK(main.mixer().fxButton(voice)->getToggleState() && sections && sections->closeButton().isVisible());
     if (!sections) return;
     CHECK(sections->target() == voice);
     model.select(speakers);  // the popout stays on its strip whatever's selected
@@ -305,6 +311,19 @@ void console() {
         for (uint32_t n : {stream, musicCh, music}) model.removeNode(n);
         model.dispatchPendingMessages();
     }
+
+    // FX again: the sections slide back and the strips close up; Close in their header does the same.
+    main.mixer().fxButton(voice)->onClick();
+    main.mixer().settle();
+    CHECK(main.mixer().drawer() == nullptr && main.mixer().nodeBounds(speakers).getX() == speakersWas);
+    CHECK(!main.mixer().fxButton(voice)->getToggleState());
+    main.mixer().fxButton(voice)->onClick();
+    main.mixer().settle();
+    CHECK(main.mixer().drawer() != nullptr);
+    if (main.mixer().drawer()) main.mixer().drawer()->closeButton().onClick();
+    main.mixer().settle();
+    CHECK(main.mixer().drawer() == nullptr);
+    sections = nullptr;
 
     // The tools: from the Tools menu, each in a window of its own (caught here, so none opens).
     {

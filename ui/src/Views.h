@@ -73,6 +73,8 @@ private:
 // there already, taken away). Each strip's sections open from its FX button, and a Pads or Tape
 // source's controls open from the source. The tools (devices, plugins, MIDI, settings) are in the
 // Tools menu.
+class StackView;
+
 class MixerView : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener, private juce::Timer {
 public:
     explicit MixerView(Model& model, Editors* editors = nullptr);
@@ -120,8 +122,13 @@ public:
     void showStripMenu(uint32_t node);
     // Meters and loudness read again (the view's timer does it 30 times a second).
     void updateMeters();
-    // A strip's features: its sections in a popout beside it.
+    // A strip's features: its sections slide out beside it, inside the desk (the strips to its right
+    // move over); pressing FX again, or Close, slides them back. One strip's at a time.
     void openSections(uint32_t node);
+    void closeSections();
+    StackView* drawer() { return drawer_.get(); }  // the sections slid out, or null
+    uint32_t drawerNode() const { return drawerNode_; }
+    void settle();  // the slide finished at once (checks; the timer otherwise does it over ~150 ms)
     // A Pads or Tape source's controls in a popout beside it.
     void openPlayer(uint32_t node);
     // How a popout is shown (a CallOutBox by default; checks catch it instead, so nothing opens).
@@ -152,6 +159,10 @@ private:
     struct Palette;
     struct Scan;
     std::unique_ptr<Palette> palette_;
+    std::unique_ptr<StackView> drawer_;
+    uint32_t drawerNode_ = 0;
+    float drawerShown_ = 0.0f, drawerTarget_ = 0.0f;  // 0 shut .. 1 open
+    void stepDrawer(float by);
     std::vector<std::unique_ptr<Scan>> scans_;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
@@ -198,6 +209,9 @@ public:
     size_t slotCount() const { return slots_.size(); }
     size_t editorsOpen() const { return editors_->count(); }
     void closeEditors() { editors_->closeAll(); }
+    // A Close button in its header, for when it slides out of the desk.
+    void setOnClose(std::function<void()> close);
+    juce::Button& closeButton() { return close_; }
 
 private:
     struct Slot;
@@ -209,7 +223,8 @@ private:
     Editors* editors_;
     juce::Label title_;
     juce::ComboBox add_, preset_, key_;
-    juce::TextButton remove_;
+    juce::TextButton remove_, close_;
+    std::function<void()> onClose_;
     juce::Viewport viewport_;
     juce::Component content_;
     std::vector<std::unique_ptr<Slot>> slots_;

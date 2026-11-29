@@ -221,6 +221,7 @@ constexpr int kSourceWidth = 150;  // a source's block
 constexpr int kSourceHeight = 46;
 constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
 constexpr int kTrack = 9;          // between the tracks the wires run along
+constexpr int kDrawerWidth = 470;  // a strip's sections, slid out beside it
 
 // A jack: where a wire leaves (or arrives). Click an output jack to start a route.
 struct Jack : Component, SettableTooltipClient {
@@ -539,7 +540,8 @@ struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
         signature = sig;
         all.clear();
         for (const Json& m : mods) {
-            String tag = m.value("builtin", true) ? String() : str(m, "format").toUpperCase();
+            const String format = str(m, "format");
+            String tag = m.value("builtin", true) ? String() : format == "extension" ? String("EXT") : format.toUpperCase();
             all.push_back({m["id"], TRANS(str(m, "name")), tag});
         }
         filter();
@@ -1004,6 +1006,11 @@ MixerView::~MixerView() {
 
 void MixerView::rebuild() {
     updateHistory();
+    if (drawerNode_ && !model_.node(drawerNode_)) {  // (its strip removed: the sections go too)
+        drawer_.reset();
+        drawerNode_ = 0;
+        drawerShown_ = drawerTarget_ = 0.0f;
+    }
     if (palette_) palette_->refresh();
     if (armed_ && !model_.node(armed_)) armed_ = 0;
     // The strips: channels, then buses, then outputs, each kind in the chosen order.
@@ -1093,6 +1100,8 @@ void MixerView::rebuild() {
         s->fx.setColour(TextButton::buttonColourId, colours::raised.brighter(0.1f));
         const uint32_t pick = n["id"];
         s->fx.onClick = [this, pick] { openSections(pick); };
+        s->fx.setColour(TextButton::buttonOnColourId, colours::accent);
+        s->fx.setToggleState(drawerNode_ == pick && drawerTarget_ > 0.0f, dontSendNotification);
         // A click on the strip picks it, or, with a route started, ends the route here.
         s->onPick = [this, pick] {
             if (armed_ && armed_ != pick) click(pick);
@@ -1201,14 +1210,18 @@ void MixerView::layOut() {
     for (const auto& [kind, title] : kinds) {
         desk_->groupX[kind] = x;
         int count = 0;
+        int at = x;
         for (auto& s : strips_)
             if (s->kind == kind) {
-                s->setBounds(x + count * (kStripWidth + 2), 0, kStripWidth, 400);
+                s->setBounds(at, 0, kStripWidth, 400);
+                at += kStripWidth + 2;
                 ++count;
+                // The sections slid out of this strip: the room for them, beside it.
+                if (drawer_ && s->id == drawerNode_) at += static_cast<int>(std::round(drawerShown_ * (kDrawerWidth + 6)));
             }
         if (count == 0) continue;
-        desk_->groups.push_back({title, x, count * (kStripWidth + 2)});
-        x += count * (kStripWidth + 2) + kGroupGap;
+        desk_->groups.push_back({title, x, at - x});
+        x = at + kGroupGap;
     }
 
     // The tracks: the shortest wires nearest the strips; each goes on the lowest track where it
@@ -1243,6 +1256,12 @@ void MixerView::layOut() {
         y += kSourceHeight + 8;
     }
     for (auto& s : strips_) s->setBounds(s->getX(), stripTop_, kStripWidth, std::max(300, height - stripTop_ - 8));
+    if (drawer_)
+        if (auto* v = view(drawerNode_)) {
+            const int width = static_cast<int>(std::round(drawerShown_ * kDrawerWidth));
+            drawer_->setVisible(width > 8);
+            drawer_->setBounds(v->getRight() + 4, stripTop_, std::max(1, width), v->getHeight());
+        }
     desk_->setSize(std::max(x, viewport_.getMaximumVisibleWidth()), std::max(height, y + 8));
     wires_->setBounds(desk_->getLocalBounds());
     wires_->repaint();
@@ -1294,16 +1313,40 @@ void MixerView::updateSections(Strip& s) {
 }
 
 void MixerView::openSections(uint32_t node) {
+    if (drawerNode_ == node && drawerTarget_ > 0.0f) return closeSections();  // (FX again: shut)
     model_.select(node);
-    auto content = std::make_unique<StackView>(model_, node, editors_);
-    const int height = std::min(720, std::max(320, getTopLevelComponent() ? getTopLevelComponent()->getHeight() - 60 : 640));
-    content->setSize(470, height);
-    Rectangle<int> area;
-    if (auto* b = fxButton(node)) area = b->getScreenBounds();
-    if (showPopout) showPopout(std::move(content), area);
-    else CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
+    drawer_ = std::make_unique<StackView>(model_, node, editors_);
+    drawer_->setOnClose([this] { closeSections(); });
+    desk_->addAndMakeVisible(*drawer_);
+    wires_->toFront(false);
+    // Another strip's open: this one's comes out already open (no slide from shut).
+    drawerShown_ = drawerNode_ && drawerTarget_ > 0.0f ? 1.0f : 0.0f;
+    drawerNode_ = node;
+    drawerTarget_ = 1.0f;
+    for (auto& s : strips_) s->fx.setToggleState(s->id == node, dontSendNotification);
+    layOut();
+    // Shown whole: scrolled to if it would be off to the right.
+    if (auto* v = view(node))
+        if (v->getRight() + kDrawerWidth > viewport_.getViewPositionX() + viewport_.getViewWidth())
+            viewport_.setViewPosition(std::max(0, v->getX() - 20), 0);
 }
 
+void MixerView::closeSections() {
+    drawerTarget_ = 0.0f;
+    for (auto& s : strips_) s->fx.setToggleState(false, dontSendNotification);
+}
+
+void MixerView::stepDrawer(float by) {
+    if (!drawer_ || drawerShown_ == drawerTarget_) return;
+    drawerShown_ = drawerTarget_ > drawerShown_ ? std::min(drawerTarget_, drawerShown_ + by) : std::max(drawerTarget_, drawerShown_ - by);
+    if (drawerShown_ <= 0.0f) {  // shut: gone
+        drawer_.reset();
+        drawerNode_ = 0;
+    }
+    layOut();
+}
+
+void MixerView::settle() { stepDrawer(1.0f); }
 void MixerView::openPlayer(uint32_t node) {
     const auto n = model_.node(node);
     if (!n) return;
@@ -1364,6 +1407,7 @@ void MixerView::timerCallback() {
     // A scene gliding moves faders the model hasn't seen: read them again while it does.
     if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
     pollScans();
+    stepDrawer(0.25f);  // (a slide in progress: about 150 ms open or shut)
     updateMeters();
 }
 
@@ -1473,6 +1517,11 @@ StackView::StackView(Model& model, uint32_t node, Editors* editors)
     title_.setFont(Font(FontOptions(18.0f, Font::bold)));
     addAndMakeVisible(title_);
     remove_.setButtonText(TRANS("Remove node"));
+    close_.setButtonText(TRANS("Close"));
+    close_.onClick = [this] {
+        if (onClose_) onClose_();
+    };
+    addChildComponent(close_);
     add_.setTextWhenNothingSelected(TRANS("Add section..."));
     preset_.setTextWhenNothingSelected(TRANS("Preset..."));
     key_.setTextWhenNothingSelected(TRANS("Key: none"));
@@ -1505,6 +1554,12 @@ StackView::StackView(Model& model, uint32_t node, Editors* editors)
 }
 
 StackView::~StackView() { model_.removeChangeListener(this); }
+
+void StackView::setOnClose(std::function<void()> close) {
+    onClose_ = std::move(close);
+    close_.setVisible(onClose_ != nullptr);
+    resized();
+}
 
 void StackView::rebuild() {
     const uint32_t node = target();
@@ -1633,6 +1688,10 @@ void StackView::rebuild() {
 void StackView::resized() {
     auto b = getLocalBounds().reduced(8);
     auto head = b.removeFromTop(28);
+    if (close_.isVisible()) {
+        close_.setBounds(head.removeFromRight(70));
+        head.removeFromRight(6);
+    }
     remove_.setBounds(head.removeFromRight(110));
     title_.setBounds(head);
     auto row = b.removeFromTop(30).reduced(0, 3);

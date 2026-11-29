@@ -38,6 +38,7 @@ countries: se fi
 "Clear" = "Rensa"
 "Clear its key" = "Ta bort dess key"
 "Click where it should go, or click it again to stop." = "Klicka där det ska hamna, eller klicka på det igen för att avbryta."
+"Close" = "Stäng"
 "Colour" = "Färg"
 "Compressor" = "Kompressor"
 "De-esser" = "De-esser"

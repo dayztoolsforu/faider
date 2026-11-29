@@ -60,7 +60,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   a strip's output jack), then a strip, to connect or disconnect them. Sources can go straight into
   buses and outputs, and any number of inputs can feed a bus or an output. Sources and strips can be
   dragged into a new order.
-- Small-format strips: name, FX (its sections, in a popout), pan, meter, fader, mute and record.
+- Small-format strips: name, FX (its sections, which slide out beside the strip inside the desk;
+  the strips to its right move over), pan, meter, fader, mute and record.
   They can be renamed, coloured, keyed and dragged into order among their kind.
 - Adding sections by drag and drop: the Sections list beside the desk (built-ins, extensions and
   plugins, with a search) drags onto a strip; plugin files (.vst3, .clap, .lv2) dropped from

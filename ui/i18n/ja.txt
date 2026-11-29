@@ -38,6 +38,7 @@ countries: ja
 "Clear" = "解除"
 "Clear its key" = "キーを外す"
 "Click where it should go, or click it again to stop." = "送り先をクリックしてください。もう一度クリックするとやめます。"
+"Close" = "閉じる"
 "Colour" = "色"
 "Compressor" = "コンプレッサー"
 "De-esser" = "ディエッサー"

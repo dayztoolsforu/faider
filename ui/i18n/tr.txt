@@ -38,6 +38,7 @@ countries: tr
 "Clear" = "Temizle"
 "Clear its key" = "Anahtarını kaldır"
 "Click where it should go, or click it again to stop." = "Gitmesi gereken yere tıkla ya da vazgeçmek için ona yeniden tıkla."
+"Close" = "Kapat"
 "Colour" = "Renk"
 "Compressor" = "Kompresör"
 "De-esser" = "De-esser"

@@ -38,6 +38,7 @@ countries: it ch
 "Clear" = "Cancella"
 "Clear its key" = "Togli la sua chiave"
 "Click where it should go, or click it again to stop." = "Fai clic dove deve andare, oppure fai di nuovo clic su di esso per smettere."
+"Close" = "Chiudi"
 "Colour" = "Colore"
 "Compressor" = "Compressore"
 "De-esser" = "De-esser"

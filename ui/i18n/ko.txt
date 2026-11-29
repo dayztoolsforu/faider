@@ -38,6 +38,7 @@ countries: ko
 "Clear" = "지우기"
 "Clear its key" = "키 해제"
 "Click where it should go, or click it again to stop." = "보낼 곳을 클릭하세요. 다시 클릭하면 취소됩니다."
+"Close" = "닫기"
 "Colour" = "색"
 "Compressor" = "컴프레서"
 "De-esser" = "디에서"

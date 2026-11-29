@@ -1,6 +1,7 @@
 #include "Views.h"
 
 #include "Language.h"
+#include "Settings.h"
 
 #include <cmath>
 #include <optional>
@@ -748,13 +749,14 @@ MixerView::MixerView(Model& model, Editors* editors)
     addOutput_.onClick = [this] { showAddMenu("output"); };
     tools_.onClick = [this] {
         PopupMenu menu;
+        menu.addItem(5, TRANS("Audio"));
         menu.addItem(1, TRANS("Devices"));
         menu.addItem(2, TRANS("Plugins"));
         menu.addItem(3, TRANS("MIDI"));
         menu.addItem(4, TRANS("Settings"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings"};
-            if (r > 0 && r < 5 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio"};
+            if (r > 0 && r < 6 && onTool) onTool(names[r]);
         });
     };
     for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &scene_, &glide_,
@@ -2347,6 +2349,245 @@ void TapeView::resized() {
 
 void TapeView::paint(Graphics& g) { g.fillAll(colours::background); }
 
+// ---------------------------------------------------------------- AudioView
+
+namespace {
+void sectionTitle(Label& l, const String& text) {
+    l.setText(text, dontSendNotification);
+    l.setFont(Font(FontOptions(12.0f, Font::bold)));
+    l.setColour(Label::textColourId, colours::dim);
+}
+}  // namespace
+
+AudioView::AudioView(AudioSystem& system) : system_(system) {
+    sectionTitle(clockTitle_, TRANS("CLOCK"));
+    sectionTitle(streamsTitle_, TRANS("STREAMS"));
+    sectionTitle(cableTitle_, TRANS("VB-CABLE  (the mic apps hear)"));
+    rateLabel_.setText(TRANS("Rate"), dontSendNotification);
+    blockLabel_.setText(TRANS("Block"), dontSendNotification);
+    asioLabel_.setText(TRANS("Buffer"), dontSendNotification);
+    for (Label* l : {&rateLabel_, &blockLabel_, &asioLabel_}) l->setJustificationType(Justification::centredRight);
+    note_.setColour(Label::textColourId, colours::dim);
+    cableNote_.setColour(Label::textColourId, colours::dim);
+    clock_.setTooltip(TRANS("What runs the audio: a playback device, an ASIO interface, or the built-in clock. Used from the next start."));
+
+    // What runs the audio: the one chosen before (settings), else what runs it now.
+    clocks_ = system_.clocks();
+    const String chosen = settings::get("clock", String::fromUTF8(system_.clockKeyNow().c_str()));
+    int item = 1;
+    for (const auto& c : clocks_) {
+        clock_.addItem(String::fromUTF8(c.label.c_str()), item);
+        if (chosen == String::fromUTF8(c.key.c_str())) clock_.setSelectedId(item, dontSendNotification);
+        ++item;
+    }
+    for (int r : {44100, 48000, 88200, 96000}) rate_.addItem(String(r) + " Hz", r);
+    for (int b : {64, 128, 256, 480, 512, 1024}) block_.addItem(String(b), b);
+    rate_.setSelectedId(settings::getInt("builtinRate", 48000), dontSendNotification);
+    block_.setSelectedId(settings::getInt("builtinBlock", 480), dontSendNotification);
+    clock_.onChange = [this] { choose(); };
+    rate_.onChange = [this] {
+        settings::set("builtinRate", rate_.getSelectedId());
+        choose();
+    };
+    block_.onChange = [this] {
+        settings::set("builtinBlock", block_.getSelectedId());
+        choose();
+    };
+    asioBuffer_.onChange = [this] {
+        if (asioBuffer_.getSelectedId() > 0) settings::set("asioBuffer", asioBuffer_.getSelectedId());
+        choose();
+    };
+    panel_.setButtonText(TRANS("Driver control panel"));
+    panel_.setTooltip(TRANS("The ASIO driver's own settings: its buffer, clock source and inputs, as its maker set them out."));
+    panel_.onClick = [this] {
+        if (!system_.asioControlPanel()) note_.setText(TRANS("The driver didn't open its control panel."), dontSendNotification);
+    };
+    restart_.setButtonText(TRANS("Restart now"));
+    restart_.onClick = [this] { system_.restart(); };
+
+    // VB-CABLE: its rate and most latency, as its own settings.
+    for (int r : {44100, 48000, 88200, 96000, 176400, 192000}) cableRate_.addItem(String(r) + " Hz", r);
+    for (int s : {512, 1024, 2048, 3072, 4096, 5120, 6144, 7168}) cableLatency_.addItem(TRANS("%1 samples max").replace("%1", String(s)), s);
+    cableRate_.onChange = [this] { updateCable(); };
+    cableLatency_.onChange = [this] { updateCable(); };
+    cableApply_.setButtonText(TRANS("Apply"));
+    cableApply_.setTooltip(TRANS("Windows asks an administrator to approve it; the cable restarts with the new settings."));
+    cableApply_.onClick = [this] {
+        bool restarted = false;
+        std::string why;
+        if (!system_.applyCable(cableRate_.getSelectedId(), cableLatency_.getSelectedId(), restarted, why)) {
+            cableNote_.setText(TRANS("Nothing changed: %1").replace("%1", String::fromUTF8(why.c_str())), dontSendNotification);
+            return;
+        }
+        cableNote_.setText(restarted ? TRANS("Applying...") : TRANS("Applying...  Restart Windows to finish."), dontSendNotification);
+        cableApply_.setEnabled(false);
+        cableChecks_ = 30;  // (watched for a while: when the values land, it says so)
+    };
+
+    for (Component* c : std::initializer_list<Component*>{&clockTitle_, &streamsTitle_, &cableTitle_, &note_, &cableNote_, &rateLabel_, &blockLabel_,
+                                                          &asioLabel_, &clock_, &rate_, &block_, &asioBuffer_, &cableRate_, &cableLatency_, &panel_,
+                                                          &restart_, &cableApply_})
+        addAndMakeVisible(c);
+    refresh();
+    startTimer(500);
+}
+
+AudioView::~AudioView() = default;
+
+void AudioView::choose() {
+    const int i = clock_.getSelectedItemIndex();
+    if (i >= 0 && static_cast<size_t>(i) < clocks_.size()) settings::set("clock", String::fromUTF8(clocks_[static_cast<size_t>(i)].key.c_str()));
+    note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())) + " " +
+                      TRANS("The new choice is used from the next start."),
+                  dontSendNotification);
+    restart_.setVisible(true);
+    refresh();
+}
+
+void AudioView::refresh() {
+    const int i = clock_.getSelectedItemIndex();
+    const std::string key = i >= 0 && static_cast<size_t>(i) < clocks_.size() ? clocks_[static_cast<size_t>(i)].key : std::string();
+    const bool builtin = key == "builtin", asio = key.rfind("asio:", 0) == 0;
+    for (Component* c : std::initializer_list<Component*>{&rateLabel_, &rate_, &blockLabel_, &block_}) c->setVisible(builtin);
+    asioLabel_.setVisible(asio);
+    asioBuffer_.setVisible(asio);
+    panel_.setVisible(asio);
+    // ASIO's sizes are the driver's own: known while it runs.
+    const auto sizes = system_.asioBufferSizes();
+    const bool running = asio && key == system_.clockKeyNow() && !sizes.empty();
+    if (running && asioBuffer_.getNumItems() != static_cast<int>(sizes.size())) {
+        asioBuffer_.clear(dontSendNotification);
+        for (uint32_t s : sizes) asioBuffer_.addItem(String(static_cast<int>(s)), static_cast<int>(s));
+        asioBuffer_.setSelectedId(settings::getInt("asioBuffer", static_cast<int>(system_.asioBufferNow())), dontSendNotification);
+        if (asioBuffer_.getSelectedId() == 0) asioBuffer_.setSelectedId(static_cast<int>(system_.asioBufferNow()), dontSendNotification);
+    }
+    asioBuffer_.setEnabled(running);
+    asioBuffer_.setTextWhenNothingSelected(TRANS("Its sizes show once it runs"));
+    panel_.setEnabled(running);
+    if (!restart_.isVisible()) note_.setText(TRANS("Now: %1.").replace("%1", String::fromUTF8(system_.clockNow().c_str())), dontSendNotification);
+
+    cable_ = system_.cable();
+    for (ComboBox* c : {&cableRate_, &cableLatency_}) c->setEnabled(cable_.installed);
+    if (!cable_.installed) {
+        cableApply_.setEnabled(false);
+        cableNote_.setText(TRANS("VB-CABLE isn't installed."), dontSendNotification);
+    } else if (cableChecks_ == 0) {
+        if (cableRate_.indexOfItemId(cable_.sampleRate) < 0) cableRate_.addItem(String(cable_.sampleRate) + " Hz", cable_.sampleRate);
+        if (cableLatency_.indexOfItemId(cable_.latency) < 0)
+            cableLatency_.addItem(TRANS("%1 samples max").replace("%1", String(cable_.latency)), cable_.latency);
+        if (cableRate_.getSelectedId() == 0) cableRate_.setSelectedId(cable_.sampleRate, dontSendNotification);
+        if (cableLatency_.getSelectedId() == 0) cableLatency_.setSelectedId(cable_.latency, dontSendNotification);
+        updateCable();
+    }
+    streams_ = system_.streams();
+    resized();
+    repaint();
+}
+
+void AudioView::updateCable() {
+    if (!cable_.installed || cableChecks_ > 0) return;
+    const bool changed = cableRate_.getSelectedId() != cable_.sampleRate || cableLatency_.getSelectedId() != cable_.latency;
+    cableApply_.setEnabled(changed);
+    cableNote_.setText(changed ? TRANS("Not applied yet.")
+                               : TRANS("Current: %1 Hz, %2 samples max.").replace("%1", String(cable_.sampleRate)).replace("%2", String(cable_.latency)),
+                       dontSendNotification);
+}
+
+void AudioView::timerCallback() {
+    if (cableChecks_ > 0) {  // an Apply: has it landed?
+        const auto now = system_.cable();
+        if ((now.sampleRate == cableRate_.getSelectedId() && now.latency == cableLatency_.getSelectedId()) || --cableChecks_ == 0) {
+            const bool landed = now.sampleRate == cableRate_.getSelectedId() && now.latency == cableLatency_.getSelectedId();
+            cableChecks_ = 0;
+            cable_ = now;
+            updateCable();
+            if (landed)
+                cableNote_.setText(TRANS("Applied: %1 Hz, %2 samples max.").replace("%1", String(now.sampleRate)).replace("%2", String(now.latency)),
+                                   dontSendNotification);
+        }
+    }
+    streams_ = system_.streams();
+    repaint(streamsArea_);
+}
+
+void AudioView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    clockTitle_.setBounds(b.removeFromTop(18));
+    auto row = b.removeFromTop(28);
+    clock_.setBounds(row.removeFromLeft(380));
+    row.removeFromLeft(8);
+    if (rate_.isVisible()) {
+        rateLabel_.setBounds(row.removeFromLeft(50));
+        rate_.setBounds(row.removeFromLeft(110));
+        blockLabel_.setBounds(row.removeFromLeft(56));
+        block_.setBounds(row.removeFromLeft(80));
+    }
+    if (asioBuffer_.isVisible()) {
+        asioLabel_.setBounds(row.removeFromLeft(60));
+        asioBuffer_.setBounds(row.removeFromLeft(170));
+        row.removeFromLeft(8);
+        panel_.setBounds(row.removeFromLeft(170));
+    }
+    b.removeFromTop(4);
+    auto noteRow = b.removeFromTop(26);
+    if (restart_.isVisible()) restart_.setBounds(noteRow.removeFromRight(120));
+    note_.setBounds(noteRow);
+    b.removeFromTop(10);
+    // VB-CABLE at the bottom; the streams fill what's between.
+    auto cable = b.removeFromBottom(58);
+    cableTitle_.setBounds(cable.removeFromTop(18));
+    auto crow = cable.removeFromTop(28);
+    cableRate_.setBounds(crow.removeFromLeft(130));
+    crow.removeFromLeft(6);
+    cableLatency_.setBounds(crow.removeFromLeft(170));
+    crow.removeFromLeft(6);
+    cableApply_.setBounds(crow.removeFromLeft(90));
+    crow.removeFromLeft(10);
+    cableNote_.setBounds(crow);
+    b.removeFromBottom(10);
+    streamsTitle_.setBounds(b.removeFromTop(18));
+    streamsArea_ = b;
+}
+
+void AudioView::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    // The streams: each open device, which way, how its buffer is doing.
+    auto area = streamsArea_;
+    g.setColour(colours::panel);
+    g.fillRoundedRectangle(area.toFloat(), 4.0f);
+    area.reduce(8, 4);
+    const std::pair<String, int> columns[] = {{TRANS("Stream"), 200}, {TRANS("Device"), 250}, {TRANS("Dir"), 50},
+                                              {TRANS("Drift"), 90},   {TRANS("Under / over / resync"), 170}, {TRANS("State"), 0}};
+    auto rowAt = [&](int r) { return Rectangle<int>(area.getX(), area.getY() + r * 22, area.getWidth(), 22); };
+    auto cells = [&](Rectangle<int> row, const std::array<String, 6>& texts) {
+        for (size_t c = 0; c < 6; ++c) {
+            const int w = columns[c].second ? columns[c].second : row.getWidth();
+            g.drawText(texts[c], row.removeFromLeft(w).reduced(2, 0), Justification::centredLeft, true);
+        }
+    };
+    g.setFont(Font(FontOptions(12.0f, Font::bold)));
+    g.setColour(colours::dim);
+    cells(rowAt(0), {columns[0].first, columns[1].first, columns[2].first, columns[3].first, columns[4].first, columns[5].first});
+    g.setFont(Font(FontOptions(13.0f)));
+    if (streams_.empty()) {
+        g.drawText(TRANS("No devices open yet: they open as sources and outputs use them."), rowAt(1), Justification::centredLeft);
+        return;
+    }
+    int r = 1;
+    for (const auto& s : streams_) {
+        const bool trouble = !s.open || s.lost || s.underruns || s.overruns || s.resyncs;
+        g.setColour(trouble ? colours::hot : colours::text);
+        const String state = !s.open ? String::fromUTF8(s.error.c_str()) : s.lost ? TRANS("lost") : s.direct ? TRANS("on the clock") : TRANS("ok");
+        cells(rowAt(r++), {String::fromUTF8(s.name.c_str()), String::fromUTF8(s.device.c_str()), s.input ? TRANS("in") : TRANS("out"),
+                           s.direct || !s.open ? String() : String(s.ppm, 1) + " ppm",
+                           s.direct || !s.open ? String()
+                                               : String(static_cast<int>(s.underruns)) + " / " + String(static_cast<int>(s.overruns)) + " / " +
+                                                     String(static_cast<int>(s.resyncs)),
+                           state});
+        if (rowAt(r).getBottom() > area.getBottom()) break;
+    }
+}
+
 // ---------------------------------------------------------------- SettingsView
 
 SettingsView::SettingsView() {
@@ -2398,6 +2639,7 @@ struct MainComponent::ToolWindow : DocumentWindow {
 };
 
 Rectangle<int> MainComponent::toolSize(const String& tool) {
+    if (tool == "audio") return {0, 0, 980, 620};
     if (tool == "devices") return {0, 0, 980, 460};
     if (tool == "plugins") return {0, 0, 820, 520};
     if (tool == "midi") return {0, 0, 900, 420};
@@ -2405,10 +2647,11 @@ Rectangle<int> MainComponent::toolSize(const String& tool) {
 }
 
 Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
-    Component* view = tool == "devices" ? static_cast<Component*>(&devices_)
-                      : tool == "plugins" ? static_cast<Component*>(&plugins_)
-                      : tool == "midi"    ? static_cast<Component*>(&midi_)
-                                          : static_cast<Component*>(&settings_);
+    Component* view = tool == "devices"            ? static_cast<Component*>(&devices_)
+                      : tool == "plugins"          ? static_cast<Component*>(&plugins_)
+                      : tool == "midi"             ? static_cast<Component*>(&midi_)
+                      : tool == "audio" && audio_  ? static_cast<Component*>(audio_.get())
+                                                   : static_cast<Component*>(&settings_);
     ToolWindow window(tool, tool, *view, toolSize(tool), false);  // (never on the desktop: nothing shows)
     const auto size = window.getContentComponent()->getBounds();
     window.clearContentComponent();
@@ -2447,13 +2690,22 @@ MainComponent::~MainComponent() {
 }
 
 void MainComponent::openTool(const String& tool) {
-    Component* view = tool == "devices" ? static_cast<Component*>(&devices_)
-                      : tool == "plugins" ? static_cast<Component*>(&plugins_)
-                      : tool == "midi"    ? static_cast<Component*>(&midi_)
+    Component* view = tool == "devices"  ? static_cast<Component*>(&devices_)
+                      : tool == "plugins"  ? static_cast<Component*>(&plugins_)
+                      : tool == "midi"     ? static_cast<Component*>(&midi_)
                       : tool == "settings" ? static_cast<Component*>(&settings_)
+                      : tool == "audio"    ? static_cast<Component*>(audio_.get())
                                            : nullptr;
-    if (!view) return;
-    const String title = tool == "devices" ? TRANS("Devices") : tool == "plugins" ? TRANS("Plugins") : tool == "midi" ? TRANS("MIDI") : TRANS("Settings");
+    if (!view) {
+        if (tool == "audio") model_.report(TRANS("The audio tool isn't available here.").toStdString());
+        return;
+    }
+    if (tool == "audio") audio_->refresh();
+    const String title = tool == "devices" ? TRANS("Devices")
+                         : tool == "plugins" ? TRANS("Plugins")
+                         : tool == "midi"    ? TRANS("MIDI")
+                         : tool == "audio"   ? TRANS("Audio")
+                                             : TRANS("Settings");
     if (tool == "midi") midi_.refresh();
     if (tool == "devices") devices_.refresh();
     if (showTool) return showTool(*view, title);
@@ -2465,6 +2717,11 @@ void MainComponent::openTool(const String& tool) {
         }
     tools_.push_back(std::make_unique<ToolWindow>(tool, title, *view, toolSize(tool)));
     tools_.back()->setVisible(true);
+}
+
+void MainComponent::setAudioSystem(AudioSystem* system) {
+    audio_ = system ? std::make_unique<AudioView>(*system) : nullptr;
+    if (audio_) audio_->setSize(toolSize("audio").getWidth(), toolSize("audio").getHeight());
 }
 
 void MainComponent::changeListenerCallback(ChangeBroadcaster*) {

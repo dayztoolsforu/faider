@@ -76,6 +76,12 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Adding an app as a source: the apps using audio now are listed by their own names ("Spotify",
   "Discord"), one each; typing a name is still there for an app that isn't running yet. The same
   list is {"cmd":"apps"} in the control protocol.
+- Tools > Audio: what runs the audio (Windows' default playback device, a chosen playback device, an
+  ASIO interface or the built-in clock, with its rate and block), the ASIO buffer and the driver's
+  own control panel, every open stream's health (drift, under/over/resync, lost), and VB-CABLE's
+  sample rate and latency (applied with an administrator's approval). A new clock or buffer is used
+  from the next start; Restart now does it at once. If the chosen clock can't start, Faider falls
+  back to the default device, then the built-in clock, and says so.
 - Pads and Tape open from their source. Devices, Plugins, MIDI and Settings are tools, each in its
   own window from the Tools menu.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs

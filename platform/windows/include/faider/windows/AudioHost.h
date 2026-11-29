@@ -36,8 +36,15 @@ public:
     bool start(const std::string& masterId, std::string& error);
     // No device: the built-in clock at this rate and block size.
     bool startBuiltIn(double rate, uint32_t block, std::string& error);
-    // An ASIO driver (asioDrivers() lists them).
-    bool startAsio(const std::string& driverName, std::string& error);
+    // An ASIO driver (asioDrivers() lists them), at a buffer size it takes (0: its own preferred).
+    bool startAsio(const std::string& driverName, std::string& error, uint32_t bufferFrames = 0);
+    // ASIO, while it's the clock: the buffer sizes its driver takes, and its own settings window.
+    std::vector<uint32_t> asioBufferSizes() const { return clock_ == Clock::Asio ? asio_.bufferSizes() : std::vector<uint32_t>{}; }
+    uint32_t asioPreferredFrames() const { return clock_ == Clock::Asio ? asio_.preferredFrames() : 0; }
+    bool asioControlPanel() { return clock_ == Clock::Asio && asio_.controlPanel(); }
+    const std::string& asioDriver() const { return asioDriver_; }
+    // The playback device the engine runs on (empty: Windows' default, or not a device clock).
+    const std::string& masterId() const { return masterId_; }
     void stop();
 
     bool running() const { return engine_ != nullptr; }
@@ -108,6 +115,7 @@ private:
 
     // ASIO
     AsioDevice asio_;
+    std::string asioDriver_;
     std::shared_ptr<AsioFrame> asioFrame_;
 
     std::vector<std::weak_ptr<DeviceInput>> inputs_;

@@ -5,6 +5,7 @@
 
 #include "Check.h"
 #include "faider/devices/DeviceControl.h"
+#include "faider/windows/Cable.h"
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 
@@ -88,6 +89,16 @@ int main() {
         std::printf("%zu MIDI inputs, %zu opened\n", midiNames.size(), opened.size());
         CHECK(opened.size() <= midiNames.size());
         midi.take();
+    }
+
+    // VB-CABLE's settings: read only (applying them asks an administrator, so it isn't run here).
+    {
+        const auto cable = faider::windows::readCable();
+        std::printf("VB-CABLE: %s", cable.installed ? "installed" : "not installed");
+        if (cable.installed) std::printf(", %d Hz, %d samples max, device %s", cable.sampleRate, cable.latency,
+                                         faider::windows::findSoundDevice("VB-Audio Virtual Cable").c_str());
+        std::printf("\n");
+        CHECK(!cable.installed || (cable.sampleRate >= 8000 && cable.latency > 0));
     }
 
     CHECK(!backend.state("{no such device}").has_value());

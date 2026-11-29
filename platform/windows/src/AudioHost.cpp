@@ -264,9 +264,10 @@ bool AudioHost::startBuiltIn(double rate, uint32_t block, std::string& error) {
     return true;
 }
 
-bool AudioHost::startAsio(const std::string& driverName, std::string& error) {
+bool AudioHost::startAsio(const std::string& driverName, std::string& error, uint32_t bufferFrames) {
     stop();
-    if (!asio_.open(driverName, error)) return false;
+    if (!asio_.open(driverName, error, bufferFrames)) return false;
+    asioDriver_ = driverName;
     engine_ = std::make_unique<engine::Engine>(asio_.sampleRate(), asio_.bufferFrames());
     asioFrame_ = std::make_shared<AsioFrame>();
     auto frame = asioFrame_;

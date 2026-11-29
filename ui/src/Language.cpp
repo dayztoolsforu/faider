@@ -1,5 +1,7 @@
 #include "Language.h"
 
+#include "Settings.h"
+
 #include "FaiderTranslations.h"
 
 #include <juce_core/juce_core.h>
@@ -53,28 +55,14 @@ String systemDefault() {
     return "en";
 }
 
-namespace {
-File settingsFile() {
-    return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("settings.json");
-}
-}  // namespace
-
 String chosen() {
-    const var settings = JSON::parse(settingsFile().loadFileAsString());
-    const String code = settings.getProperty("language", var()).toString();
+    const String code = settings::get("language");
     for (const auto& e : all())
         if (code == e.code) return code;
     return systemDefault();
 }
 
-void choose(const String& code) {
-    const File f = settingsFile();
-    f.getParentDirectory().createDirectory();
-    var settings = JSON::parse(f.loadFileAsString());
-    if (!settings.isObject()) settings = var(new DynamicObject());
-    settings.getDynamicObject()->setProperty("language", code);
-    f.replaceWithText(JSON::toString(settings));
-}
+void choose(const String& code) { settings::set("language", code); }
 
 void apply(const String& code) {
     const String text = table(code);

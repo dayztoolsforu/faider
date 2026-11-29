@@ -82,9 +82,10 @@ add_library(faider_windows STATIC
     platform/windows/src/AudioHost.cpp
     platform/windows/src/Binder.cpp
     platform/windows/src/MidiInputs.cpp
-    platform/windows/src/MediaFile.cpp)
+    platform/windows/src/MediaFile.cpp
+    platform/windows/src/Cable.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version setupapi shell32)
 
 # Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
 # ignored). Optional: without it, ASIO drivers are listed but not opened.
@@ -224,7 +225,7 @@ faider_warnings(faider_control)
 # ---- The console (milestone 7): JUCE 8 (AGPLv3, as Faider) for the window only ----
 FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(juce)
-set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Language.cpp)
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Language.cpp ui/src/Settings.cpp)
 # The interface's translations (ui/i18n/<code>.txt), built in.
 file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
@@ -314,7 +315,7 @@ add_test(NAME ConsoleTest COMMAND ConsoleTest)
 
 # Every language's table against the keys in the code.
 juce_add_console_app(TranslationTest)
-target_sources(TranslationTest PRIVATE tests/TranslationTest.cpp ui/src/Language.cpp)
+target_sources(TranslationTest PRIVATE tests/TranslationTest.cpp ui/src/Language.cpp ui/src/Settings.cpp)
 target_compile_definitions(TranslationTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0
     FAIDER_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(TranslationTest PRIVATE faider_core FaiderTranslations juce::juce_core juce::juce_recommended_config_flags)

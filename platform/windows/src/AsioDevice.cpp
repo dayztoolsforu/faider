@@ -148,7 +148,7 @@ ASIOCallbacks g_callbacks = {bufferSwitch, sampleRateChanged, asioMessage, buffe
 
 bool AsioDevice::available() { return true; }
 
-bool AsioDevice::open(const std::string& driverName, std::string& error) {
+bool AsioDevice::open(const std::string& driverName, std::string& error, uint32_t bufferFrames) {
     close();
     if (g_session) {
         error = "another ASIO driver is open";
@@ -188,7 +188,18 @@ bool AsioDevice::open(const std::string& driverName, std::string& error) {
 
     session->inputs = std::min<uint32_t>(static_cast<uint32_t>(ins), kMaxAsioChannels);
     session->outputs = std::min<uint32_t>(static_cast<uint32_t>(outs), kMaxAsioChannels);
-    session->frames = static_cast<uint32_t>(preferred);
+    // The sizes it takes: min..max, by its step (-1: powers of two; 0: only the preferred).
+    sizes_.clear();
+    if (granularity == 0 || minSize == maxSize) {
+        sizes_.push_back(static_cast<uint32_t>(preferred));
+    } else if (granularity < 0) {
+        for (long s = minSize; s <= maxSize && s > 0; s *= 2) sizes_.push_back(static_cast<uint32_t>(s));
+    } else {
+        for (long s = minSize; s <= maxSize; s += granularity) sizes_.push_back(static_cast<uint32_t>(s));
+    }
+    preferred_ = static_cast<uint32_t>(preferred);
+    const bool taken = bufferFrames && std::find(sizes_.begin(), sizes_.end(), bufferFrames) != sizes_.end();
+    session->frames = taken ? bufferFrames : static_cast<uint32_t>(preferred);
     const uint32_t total = session->inputs + session->outputs;
     session->buffers.resize(total);
     for (uint32_t c = 0; c < total; ++c) {
@@ -196,7 +207,7 @@ bool AsioDevice::open(const std::string& driverName, std::string& error) {
         session->buffers[c].channelNum = static_cast<long>(c < session->inputs ? c : c - session->inputs);
     }
     g_session = session.get();
-    if (session->driver->createBuffers(session->buffers.data(), static_cast<long>(total), preferred, &g_callbacks) != ASE_OK) {
+    if (session->driver->createBuffers(session->buffers.data(), static_cast<long>(total), static_cast<long>(session->frames), &g_callbacks) != ASE_OK) {
         g_session = nullptr;
         return fail("the driver wouldn't make its buffers");
     }
@@ -250,12 +261,14 @@ void AsioDevice::close() {
 }
 
 uint64_t AsioDevice::callbacks() const { return g_session ? g_session->callbacks.load() : 0; }
+bool AsioDevice::controlPanel() { return open_ && g_session && g_session->driver->controlPanel() == ASE_OK; }
 bool AsioDevice::resetRequested() const { return g_session && g_session->reset.load(); }
 
 #else  // built without the ASIO SDK
 
 bool AsioDevice::available() { return false; }
-bool AsioDevice::open(const std::string&, std::string& error) {
+bool AsioDevice::controlPanel() { return false; }
+bool AsioDevice::open(const std::string&, std::string& error, uint32_t) {
     error = "built without the ASIO SDK";
     return false;
 }

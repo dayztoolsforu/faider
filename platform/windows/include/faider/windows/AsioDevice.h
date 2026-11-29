@@ -28,8 +28,9 @@ public:
 
     static bool available();  // built with the SDK
 
-    // Loads and initialises the driver; buffers at its preferred size and current rate.
-    bool open(const std::string& driverName, std::string& error);
+    // Loads and initialises the driver; buffers at `bufferFrames` if the driver takes it (else, or
+    // 0, its preferred size), at its current rate.
+    bool open(const std::string& driverName, std::string& error, uint32_t bufferFrames = 0);
     bool start(Callback callback, std::string& error);
     void close();
 
@@ -38,11 +39,19 @@ public:
     uint32_t inputs() const { return inputs_; }
     uint32_t outputs() const { return outputs_; }
     uint64_t callbacks() const;
+    // The buffer sizes the open driver takes (its smallest to largest, by its step), and its own
+    // preferred one.
+    std::vector<uint32_t> bufferSizes() const { return sizes_; }
+    uint32_t preferredFrames() const { return preferred_; }
+    // The driver's own settings window (its control panel): what it is set to (buffer, clock
+    // source, inputs) is the driver's; it may ask to be reopened after (resetRequested).
+    bool controlPanel();
     bool resetRequested() const;  // the driver asked to be reopened (its settings changed)
 
 private:
     double rate_ = 0.0;
-    uint32_t frames_ = 0, inputs_ = 0, outputs_ = 0;
+    uint32_t frames_ = 0, inputs_ = 0, outputs_ = 0, preferred_ = 0;
+    std::vector<uint32_t> sizes_;
     bool open_ = false, running_ = false;
 };
 

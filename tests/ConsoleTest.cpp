@@ -6,6 +6,7 @@
 
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
+#include "../ui/src/Settings.h"
 #include "../ui/src/Views.h"
 
 #include "faider/hosts/Extensions.h"
@@ -31,7 +32,38 @@ float drawn(const Image& image) {
 
 uint32_t idOf(ui::Model& m, const char* kind, size_t i = 0) { return m.nodes(kind).at(i)["id"].get<uint32_t>(); }
 
+// The Audio tool's machine, as a stand-in: an ASIO driver among the clocks, two streams, VB-CABLE.
+struct FakeAudio : ui::AudioSystem {
+    std::string now = "asio:Fake ASIO";
+    bool panelOpened = false, restarted = false;
+    int cableRate = 48000, cableLatency = 7168, appliedRate = 0, appliedLatency = 0;
+    std::vector<Clock> clocks() override {
+        return {{"default", "Windows' default playback device"}, {"device:{speakers}", "Speakers"}, {"asio:Fake ASIO", "Fake ASIO  (ASIO)"},
+                {"builtin", "The built-in clock (no device)"}};
+    }
+    std::string clockKeyNow() override { return now; }
+    std::string clockNow() override { return "Fake ASIO (ASIO), 48000 Hz, blocks of 256"; }
+    std::vector<uint32_t> asioBufferSizes() override { return now.rfind("asio:", 0) == 0 ? std::vector<uint32_t>{64, 128, 256} : std::vector<uint32_t>{}; }
+    uint32_t asioBufferNow() override { return 256; }
+    bool asioControlPanel() override { return panelOpened = true; }
+    std::vector<Stream> streams() override {
+        return {{"Mic", "default", true, true, false, false, "", 0, 0, 0, 3.5}, {"Speakers", "master", false, true, true, false, "", 0, 0, 0, 0.0}};
+    }
+    Cable cable() override { return {true, cableRate, cableLatency}; }
+    bool applyCable(int rate, int latency, bool& done, std::string&) override {
+        appliedRate = rate;
+        appliedLatency = latency;
+        done = true;
+        return true;
+    }
+    void restart() override { restarted = true; }
+};
+
 void console() {
+    // (settings to a file of the check's own: the real one isn't touched)
+    const File settingsFile = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-console-test-settings.json");
+    settingsFile.deleteFile();
+    ui::settings::setFile(settingsFile);
     // (an extension, one whose section has its own window, outlives the engine running it)
     hosts::Extensions extensions;
     {
@@ -324,6 +356,54 @@ void console() {
     main.mixer().settle();
     CHECK(main.mixer().drawer() == nullptr);
     sections = nullptr;
+
+    // The Audio tool: what runs the audio (here an ASIO driver), its buffer and control panel, the
+    // streams, VB-CABLE; a new choice is kept for the next start, and Restart now asks for one.
+    {
+        FakeAudio fake;
+        main.setAudioSystem(&fake);
+        CHECK(main.audio() != nullptr);
+        auto& audio = *main.audio();
+        CHECK(audio.clockBox().getNumItems() == 4 && audio.clockBox().getText() == "Fake ASIO  (ASIO)");
+        CHECK(audio.asioBufferBox().isVisible() && audio.asioBufferBox().isEnabled() && audio.asioBufferBox().getNumItems() == 3);
+        CHECK(audio.asioBufferBox().getSelectedId() == 256 && audio.controlPanelButton().isEnabled());
+        audio.controlPanelButton().onClick();
+        CHECK(fake.panelOpened);
+        audio.asioBufferBox().setSelectedId(128, sendNotificationSync);
+        CHECK(ui::settings::getInt("asioBuffer", 0) == 128 && audio.restartButton().isVisible());
+        CHECK(audio.clockNote().getText().contains("next start"));
+        audio.restartButton().onClick();
+        CHECK(fake.restarted);
+        // The built-in clock chosen: its rate and block shown and kept; ASIO's buffer hidden.
+        audio.clockBox().setSelectedItemIndex(3, sendNotificationSync);
+        CHECK(ui::settings::get("clock") == "builtin");
+        CHECK(audio.rateBox().isVisible() && audio.blockBox().isVisible() && !audio.asioBufferBox().isVisible());
+        audio.rateBox().setSelectedId(96000, sendNotificationSync);
+        audio.blockBox().setSelectedId(256, sendNotificationSync);
+        CHECK(ui::settings::getInt("builtinRate", 0) == 96000 && ui::settings::getInt("builtinBlock", 0) == 256);
+        CHECK(audio.streamRows() == 2);
+        // VB-CABLE: as it is; a change waits for Apply, which asks for it.
+        CHECK(audio.cableRateBox().getSelectedId() == 48000 && audio.cableLatencyBox().getSelectedId() == 7168 && !audio.cableApplyButton().isEnabled());
+        audio.cableRateBox().setSelectedId(44100, sendNotificationSync);
+        CHECK(audio.cableApplyButton().isEnabled() && audio.cableNote().getText() == "Not applied yet.");
+        audio.cableApplyButton().onClick();
+        CHECK(fake.appliedRate == 44100 && fake.appliedLatency == 7168 && audio.cableNote().getText() == "Applying...");
+        std::vector<std::string> opened;
+        main.showTool = [&](Component&, const String& title) { opened.push_back(title.toStdString()); };
+        main.openTool("audio");
+        CHECK(opened == std::vector<std::string>({"Audio"}));
+        const auto got = main.toolWindowContentSize("audio");
+        CHECK(got.getWidth() == 980 && got.getHeight() == 620);
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            PNGImageFormat png;
+            FileOutputStream out(File(folder).getChildFile("audio.png"));
+            out.setPosition(0);
+            out.truncate();
+            png.writeImageToStream(audio.createComponentSnapshot(audio.getLocalBounds()), out);
+        }
+        main.setAudioSystem(nullptr);
+        main.showTool = nullptr;
+    }
 
     // The tools: from the Tools menu, each in a window of its own (caught here, so none opens).
     {

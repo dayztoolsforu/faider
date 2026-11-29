@@ -3,6 +3,7 @@
 
 #include "Language.h"
 #include "Model.h"
+#include "Settings.h"
 #include "Views.h"
 
 #include "faider/Version.h"
@@ -10,13 +11,18 @@
 #include "faider/control/Plugins.h"
 #include "faider/control/WebSocket.h"
 #include "faider/windows/AppCapture.h"
+#include "faider/windows/AsioDevice.h"
 #include "faider/windows/Binder.h"
+#include "faider/windows/Cable.h"
 #include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
 #include "faider/hosts/Extensions.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#define NOMINMAX
+#include <windows.h>
 
 #include <fstream>
 #include <sstream>
@@ -35,22 +41,122 @@ File pluginsFile() {
     return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Faider-next").getChildFile("plugins.json");
 }
 
+// What the Audio tool works on here: the host (its clock), the binder (its streams), VB-CABLE.
+struct WindowsAudio : ui::AudioSystem {
+    windows::AudioHost& host;
+    windows::WindowsDevices& devices;
+    std::function<windows::Binder*()> binder;
+    std::function<void()> restartNow;
+    WindowsAudio(windows::AudioHost& h, windows::WindowsDevices& d) : host(h), devices(d) {}
+
+    std::vector<Clock> clocks() override {
+        std::vector<Clock> out{{"default", TRANS("Windows' default playback device").toStdString()}};
+        for (const auto& d : devices.list())
+            if (d.present && d.flow == faider::devices::Flow::Render) out.push_back({"device:" + d.id, d.name});
+        if (windows::AsioDevice::available())
+            for (const auto& a : windows::asioDrivers()) out.push_back({"asio:" + a.name, a.name + "  (ASIO)"});
+        out.push_back({"builtin", TRANS("The built-in clock (no device)").toStdString()});
+        return out;
+    }
+    std::string clockKeyNow() override {
+        switch (host.clock()) {
+            case windows::AudioHost::Clock::Device: return host.masterId().empty() ? "default" : "device:" + host.masterId();
+            case windows::AudioHost::Clock::Asio: return "asio:" + host.asioDriver();
+            default: return "builtin";
+        }
+    }
+    std::string clockNow() override {
+        if (!host.running()) return TRANS("nothing (the audio isn't running)").toStdString();
+        String what;
+        switch (host.clock()) {
+            case windows::AudioHost::Clock::Device: {
+                what = TRANS("Windows' default playback device");
+                for (const auto& d : devices.list())
+                    if (d.id == host.masterId()) what = String::fromUTF8(d.name.c_str());
+                break;
+            }
+            case windows::AudioHost::Clock::Asio: what = String::fromUTF8(host.asioDriver().c_str()) + " (ASIO)"; break;
+            default: what = TRANS("the built-in clock"); break;
+        }
+        return TRANS("%1, %2 Hz, blocks of %3")
+            .replace("%1", what)
+            .replace("%2", String(static_cast<int>(host.engine().sampleRate())))
+            .replace("%3", String(static_cast<int>(host.engine().maxFrames())))
+            .toStdString();
+    }
+    std::vector<uint32_t> asioBufferSizes() override { return host.asioBufferSizes(); }
+    uint32_t asioBufferNow() override { return host.clock() == windows::AudioHost::Clock::Asio ? host.engine().maxFrames() : 0; }
+    bool asioControlPanel() override { return host.asioControlPanel(); }
+    std::vector<Stream> streams() override {
+        std::vector<Stream> out;
+        if (auto* b = binder ? binder() : nullptr)
+            for (const auto& s : b->streams())
+                out.push_back({s.name, s.device, s.input, s.open, s.direct, s.health.lost, s.error, s.health.underruns, s.health.overruns,
+                               s.health.resyncs, s.health.correctionPpm});
+        return out;
+    }
+    Cable cable() override {
+        const auto c = windows::readCable();
+        return {c.installed, c.sampleRate, c.latency};
+    }
+    bool applyCable(int rate, int latency, bool& restarted, std::string& error) override { return windows::applyCable(rate, latency, restarted, error); }
+    void restart() override {
+        if (restartNow) restartNow();
+    }
+};
+
 class ConsoleApp : public JUCEApplication, private Timer {
 public:
     const String getApplicationName() override { return "Faider Console"; }
     const String getApplicationVersion() override { return FAIDER_VERSION; }
-    bool moreThanOneInstanceAllowed() override { return false; }
+    // One at a time; but a restart starts the new one while this is closing (it waits for it).
+    bool moreThanOneInstanceAllowed() override { return String(GetCommandLineW()).contains("--restarted"); }
 
-    void initialise(const String&) override {
+    // What runs the audio: the clock chosen in the Audio tool (settings), else Windows' default
+    // playback device; if that can't start, the built-in clock.
+    bool startAudio(std::string& info) {
+        std::string error;
+        const String chosen = ui::settings::get("clock", "default");
+        bool started = false;
+        if (chosen.startsWith("asio:"))
+            started = host_.startAsio(chosen.fromFirstOccurrenceOf("asio:", false, false).toStdString(), error,
+                                      static_cast<uint32_t>(ui::settings::getInt("asioBuffer", 0)));
+        else if (chosen.startsWith("device:"))
+            started = host_.start(chosen.fromFirstOccurrenceOf("device:", false, false).toStdString(), error);
+        else if (chosen == "builtin")
+            started = host_.startBuiltIn(ui::settings::getInt("builtinRate", 48000), static_cast<uint32_t>(ui::settings::getInt("builtinBlock", 480)), error);
+        else
+            started = host_.start("", error);
+        if (started) {
+            info = audio_.clockNow();
+            return true;
+        }
+        const std::string why = error;
+        if (chosen != "default" && chosen != "builtin" && host_.start("", error)) {
+            info = TRANS("%1 couldn't start (%2): on Windows' default playback device instead").replace("%1", chosen).replace("%2", String(why)).toStdString();
+            return true;
+        }
+        if (host_.startBuiltIn(48000.0, 480, error)) {
+            info = TRANS("No playback device: on the built-in clock (%1)").replace("%1", String(why)).toStdString();
+            return true;
+        }
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("The audio couldn't start: %1").replace("%1", String(error)));
+        return false;
+    }
+
+    void initialise(const String& commandLine) override {
+        // Restarted: the copy before has to have closed (and saved the session) first.
+        if (commandLine.contains("--restarted")) {
+            const auto pid = static_cast<DWORD>(commandLine.fromFirstOccurrenceOf("--restarted", false, false).trim().getLargeIntValue());
+            if (HANDLE before = OpenProcess(SYNCHRONIZE, FALSE, pid)) {
+                WaitForSingleObject(before, 15000);
+                CloseHandle(before);
+            }
+        }
         ui::language::apply(ui::language::chosen());  // (before any text is made)
         LookAndFeel::setDefaultLookAndFeel(&look_);
-        std::string error, info;
-        if (host_.start("", error)) {
-            info = TRANS("On the default playback device, %1 Hz").replace("%1", String(static_cast<int>(host_.engine().sampleRate()))).toStdString();
-        } else if (host_.startBuiltIn(48000.0, 480, error)) {
-            info = TRANS("No playback device: on the built-in clock (%1)").replace("%1", String(error)).toStdString();
-        } else {
-            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("The audio couldn't start: %1").replace("%1", String(error)));
+        std::string info;
+        if (!startAudio(info)) {
             quit();
             return;
         }
@@ -83,6 +189,7 @@ public:
             }
         }
         savePlugins();
+        std::string error;
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
         if (osc_.start(7291, error)) info += "  |  OSC 7291";
 
@@ -91,6 +198,14 @@ public:
         model_->onPluginsChanged = [this] { savePlugins(); };
         const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
         auto* content = new ui::MainComponent(*model_, tool.toStdString(), info);
+        audio_.binder = [this] { return binder_.get(); };
+        audio_.restartNow = [this] {
+            // A new copy (told to wait for this one), then this one closes as usual.
+            const File exe = File::getSpecialLocation(File::currentExecutableFile);
+            if (exe.startAsProcess("--restarted " + String(static_cast<int>(GetCurrentProcessId())))) systemRequestedQuit();
+            else if (model_) model_->report(TRANS("Faider couldn't start again: close it and open it.").toStdString());
+        };
+        content->setAudioSystem(&audio_);
         window_ = std::make_unique<Window>(content);
         startTimer(5);
     }
@@ -150,6 +265,7 @@ private:
     ui::Look look_;
     windows::AudioHost host_;
     windows::WindowsDevices backend_;
+    WindowsAudio audio_{host_, backend_};
     hosts::Catalog catalog_;
     hosts::Extensions extensions_;
     std::unique_ptr<devices::DeviceControl> devices_;

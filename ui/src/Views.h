@@ -368,6 +368,76 @@ private:
     std::string shape_;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
+// What the Audio tool reads and changes on this machine (the console's start gives the real one,
+// on Windows; checks give a stand-in).
+struct AudioSystem {
+    struct Clock {
+        std::string key;    // "default", "device:<id>", "asio:<driver>", "builtin"
+        std::string label;  // as the list shows it
+    };
+    struct Stream {
+        std::string name, device;
+        bool input = false, open = false, direct = false, lost = false;
+        std::string error;
+        uint32_t underruns = 0, overruns = 0, resyncs = 0;
+        double ppm = 0.0;
+    };
+    struct Cable {
+        bool installed = false;
+        int sampleRate = 0, latency = 0;
+    };
+    virtual ~AudioSystem() = default;
+    virtual std::vector<Clock> clocks() = 0;         // what can run the audio here
+    virtual std::string clockKeyNow() = 0;           // what runs it now
+    virtual std::string clockNow() = 0;              // the same, said plainly, with its rate and block
+    virtual std::vector<uint32_t> asioBufferSizes() = 0;  // ASIO's buffer sizes, while ASIO runs it
+    virtual uint32_t asioBufferNow() = 0;
+    virtual bool asioControlPanel() = 0;             // the ASIO driver's own settings window
+    virtual std::vector<Stream> streams() = 0;
+    virtual Cable cable() = 0;
+    virtual bool applyCable(int sampleRate, int latency, bool& restarted, std::string& error) = 0;
+    virtual void restart() = 0;                      // Faider closes (keeping the session) and starts again
+};
+
+// Audio: what runs it (the clock: a playback device, an ASIO interface, or the built-in clock) with
+// its buffer, the driver's own settings, every stream's health, and VB-CABLE's settings. A new clock
+// or buffer is used from the next start (Restart now does it at once).
+class AudioView : public juce::Component, private juce::Timer {
+public:
+    explicit AudioView(AudioSystem& system);
+    ~AudioView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh();
+    // For checks.
+    juce::ComboBox& clockBox() { return clock_; }
+    juce::ComboBox& rateBox() { return rate_; }
+    juce::ComboBox& blockBox() { return block_; }
+    juce::ComboBox& asioBufferBox() { return asioBuffer_; }
+    juce::Button& controlPanelButton() { return panel_; }
+    juce::Button& restartButton() { return restart_; }
+    juce::Label& clockNote() { return note_; }
+    juce::ComboBox& cableRateBox() { return cableRate_; }
+    juce::ComboBox& cableLatencyBox() { return cableLatency_; }
+    juce::Button& cableApplyButton() { return cableApply_; }
+    juce::Label& cableNote() { return cableNote_; }
+    size_t streamRows() const { return streams_.size(); }
+
+private:
+    void timerCallback() override;
+    void choose();
+    void updateCable();
+    AudioSystem& system_;
+    std::vector<AudioSystem::Clock> clocks_;
+    std::vector<AudioSystem::Stream> streams_;
+    juce::Label clockTitle_, streamsTitle_, cableTitle_, note_, cableNote_, rateLabel_, blockLabel_, asioLabel_;
+    juce::ComboBox clock_, rate_, block_, asioBuffer_, cableRate_, cableLatency_;
+    juce::TextButton panel_, restart_, cableApply_;
+    AudioSystem::Cable cable_;
+    int cableChecks_ = 0;
+    juce::Rectangle<int> streamsArea_;
+};
+
 // Settings: the interface's language (from the next start).
 class SettingsView : public juce::Component {
 public:
@@ -396,6 +466,10 @@ public:
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
     SettingsView& settings() { return settings_; }
+    // The Audio tool, once given what it works on (the console's start does; without it there's no
+    // such tool).
+    void setAudioSystem(AudioSystem* system);
+    AudioView* audio() { return audio_.get(); }
     // Opens a tool ("devices", "plugins", "midi", "settings") in its window, or brings it to the
     // front. How it's shown can be replaced (checks catch it, so nothing opens).
     void openTool(const juce::String& tool);
@@ -415,6 +489,7 @@ private:
     PluginsView plugins_;
     MidiView midi_;
     SettingsView settings_;
+    std::unique_ptr<AudioView> audio_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};

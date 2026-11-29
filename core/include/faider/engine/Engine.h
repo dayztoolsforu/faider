@@ -53,6 +53,8 @@ struct NodeState {
     std::atomic<float> pan{0.0f};      // -1 (left) .. +1 (right); stereo nodes only (balance)
     std::atomic<bool> muted{false};
     std::atomic<float> duckDb{0.0f};   // ducking, on top of the fader
+    std::atomic<bool> soloCut{false};  // cut by another's solo
+    std::atomic<bool> active{true};    // off: no processing, silent
     std::atomic<float> level{0.0f};    // post-fader peak (gain), falling about 26 dB a second
     std::array<float, graph::kMaxChannels> applied{1, 1, 1, 1, 1, 1, 1, 1};  // (audio thread) each channel's last gain
     std::unique_ptr<Loudness> loudness;  // Outputs only
@@ -124,6 +126,12 @@ public:
     // controller's duck rules so the fader itself (and what it says) never moves.
     EngineError setDuck(NodeId node, float db);
     float duck(NodeId node) const;
+    // Solo: cut while something else is soloed (the controller works out which); mutes don't move.
+    EngineError setSoloCut(NodeId node, bool cut);
+    bool soloCut(NodeId node) const;
+    // Switched off: its sections don't run (no CPU) and it's silent.
+    EngineError setActive(NodeId node, bool active);
+    bool active(NodeId node) const;
     // Balance, -1..+1 (clamped). Any node with a fader takes it; only a stereo one is changed by it.
     EngineError setPan(NodeId node, float pan);
     float fader(NodeId node) const;

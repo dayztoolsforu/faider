@@ -312,6 +312,19 @@ void fadersAndMutes() {
     CHECK(e.setDuck(NodeId{1}, -6.0f) == EngineError::WrongKind);
     e.setDuck(NodeId{10}, 0.0f);
 
+    // Cut by solo, and switched off: silent; the mute and fader as they were.
+    CHECK(e.setSoloCut(NodeId{10}, true) == EngineError::None && e.soloCut(NodeId{10}));
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(out->channels[0].back() == 0.0f && !e.muted(NodeId{10}));
+    e.setSoloCut(NodeId{10}, false);
+    CHECK(e.setActive(NodeId{10}, false) == EngineError::None && !e.active(NodeId{10}));
+    e.process(kBlock);
+    e.process(kBlock);
+    CHECK(out->channels[0].back() == 0.0f);
+    e.setActive(NodeId{10}, true);
+    CHECK(e.setActive(NodeId{1}, false) == EngineError::WrongKind && e.active(NodeId{1}));
+
     // A fader survives edits elsewhere (it's carried over like the stack).
     e.setFader(NodeId{10}, -6.0206f);
     e.apply({AddNode{node(11, NodeKind::Channel)}});

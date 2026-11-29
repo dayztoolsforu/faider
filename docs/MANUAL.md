@@ -82,7 +82,10 @@ Allowed:
 A route that would make a loop, or whose channel counts don't fit, is refused, and the status line
 says why.
 
-**Strips.** Each strip has its name, FX, pan, meter, fader (dB), mute and record. Right-click a strip
+**Strips.** Each strip has its name, FX, pan, meter, fader (dB), and three keys: M (mute), S (solo)
+and R (record). While any strip is soloed, the other channels and buses are cut, except those that
+feed or are fed by a soloed one, so a soloed bus still hears its inputs. Outputs are never cut.
+Solo isn't kept with the mix. Right-click a strip
 for its menu:
 
 | Item | What |
@@ -96,6 +99,8 @@ for its menu:
 | Duck by | How far it goes down: -6, -12, -18 or -24 dB |
 | Reset loudness | Outputs: integrated loudness starts again |
 | In mini mixer | Shows this strip in the mini mixer |
+| Switch off / on | Off: its sections stop (no CPU) and it's silent, drawn dim |
+| Space after | A gap after this strip on the desk |
 | Remove | Takes it out, with its routes |
 
 **Undo.** Ctrl+Z undoes, and Ctrl+Y or Ctrl+Shift+Z redoes. Several quick moves of one control count as one step. Not undone: scene recalls,
@@ -319,7 +324,7 @@ events: `pan`, `mute`, `param`, `bypass`, `deviceMuted`, `devices`, `graph` and 
 | Area | Commands |
 |---|---|
 | Graph | `graph`, `apply` (addNode, removeNode, connect, disconnect, connectKey, disconnectKey, rename), `setColour`, `setOrder` |
-| Strips | `setFader`, `setPan`, `setMute`, `meters`, `loudnessReset` |
+| Strips | `setFader`, `setPan`, `setMute`, `setSolo`, `setActive`, `setSpacer`, `meters`, `loudnessReset` |
 | Sections | `modifiers`, `stack`, `setStack`, `setParam`, `setBypassed` |
 | History | `undo`, `redo`, `history` |
 | Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `apps` |
@@ -348,6 +353,7 @@ and a source share a name, the strip is meant. Sections and pads count from 1.
 | `/faider/strip/<strip>/fader` | dB |
 | `/faider/strip/<strip>/volume` | 0 to 1, as Simple mode's % |
 | `/faider/strip/<strip>/mute` | true or false |
+| `/faider/strip/<strip>/solo` | true or false |
 | `/faider/strip/<strip>/on` | true or false |
 | `/faider/strip/<strip>/pan` | -1 to +1 |
 | `/faider/strip/<strip>/record` | true starts (to `Music\Faider`), false stops |

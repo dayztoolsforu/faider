@@ -102,6 +102,7 @@ public:
     juce::Slider* fader(uint32_t node);
     juce::Slider* pan(uint32_t node);
     juce::Button* mute(uint32_t node);
+    juce::Button* solo(uint32_t node);
     LedMeter* meter(uint32_t node);
     juce::Label* loudness(uint32_t node);
     juce::ComboBox& sceneBox() { return scene_; }

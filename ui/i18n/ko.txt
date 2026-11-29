@@ -340,3 +340,8 @@ countries: ko
 "Save as" = "다른 이름으로 저장"
 "Saved" = "저장됨"
 "Crashed last time: %1" = "지난번 비정상 종료: %1"
+"Space after" = "뒤에 간격"
+"Switch off" = "끄기"
+"Switch on" = "켜기"
+"spacer" = "간격"
+"switch" = "켜기/끄기"

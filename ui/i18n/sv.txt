@@ -340,3 +340,8 @@ countries: se fi
 "Save as" = "Spara som"
 "Saved" = "Sparade"
 "Crashed last time: %1" = "Kraschade förra gången: %1"
+"Space after" = "Mellanrum efter"
+"Switch off" = "Stäng av"
+"Switch on" = "Slå på"
+"spacer" = "mellanrum"
+"switch" = "på/av"

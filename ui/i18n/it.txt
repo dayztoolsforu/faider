@@ -340,3 +340,8 @@ countries: it ch
 "Save as" = "Salva come"
 "Saved" = "Salvati"
 "Crashed last time: %1" = "Arresto anomalo l'ultima volta: %1"
+"Space after" = "Spazio dopo"
+"Switch off" = "Spegni"
+"Switch on" = "Accendi"
+"spacer" = "spazio"
+"switch" = "accensione"

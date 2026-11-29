@@ -784,6 +784,27 @@ void console() {
         folder.deleteRecursively();
     }
 
+    // Solo (S) on a strip; switching off and a spacer from the menu's commands: shown on the desk.
+    {
+        auto& desk = main.mixer();
+        CHECK(desk.solo(voice) && desk.solo(voice)->isVisible() && !desk.solo(speakers)->isEnabled());
+        desk.solo(voice)->setToggleState(true, dontSendNotification);
+        desk.solo(voice)->onClick();
+        CHECK(!engine.soloCut(graph::NodeId{voice}));
+        desk.solo(voice)->setToggleState(false, dontSendNotification);
+        desk.solo(voice)->onClick();
+        const int before = desk.nodeBounds(speakers).getX();
+        model.run(control::Json{{"cmd", "setSpacer"}, {"node", voice}, {"spacer", true}});
+        model.run(control::Json{{"cmd", "setActive"}, {"node", voice}, {"active", false}});
+        model.dispatchPendingMessages();
+        CHECK(desk.nodeBounds(speakers).getX() > before);
+        CHECK(!engine.active(graph::NodeId{voice}) && desk.fader(voice)->getParentComponent()->getAlpha() < 1.0f);
+        model.undo();
+        model.undo();
+        model.dispatchPendingMessages();
+        CHECK(engine.active(graph::NodeId{voice}) && desk.nodeBounds(speakers).getX() == before);
+    }
+
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
     {
         ui::settings::setFile(settingsFile);

@@ -340,3 +340,8 @@ countries: fr be ca ch
 "Save as" = "Enregistrer sous"
 "Saved" = "Enregistrés"
 "Crashed last time: %1" = "Plantage la dernière fois : %1"
+"Space after" = "Espace après"
+"Switch off" = "Désactiver"
+"Switch on" = "Activer"
+"spacer" = "espace"
+"switch" = "marche/arrêt"

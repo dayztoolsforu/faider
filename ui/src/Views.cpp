@@ -48,7 +48,7 @@ const std::vector<std::pair<const char*, const char*>>& colours::palette() {
 [[maybe_unused]] static const char* const kShownWords[] = {
     NEEDS_TRANS("source"), NEEDS_TRANS("channel"), NEEDS_TRANS("bus"), NEEDS_TRANS("output"), NEEDS_TRANS("playback"),
     NEEDS_TRANS("recording"), NEEDS_TRANS("fader"), NEEDS_TRANS("pan"), NEEDS_TRANS("mute"), NEEDS_TRANS("bypass"),
-    NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("sections"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"),
+    NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("sections"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"), NEEDS_TRANS("switch"), NEEDS_TRANS("spacer"),
     NEEDS_TRANS("routing"),
 };
 
@@ -225,6 +225,7 @@ constexpr int kSourceWidth = 150;  // a source's block
 constexpr int kSourceHeight = 46;
 constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
 constexpr int kTrack = 9;          // between the tracks the wires run along
+constexpr int kSpacer = 24;        // a spacer's gap after a strip
 constexpr int kDrawerWidth = 470;  // a strip's sections, slid out beside it
 
 // A jack: where a wire leaves (or arrives). Click an output jack to start a route.
@@ -288,7 +289,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
     LedMeter meter;
     Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
     Label loudness;
-    TextButton mute{"M"}, rec{"R"};
+    TextButton mute{"M"}, solo{"S"}, rec{"R"};
     Label state;              // Simple: what it's doing
     bool simple = false;
     std::vector<bool> sections;  // in (true) or out, in order
@@ -340,8 +341,10 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
         pan.setBounds(b.removeFromTop(30).withSizeKeepingCentre(30, 30));
         b.removeFromTop(2);
         auto buttons = b.removeFromBottom(22);
-        mute.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2, 0));
-        rec.setBounds(buttons.reduced(2, 0));
+        const int third = buttons.getWidth() / 3;
+        mute.setBounds(buttons.removeFromLeft(third).reduced(1, 0));
+        solo.setBounds(buttons.removeFromLeft(third).reduced(1, 0));
+        rec.setBounds(buttons.reduced(1, 0));
         loudness.setBounds(b.removeFromBottom(16));
         b.removeFromBottom(2);
         meter.setBounds(b.removeFromLeft(12));
@@ -937,6 +940,8 @@ void MixerView::showStripMenu(uint32_t node) {
         menu.addSubMenu(TRANS("Duck by"), duckBy, duckDb < 0.0f);
         if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
+        menu.addItem(9, n->value("active", true) ? TRANS("Switch off") : TRANS("Switch on"));
+        menu.addItem(10, TRANS("Space after"), true, n->value("spacer", false));
     } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
         menu.addItem(6, TRANS("Open..."));
     }
@@ -966,6 +971,12 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.clearKey(node);
         } else if (r == 6) {
             openPlayer(node);
+        } else if (r == 9) {
+            const auto now = model_.node(node);
+            model_.run(Json{{"cmd", "setActive"}, {"node", node}, {"active", now && !now->value("active", true)}});
+        } else if (r == 10) {
+            const auto now = model_.node(node);
+            model_.run(Json{{"cmd", "setSpacer"}, {"node", node}, {"spacer", !(now && now->value("spacer", false))}});
         } else if (r == 8) {
             MiniMixer::choose(node, !MiniMixer::isChosen(node));
             model_.sync();
@@ -1139,6 +1150,8 @@ void MixerView::rebuild() {
                 if (!s->fader.isMouseButtonDown()) s->fader.setValue(n->value("fader", 0.0), dontSendNotification);
                 if (!s->pan.isMouseButtonDown()) s->pan.setValue(n->value("pan", 0.0), dontSendNotification);
                 s->mute.setToggleState(n->value("muted", false), dontSendNotification);
+                s->solo.setToggleState(n->value("solo", false), dontSendNotification);
+                s->setAlpha(n->value("active", true) ? 1.0f : 0.4f);
                 styleMute(*s);
                 s->selected = model_.selected() == s->id;
                 s->out.lit = armed_ == s->id;
@@ -1268,6 +1281,14 @@ void MixerView::rebuild() {
             model_.setMute(id, m->getToggleState());
             styleMute(*st);
         };
+        s->solo.setClickingTogglesState(true);
+        s->solo.setToggleState(n.value("solo", false), dontSendNotification);
+        s->solo.setColour(TextButton::buttonOnColourId, colours::warn);
+        s->solo.setColour(TextButton::textColourOnId, colours::background);
+        s->solo.setEnabled(s->kind != "output");  // (an output is what you hear: not soloed)
+        s->solo.onClick = [this, id, b = &s->solo] { model_.run(Json{{"cmd", "setSolo"}, {"node", id}, {"solo", b->getToggleState()}}); };
+        s->addAndMakeVisible(s->solo);
+        s->setAlpha(n.value("active", true) ? 1.0f : 0.4f);  // (switched off: dim)
         s->state.setJustificationType(Justification::centred);
         s->state.setFont(Font(FontOptions(12.0f)));
         s->state.setInterceptsMouseClicks(false, false);
@@ -1341,7 +1362,7 @@ void MixerView::applyMode() {
     if (palette_) palette_->setVisible(!simple_);
     for (auto& s : strips_) {
         s->simple = simple_;
-        for (Component* c : std::initializer_list<Component*>{&s->fx, &s->pan, &s->rec, &s->loudness}) c->setVisible(!simple_);
+        for (Component* c : std::initializer_list<Component*>{&s->fx, &s->pan, &s->solo, &s->rec, &s->loudness}) c->setVisible(!simple_);
         s->state.setVisible(simple_);
         if (simple_) {
             // The volume as the fader's place along its travel.
@@ -1423,6 +1444,7 @@ void MixerView::layOut() {
             if (s->kind == kind) {
                 s->setBounds(at, 0, kStripWidth, 400);
                 at += kStripWidth + 2;
+                if (auto n = model_.node(s->id); n && n->value("spacer", false)) at += kSpacer;  // (a gap after it)
                 ++count;
                 // The sections slid out of this strip: the room for them, beside it.
                 if (drawer_ && s->id == drawerNode_) at += static_cast<int>(std::round(drawerShown_ * (kDrawerWidth + 6)));
@@ -1687,6 +1709,11 @@ Label* MixerView::loudness(uint32_t node) {
 Button* MixerView::mute(uint32_t node) {
     for (auto& s : strips_)
         if (s->id == node) return &s->mute;
+    return nullptr;
+}
+Button* MixerView::solo(uint32_t node) {
+    for (auto& s : strips_)
+        if (s->id == node) return &s->solo;
     return nullptr;
 }
 LedMeter* MixerView::meter(uint32_t node) {

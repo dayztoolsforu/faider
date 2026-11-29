@@ -694,6 +694,66 @@ void ducking() {
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
     CHECK(ok(c, {{"cmd", "ducks"}})["ducks"].empty());
 }
+// Solo: the others cut but what feeds or is fed by the soloed (outputs never); not kept. Switching
+// off and spacers: kept, undoable. OSC solo, with feedback.
+void soloAndStrips() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 2}, {"kind", "source"}, {"name", "Music"}},
+             {{"op", "addNode"}, {"id", 20}, {"kind", "channel"}, {"name", "Music"}},
+             {{"op", "addNode"}, {"id", 40}, {"kind", "bus"}, {"name", "Stream"}},
+             {{"op", "connect"}, {"from", 2}, {"to", 20}},
+             {{"op", "connect"}, {"from", 20}, {"to", 30}},
+             {{"op", "connect"}, {"from", 10}, {"to", 40}},
+             {{"op", "connect"}, {"from", 40}, {"to", 30}}}}});
+    const graph::NodeId voice{10}, music{20}, stream{40}, speakers{30};
+    CHECK(c.handle(Json{{"cmd", "setSolo"}, {"node", 1}, {"solo", true}})["ok"] == false);   // (a source)
+    CHECK(c.handle(Json{{"cmd", "setSolo"}, {"node", 30}, {"solo", true}})["ok"] == false);  // (an output)
+    ok(c, {{"cmd", "setSolo"}, {"node", 10}, {"solo", true}});
+    CHECK(!e.soloCut(voice) && e.soloCut(music) && !e.soloCut(stream) && !e.soloCut(speakers) && !e.muted(music));
+    ok(c, {{"cmd", "setSolo"}, {"node", 10}, {"solo", false}});
+    ok(c, {{"cmd", "setSolo"}, {"node", 40}, {"solo", true}});
+    CHECK(!e.soloCut(voice) && e.soloCut(music) && !e.soloCut(stream));  // (the voice feeds the soloed bus)
+    // Switched off, a spacer: undoable, kept; solo isn't.
+    ok(c, {{"cmd", "setActive"}, {"node", 20}, {"active", false}});
+    ok(c, {{"cmd", "setSpacer"}, {"node", 20}, {"spacer", true}});
+    CHECK(!e.active(music));
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty());
+        CHECK(!e2.active(music) && !e2.soloCut(music));
+        bool spacer = false;
+        const Json graph2 = ok(c2, {{"cmd", "graph"}});  // (kept: a member of a temporary in a range-for dangles)
+        for (const Json& n : graph2["nodes"])
+            if (n["id"] == 20) spacer = n.value("spacer", false);
+        CHECK(spacer);
+    }
+    ok(c, {{"cmd", "undo"}});
+    ok(c, {{"cmd", "undo"}});
+    CHECK(e.active(music));
+    // Removing the soloed bus: nothing's soloed, nothing's cut.
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 40}}}}});
+    CHECK(!e.soloCut(music) && !e.soloCut(voice));
+    // OSC.
+    CHECK(c.oscCommand({"/faider/strip/Voice/solo", {true}}).value()["cmd"] == "setSolo");
+    control::OscServer listener;
+    std::string error;
+    CHECK(listener.start(0, error));
+    ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}});
+    ok(c, {{"cmd", "setSolo"}, {"node", 10}, {"solo", true}});
+    std::vector<control::OscMessage> got;
+    for (int i = 0; i < 100 && got.empty(); ++i) {
+        for (auto& m : listener.take()) got.push_back(std::move(m));
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(got.size() == 1 && got[0].address == "/faider/strip/Voice/solo" && std::get<bool>(got[0].args[0]));
+    listener.stop();
+}
 void midi() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -1162,6 +1222,7 @@ int main() {
     oscFeedback();
     macros();
     ducking();
+    soloAndStrips();
     midi();
     events();
     scenes();

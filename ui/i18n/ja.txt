@@ -340,3 +340,8 @@ countries: ja
 "Save as" = "名前を付けて保存"
 "Saved" = "保存済み"
 "Crashed last time: %1" = "前回クラッシュ: %1"
+"Space after" = "後ろに間隔"
+"Switch off" = "オフにする"
+"Switch on" = "オンにする"
+"spacer" = "間隔"
+"switch" = "オン/オフ"

@@ -26,6 +26,11 @@
 //       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
 //       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
 //       "scene" (name: when it's recalled). A macro removed takes its triggers with it.
+//   {"cmd":"setSolo","node":N,"solo":B}              channels and buses: while any is soloed, the others are
+//       cut but those that feed or are fed by a soloed one (outputs never); mutes don't move; not
+//       kept in sessions, not undone
+//   {"cmd":"setActive","node":N,"active":B}          switched off: no processing, silent (undoable, kept)
+//   {"cmd":"setSpacer","node":N,"spacer":B}          a gap after the strip on the desk (undoable, kept)
 //   {"cmd":"ducks"} / {"cmd":"duckAdd","duck":D} / {"cmd":"duckRemove","index":I}
 //       D = {key, target, db (-60..0, -12), hold (0..5 s, 0.3), release (0..10 s, 1)}: while the key
 //       is over -40 dB the target is down db at once (on top of its fader, which doesn't move);
@@ -75,7 +80,7 @@
 //
 // OSC by name (port 7291; strips, scenes and sources by name, any case, spaces/_/- ignored, or by id;
 // a strip's name wins over a source's; numbers from 1):
-//   /faider/strip/<s>/fader f:dB | /volume f:0..1 (the fader's travel, as Simple's %) | /mute T|F
+//   /faider/strip/<s>/fader f:dB | /volume f:0..1 (the fader's travel, as Simple's %) | /mute T|F | /solo T|F
 //       | /on T|F | /pan f | /record T|F (to the record folder) | /section/<n>/in T|F | /section/<n>/<p> f
 //   /faider/scene/<name> [f:glide s] | /faider/pad/<source>/<n> | /faider/pad/<source>/stop
 //   /faider/tape/<source>/play|pause|next | /faider/route/<from>/<to> T|F | /faider/undo | /faider/redo
@@ -268,6 +273,8 @@ private:
         std::chrono::steady_clock::time_point quietSince{}, last{};
     };
     std::vector<Duck> ducks_;
+    std::set<uint32_t> solo_, spacers_;
+    void applySolo();  // who's cut by solo, to the engine
     Duck duckOf(const Json& j) const;  // checked: throws saying what's wrong
     static Json duckJson(const Duck& d);
     void runDucks();

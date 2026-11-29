@@ -340,3 +340,8 @@ countries: pl
 "Save as" = "Zapisz jako"
 "Saved" = "Zapisane"
 "Crashed last time: %1" = "Ostatnio wystąpiła awaria: %1"
+"Space after" = "Odstęp po"
+"Switch off" = "Wyłącz"
+"Switch on" = "Włącz"
+"spacer" = "odstęp"
+"switch" = "wł./wył."

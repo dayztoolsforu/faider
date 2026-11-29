@@ -196,9 +196,9 @@ the rest in order.
 1. **Safety and desk basics**
    - 14a. Autosave within a second of a change; 60 earlier versions; a mix that won't load set aside;
      named sessions and a timeline. *(done)*
-   - 14b. Import the original's mix and settings. *(to be decided)*
+   - 14b. Import the original's mix and settings. *(dropped: the user said no, 2026-11-29)*
    - 14c. Crash log and minidump; an event log. *(done)*
-   - 14d. Solo, cut, strip off, spacers.
+   - 14d. Solo, cut, strip off, spacers. *(done; cut is the existing mute)*
    - 14e. Meter standards (peak, true peak, RMS, VU, PPMs, K-system, momentary LUFS) and meter point.
    - 14f. Clock hand-over to the next playback device before the built-in clock.
 2. **Mixing**

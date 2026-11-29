@@ -340,3 +340,8 @@ countries: es mx ar co cl pe
 "Save as" = "Guardar como"
 "Saved" = "Guardadas"
 "Crashed last time: %1" = "Se cerró inesperadamente la última vez: %1"
+"Space after" = "Espacio después"
+"Switch off" = "Apagar"
+"Switch on" = "Encender"
+"spacer" = "espacio"
+"switch" = "encendido"

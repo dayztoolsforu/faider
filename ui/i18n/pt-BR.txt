@@ -340,3 +340,8 @@ countries: br pt
 "Save as" = "Salvar como"
 "Saved" = "Salvos"
 "Crashed last time: %1" = "Falhou da última vez: %1"
+"Space after" = "Espaço depois"
+"Switch off" = "Desligar"
+"Switch on" = "Ligar"
+"spacer" = "espaço"
+"switch" = "liga/desliga"

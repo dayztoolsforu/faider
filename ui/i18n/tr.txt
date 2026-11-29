@@ -340,3 +340,8 @@ countries: tr
 "Save as" = "Farklı kaydet"
 "Saved" = "Kayıtlı"
 "Crashed last time: %1" = "Son seferde çöktü: %1"
+"Space after" = "Sonrasına boşluk"
+"Switch off" = "Kapat"
+"Switch on" = "Aç"
+"spacer" = "boşluk"
+"switch" = "aç/kapat"

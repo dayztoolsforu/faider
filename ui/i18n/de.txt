@@ -340,3 +340,8 @@ countries: de at ch
 "Save as" = "Speichern als"
 "Saved" = "Gespeichert"
 "Crashed last time: %1" = "Letztes Mal abgestürzt: %1"
+"Space after" = "Abstand danach"
+"Switch off" = "Ausschalten"
+"Switch on" = "Einschalten"
+"spacer" = "Abstand"
+"switch" = "Ein/Aus"

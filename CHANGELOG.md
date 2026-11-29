@@ -115,6 +115,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   that won't load set aside instead of written over, and mixes saved by name: Settings > Mix.
 - An event log (logs\, a file a day, 14 days) and crash reports (a minidump in crashes\, said at the
   next start).
+- Solo (S): the other channels and buses cut but what feeds or is fed by the soloed, outputs never;
+  not kept. Switching a strip off (no processing, silent, drawn dim) and spacers on the desk: strip
+  menu, undoable, kept. OSC /solo.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs
   reading by native speakers.

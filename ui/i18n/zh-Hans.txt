@@ -340,3 +340,8 @@ countries: cn sg
 "Save as" = "另存为"
 "Saved" = "已保存"
 "Crashed last time: %1" = "上次崩溃：%1"
+"Space after" = "后留空隙"
+"Switch off" = "关闭"
+"Switch on" = "开启"
+"spacer" = "空隙"
+"switch" = "开关"

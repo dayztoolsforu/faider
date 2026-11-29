@@ -129,6 +129,30 @@ EngineError Engine::setDuck(NodeId node, float db) {
     return EngineError::None;
 }
 
+EngineError Engine::setSoloCut(NodeId node, bool cut) {
+    auto it = states_.find(node.value);
+    if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
+    it->second->soloCut = cut;
+    return EngineError::None;
+}
+
+bool Engine::soloCut(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it != states_.end() && it->second->soloCut.load();
+}
+
+EngineError Engine::setActive(NodeId node, bool active) {
+    auto it = states_.find(node.value);
+    if (it == states_.end()) return graph_.find(node) ? EngineError::WrongKind : EngineError::UnknownNode;
+    it->second->active = active;
+    return EngineError::None;
+}
+
+bool Engine::active(NodeId node) const {
+    auto it = states_.find(node.value);
+    return it == states_.end() || it->second->active.load();
+}
+
 float Engine::duck(NodeId node) const {
     auto it = states_.find(node.value);
     return it == states_.end() ? 0.0f : it->second->duckDb.load();
@@ -340,7 +364,8 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
                 }
             }
         }
-        if (step.stack) {
+        const bool on = !step.state || step.state->active.load(std::memory_order_relaxed);
+        if (step.stack && on) {
             if (ps.keyStep >= 0) {
                 const auto k = static_cast<size_t>(ps.keyStep);
                 step.stack->process(step.channels.data(), frames, program.steps[k].channels.data(), program.plan.steps[k].channels);
@@ -351,7 +376,8 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
         if (NodeState* st = step.state.get()) {
             const float db = st->faderDb.load(std::memory_order_relaxed);
             const float duck = st->duckDb.load(std::memory_order_relaxed);
-            const float gain = st->muted.load(std::memory_order_relaxed) || db <= kFaderMin || duck <= -60.0f ? 0.0f : std::pow(10.0f, (db + duck) / 20.0f);
+            const bool silent = st->muted.load(std::memory_order_relaxed) || st->soloCut.load(std::memory_order_relaxed) || !on;
+            const float gain = silent || db <= kFaderMin || duck <= -60.0f ? 0.0f : std::pow(10.0f, (db + duck) / 20.0f);
             float sides[2] = {1.0f, 1.0f};
             if (channels == 2) panGains(st->pan.load(std::memory_order_relaxed), sides[0], sides[1]);
             float peak = 0.0f;

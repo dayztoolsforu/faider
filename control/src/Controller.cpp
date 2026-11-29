@@ -177,6 +177,8 @@ std::vector<OscMessage> Controller::namedOsc(const Json& event) const {
         const bool muted = event["muted"].get<bool>();
         out.push_back({at + "/mute", {muted}});
         out.push_back({at + "/on", {!muted}});
+    } else if (kind == "solo") {
+        out.push_back({at + "/solo", {event["solo"].get<bool>()}});
     } else if (kind == "bypass") {
         out.push_back({at + "/section/" + std::to_string(event["slot"].get<uint32_t>() + 1) + "/in", {!event["bypassed"].get<bool>()}});
     } else if (kind == "param") {
@@ -238,10 +240,10 @@ void Controller::emit(Json event) {    // OSC targets at once (UDP: nothing to w
                                            event["bypassed"].get<bool>()}};
     if (kind == "scene") fire("scene", [&](const Json& t) { return t.value("name", "") == event.value("name", ""); });
     if (kind == "devices") devicesDirty_ = true;
-    if (osc && !oscTargets_.empty()) {
+    if (!oscTargets_.empty()) {
         const auto named = namedOsc(event);
         for (const auto& t : oscTargets_) {
-            sendOsc(t.host, t.port, *osc);
+            if (osc) sendOsc(t.host, t.port, *osc);
             for (const auto& m : named) sendOsc(t.host, t.port, m);
         }
     }
@@ -265,6 +267,9 @@ Json Controller::graphJson() const {
             j["fader"] = engine_.fader(n.id);
             j["muted"] = engine_.muted(n.id);
             j["pan"] = engine_.pan(n.id);
+            j["active"] = engine_.active(n.id);
+            j["solo"] = solo_.count(n.id.value) > 0;
+            if (spacers_.count(n.id.value)) j["spacer"] = true;
         }
         if (auto it = colours_.find(n.id.value); it != colours_.end()) j["colour"] = it->second;
         nodes.push_back(j);
@@ -426,6 +431,14 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
         auto it = colours_.find(n);
         p.step.label = "colour";
         p.step.undo = {{{"cmd", "setColour"}, {"node", n}, {"colour", it == colours_.end() ? std::string() : it->second}}};
+    } else if (cmd == "setActive") {
+        const uint32_t n = nodeOf();
+        p.step.label = "switch";
+        p.step.undo = {{{"cmd", "setActive"}, {"node", n}, {"active", engine_.active(NodeId{n})}}};
+    } else if (cmd == "setSpacer") {
+        const uint32_t n = nodeOf();
+        p.step.label = "spacer";
+        p.step.undo = {{{"cmd", "setSpacer"}, {"node", n}, {"spacer", spacers_.count(n) > 0}}};
     } else if (cmd == "setOrder") {
         p.step.label = "strip order";
         p.step.undo = {{{"cmd", "setOrder"}, {"nodes", graphJson()["order"]}}};
@@ -442,7 +455,9 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
         for (const auto& n : before->graph.nodes()) {
             if (auto s = engine_.stack(n.id)) before->stacks[n.id.value] = s;
             Json j = Json::object();
-            if (n.kind != NodeKind::Source) j = {{"fader", engine_.fader(n.id)}, {"pan", engine_.pan(n.id)}, {"muted", engine_.muted(n.id)}};
+            if (n.kind != NodeKind::Source)
+                j = {{"fader", engine_.fader(n.id)}, {"pan", engine_.pan(n.id)}, {"muted", engine_.muted(n.id)}, {"active", engine_.active(n.id)},
+                     {"spacer", spacers_.count(n.id.value) > 0}};
             if (auto it = colours_.find(n.id.value); it != colours_.end()) j["colour"] = it->second;
             before->settings[n.id.value] = j;
         }
@@ -483,6 +498,8 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
                     step.undo.push_back({{"cmd", "setFader"}, {"node", id}, {"db", s["fader"]}});
                     step.undo.push_back({{"cmd", "setPan"}, {"node", id}, {"pan", s["pan"]}});
                     step.undo.push_back({{"cmd", "setMute"}, {"node", id}, {"muted", s["muted"]}});
+                    step.undo.push_back({{"cmd", "setActive"}, {"node", id}, {"active", s["active"]}});
+                    step.undo.push_back({{"cmd", "setSpacer"}, {"node", id}, {"spacer", s["spacer"]}});
                 }
                 if (s.contains("colour")) step.undo.push_back({{"cmd", "setColour"}, {"node", id}, {"colour", s["colour"]}});
             }
@@ -587,6 +604,25 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "pad" && press) return handle(Json{{"cmd", "padTrigger"}, {"node", h.node}, {"pad", h.pad}});
             if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
+        } else if (cmd == "setSolo" || cmd == "setActive" || cmd == "setSpacer") {
+            const uint32_t node = nodeIdField(request, "node");
+            const graph::Node* n = engine_.graph().find(NodeId{node});
+            if (!n) return fail("no such node");
+            if (n->kind == NodeKind::Source) return fail("a source has no strip");
+            if (cmd == "setSolo") {
+                if (n->kind == NodeKind::Output) return fail("an output isn't soloed (it's what you hear)");
+                if (field<bool>(request, "solo")) solo_.insert(node);
+                else solo_.erase(node);
+                applySolo();
+                emit({{"event", "solo"}, {"node", node}, {"solo", solo_.count(node) > 0}});
+            } else if (cmd == "setActive") {
+                engine_.setActive(NodeId{node}, field<bool>(request, "active"));
+                emit({{"event", "active"}, {"node", node}, {"active", engine_.active(NodeId{node})}});
+            } else {
+                if (field<bool>(request, "spacer")) spacers_.insert(node);
+                else spacers_.erase(node);
+                emit({{"event", "graph"}});
+            }
         } else if (cmd == "ducks") {
             Json list = Json::array();
             for (const auto& d : ducks_) list.push_back(duckJson(d));
@@ -667,6 +703,9 @@ Json Controller::handleOne(const Json& request) {
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
+            std::erase_if(solo_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
+            std::erase_if(spacers_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
+            applySolo();
             // (a node gone leaves the order too: a new node given its id later starts afresh)
             std::erase_if(order_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             std::erase_if(hotkeys_, [&](const Hotkey& h) { return h.node && !engine_.graph().find(NodeId{h.node}); });
@@ -1155,6 +1194,7 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
             if (f == "volume" && num(0)) return Json{{"cmd", "setFader"}, {"node", *node}, {"db", volumeToDb(*num(0))}};
             if (f == "mute" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", *flag(0)}};
             if (f == "on" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", !*flag(0)}};
+            if (f == "solo" && flag(0)) return Json{{"cmd", "setSolo"}, {"node", *node}, {"solo", *flag(0)}};
             if (f == "pan" && num(0)) return Json{{"cmd", "setPan"}, {"node", *node}, {"pan", *num(0)}};
             if (f == "record" && flag(0)) {
                 if (!*flag(0)) return Json{{"cmd", "recordStop"}, {"node", *node}};
@@ -1216,6 +1256,40 @@ std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
         return Json{{"cmd", "apply"}, {"edits", {{{"op", want ? "connect" : "disconnect"}, {"from", *from}, {"to", *to}}}}};
     }
     return fromOsc(m);  // (the addresses by id)
+}
+
+// ---- solo
+
+// While anything's soloed: a channel or bus is cut unless it's soloed, feeds a soloed one (on any
+// path), or is fed by one. Outputs are never cut.
+void Controller::applySolo() {
+    const graph::Graph& g = engine_.graph();
+    std::set<uint32_t> keep(solo_.begin(), solo_.end());
+    if (!solo_.empty()) {
+        auto walk = [&](bool down) {
+            std::vector<uint32_t> todo(solo_.begin(), solo_.end());
+            std::set<uint32_t> seen(solo_.begin(), solo_.end());
+            while (!todo.empty()) {
+                const uint32_t at = todo.back();
+                todo.pop_back();
+                for (const auto& e : g.edges()) {
+                    if (e.key) continue;  // (a sidechain carries no sound onward)
+                    const uint32_t next = down ? (e.from.value == at ? e.to.value : 0) : (e.to.value == at ? e.from.value : 0);
+                    if (next && seen.insert(next).second) {
+                        keep.insert(next);
+                        todo.push_back(next);
+                    }
+                }
+            }
+        };
+        walk(true);
+        walk(false);
+    }
+    for (const auto& n : g.nodes()) {
+        if (n.kind == NodeKind::Source) continue;
+        const bool cut = !solo_.empty() && n.kind != NodeKind::Output && !keep.count(n.id.value);
+        if (engine_.soloCut(n.id) != cut) engine_.setSoloCut(n.id, cut);
+    }
 }
 
 // ---- ducking
@@ -1760,12 +1834,16 @@ std::string Controller::loadSession(const Json& s) {
         }
         for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
         colours_.clear();
+        spacers_.clear();
+        solo_.clear();  // (solo isn't kept: a mix never starts cut)
         for (const Json& n : s.at("nodes")) {
             const NodeId id{nodeIdField(n, "id")};
             if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
             if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
             if (n.contains("pan")) engine_.setPan(id, field<float>(n, "pan"));
             if (n.contains("colour") && n["colour"].is_string()) colours_[id.value] = n["colour"].get<std::string>();
+            if (n.contains("active") && n["active"].is_boolean()) engine_.setActive(id, n["active"].get<bool>());
+            if (n.value("spacer", false)) spacers_.insert(id.value);
         }
         order_.clear();
         if (s.contains("order") && s["order"].is_array())

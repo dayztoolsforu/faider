@@ -1,6 +1,6 @@
 # Faider (next)
 
-The rebuild of [Faider](https://github.com/dayztoolsforu/faider): audio routing and mixing for
+The rebuild of Faider (the earlier version is [faider-legacy](https://github.com/dayztoolsforu/faider-legacy)): audio routing and mixing for
 Windows. It's organised around channels with modifier stacks, a validated routing graph, control of
 the devices it plays to, and integration with other software and plugin formats.
 

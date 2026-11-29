@@ -1,0 +1,844 @@
+<title>Faider Manual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a console manual. Sticky channel-list nav on the left, one reading column, setup guides as tabbed checklists. */
+:root {
+  --bg: #f4f3f0; --panel: #ffffff; --raised: #ebe9e4; --line: #d6d3cc;
+  --fg: #1d1f24; --dim: #5d6370; --accent: #9a6a10; --accent-bg: #f6e7c8;
+  --source: #2f6fb4; --channel: #9a6a10; --bus: #7a4fc0; --output: #23875a;
+  --good: #23875a; --warn: #8a6a00; --hot: #b8322b; --code-bg: #ecebe6;
+  --display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16181c; --panel: #1f2228; --raised: #2a2e36; --line: #3a3f49;
+    --fg: #dfe3ea; --dim: #9aa2b0; --accent: #e8b04a; --accent-bg: #3a2f1a;
+    --source: #6aa8ea; --channel: #e8b04a; --bus: #b58cf0; --output: #5fd39c;
+    --good: #5fd39c; --warn: #e8c84a; --hot: #f0706a; --code-bg: #121418;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181c; --panel: #1f2228; --raised: #2a2e36; --line: #3a3f49;
+  --fg: #dfe3ea; --dim: #9aa2b0; --accent: #e8b04a; --accent-bg: #3a2f1a;
+  --source: #6aa8ea; --channel: #e8b04a; --bus: #b58cf0; --output: #5fd39c;
+  --good: #5fd39c; --warn: #e8c84a; --hot: #f0706a; --code-bg: #121418;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, pre, kbd { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+kbd { background: var(--raised); border: 1px solid var(--line); border-bottom-width: 2px; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+
+.shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; max-width: 1160px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 80px; }
+nav.side { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand b { font: 700 22px/1 var(--display); letter-spacing: 3px; color: var(--accent); }
+.brand span { color: var(--dim); font-size: 12px; }
+.search { width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 14px; }
+.toc { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.toc .group { font: 600 11px/1 var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); margin: 12px 0 6px; }
+.toc a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 14px; border-left: 3px solid transparent; }
+.toc a:hover { background: var(--raised); }
+.toc a.on { background: var(--raised); border-left-color: var(--accent); }
+.theme { display: flex; gap: 4px; }
+.theme button { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font: 500 12px var(--body); cursor: pointer; }
+.theme button[aria-pressed="true"] { background: var(--accent-bg); color: var(--fg); border-color: var(--accent); }
+
+main { min-width: 0; max-width: 780px; }
+.hero { padding: 6px 0 22px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.hero h1 { font: 700 clamp(34px, 5vw, 50px)/1.05 var(--display); margin: 0 0 10px; text-wrap: balance; letter-spacing: 0.5px; }
+.hero p { margin: 0; color: var(--dim); max-width: 62ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.chip { font: 600 11px/1 var(--display); letter-spacing: 1.4px; text-transform: uppercase; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.chip i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; vertical-align: 0; }
+
+section.doc { padding-top: 26px; scroll-margin-top: 16px; }
+section.doc[hidden] { display: none !important; }
+h2 { font: 700 30px/1.15 var(--display); margin: 0 0 12px; text-wrap: balance; letter-spacing: 0.3px; }
+h3 { font: 600 20px/1.25 var(--display); margin: 26px 0 8px; letter-spacing: 0.3px; }
+h4 { font: 600 13px/1.3 var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); margin: 20px 0 6px; }
+p, li { max-width: 68ch; }
+.lede { color: var(--dim); }
+.tablewrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+th { font: 600 12px/1.3 var(--display); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); background: var(--raised); }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+.note { border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--panel); padding: 10px 14px; border-radius: 8px; margin: 14px 0; }
+.note.warn { border-left-color: var(--hot); }
+.note b { display: block; font: 600 12px/1.4 var(--display); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); margin-bottom: 2px; }
+
+/* The desk in miniature: what the columns are. */
+.flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.col { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; border-top: 4px solid var(--c); min-width: 0; }
+.col h5 { margin: 0 0 6px; font: 700 12px/1 var(--display); letter-spacing: 1.6px; color: var(--c); }
+.col ul { margin: 0; padding-left: 16px; font-size: 13px; color: var(--dim); }
+
+/* Setup guides: tabs, then a checklist per tool. */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; }
+.tabs button { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: 500 13px var(--body); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.guide { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 18px 16px; margin-top: 10px; }
+.guide[hidden] { display: none !important; }
+.progress { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 13px; color: var(--dim); }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--good); transition: width 0.2s; }
+ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+ol.steps > li { counter-increment: step; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border-radius: 8px; max-width: none; }
+ol.steps > li:hover { background: var(--raised); }
+ol.steps input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--good); cursor: pointer; }
+ol.steps label { cursor: pointer; }
+ol.steps label::before { content: counter(step) ". "; font-weight: 600; color: var(--dim); }
+ol.steps li.done label { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--line); }
+ol.steps .sub { display: block; color: var(--dim); font-size: 13.5px; margin-top: 2px; }
+.reset { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 0; }
+
+/* OSC address builder. */
+.builder { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); font-weight: 500; }
+.fields select, .fields input { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 14px var(--body); }
+.out { display: flex; gap: 8px; align-items: stretch; }
+.out output { flex: 1; min-width: 0; font: 500 14px var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; overflow-x: auto; white-space: nowrap; }
+.copy { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); font: 600 13px var(--body); cursor: pointer; }
+.hint { font-size: 13px; color: var(--dim); margin: 0; }
+.filter { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: 14px var(--body); margin-top: 8px; }
+
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; margin: 8px 0; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 6px; }
+.mermaid { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  nav.side { position: static; max-height: none; }
+  .toc { display: none; }
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+
+<div class="shell">
+  <nav class="side" aria-label="Manual">
+    <div class="brand"><b>FAIDER</b><span>0.1.0 · Windows 10 and 11</span></div>
+    <label for="q" class="hint">Search the manual</label>
+    <input id="q" class="search" type="search" placeholder="OBS, hotkey, meter, OSC…" autocomplete="off">
+    <select id="jump" class="search" aria-label="Jump to a part" style="display:none"></select>
+    <ul class="toc" id="toc"></ul>
+    <div class="theme" role="group" aria-label="Theme">
+      <button type="button" data-t="system" aria-pressed="true">System</button>
+      <button type="button" data-t="light" aria-pressed="false">Light</button>
+      <button type="button" data-t="dark" aria-pressed="false">Dark</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <header class="hero">
+      <h1>Faider manual</h1>
+      <p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything between is one routing graph you can see, change while it plays, and control from other software.</p>
+      <div class="chips" aria-label="The four kinds of node">
+        <span class="chip"><i style="background:var(--source)"></i>Sources</span>
+        <span class="chip"><i style="background:var(--channel)"></i>Channels</span>
+        <span class="chip"><i style="background:var(--bus)"></i>Buses</span>
+        <span class="chip"><i style="background:var(--output)"></i>Outputs</span>
+      </div>
+    </header>
+
+    <!-- ============================================================ START -->
+    <section class="doc" id="getting-started" data-group="Start" data-title="Getting started">
+      <h2>Getting started</h2>
+      <p class="lede">Install, open the console, and build a first mix: a microphone, through a channel, to your headset.</p>
+      <div class="guide" data-guide="first">
+        <div class="progress"><span class="count">0 of 6</span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="first-1"><label for="first-1">Run the installer.<span class="sub">It installs Faider Console, <code>faider.exe</code>, and Faider as CLAP, VST3 and LV2 plugins. If Stream Deck is installed, the Stream Deck plugin too.</span></label></li>
+          <li><input type="checkbox" id="first-2"><label for="first-2">Start <b>Faider Console</b>.<span class="sub">The audio runs on Windows' default playback device. Change it in Settings &gt; Audio.</span></label></li>
+          <li><input type="checkbox" id="first-3"><label for="first-3"><b>+ Source</b> &gt; Microphone.</label></li>
+          <li><input type="checkbox" id="first-4"><label for="first-4"><b>+ Channel</b>, named "Voice"; <b>+ Output</b> on your headset.</label></li>
+          <li><input type="checkbox" id="first-5"><label for="first-5">Click the source, then the channel. Click the channel's output jack, then the output.<span class="sub">Each pair of clicks makes a route; the same two clicks again take it away.</span></label></li>
+          <li><input type="checkbox" id="first-6"><label for="first-6">Speak: the meters move. Open <b>FX</b> on the channel to add sections.</label></li>
+        </ol>
+      </div>
+      <p>Faider saves the mix within a second of each change and opens it at the next start. Settings &gt; Mix keeps mixes by name and the last 60 versions.</p>
+    </section>
+
+    <section class="doc" id="whats-new" data-group="Start" data-title="What's new since 0.2">
+      <h2>What's new since Faider 0.2</h2>
+      <p>Faider was rebuilt from scratch.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th></th><th>Faider 0.2</th><th>Faider now</th></tr></thead>
+        <tbody>
+          <tr><td>Routing</td><td>Fixed paths, on a Routing page</td><td>A graph on the desk itself: any source into any channel, bus or output, as many inputs as wanted. Every edit is checked first; a batch applies whole or not at all.</td></tr>
+          <tr><td>Processing</td><td>A fixed strip</td><td>A stack of sections per strip, in any order. Built-ins, plugins and extensions are the same kind of thing.</td></tr>
+          <tr><td>Plugins</td><td>VST3</td><td>CLAP, VST3 and LV2, scanned in a separate process: a plugin that crashes is reported and Faider carries on.</td></tr>
+          <tr><td>Faider elsewhere</td><td>—</td><td>Every built-in section is also a CLAP, VST3 and LV2 plugin for a DAW or any host of those formats.</td></tr>
+          <tr><td>Control</td><td>OSC, MIDI</td><td>One command set over WebSocket and OSC, with an event for every change. OBS rules both ways, Stream Deck, MIDI learn, macros and triggers.</td></tr>
+          <tr><td>Undo</td><td>—</td><td>Undo and redo for routing, sections, parameters, faders, pans, mutes, names, colours and order.</td></tr>
+          <tr><td>Timing</td><td>—</td><td>Latency compensation on every path, so routes that meet again stay in time.</td></tr>
+          <tr><td>Devices</td><td>Volume, mute</td><td>Volume, mute, Windows' default roles, format, on or off, each read back after it's set. One master clock; every other device kept in step.</td></tr>
+          <tr><td>Safety</td><td>Saved on exit</td><td>Saved within a second, 60 versions, a mix that won't load set aside, an event log and crash reports.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <!-- ============================================================ THE DESK -->
+    <section class="doc" id="desk" data-group="The desk" data-title="The desk">
+      <h2>The desk</h2>
+      <p>One page, in the order sound flows, left to right.</p>
+      <div class="flow">
+        <div class="col" style="--c:var(--source)"><h5>SOURCES</h5><ul><li>Microphones and devices</li><li>One app's sound</li><li>Pads, Tape</li></ul></div>
+        <div class="col" style="--c:var(--channel)"><h5>CHANNELS</h5><ul><li>A strip per sound</li><li>Sections, pan, fader</li></ul></div>
+        <div class="col" style="--c:var(--bus)"><h5>BUSES</h5><ul><li>Mixes of channels, sources or buses</li></ul></div>
+        <div class="col" style="--c:var(--output)"><h5>OUTPUTS</h5><ul><li>Devices that play the result</li><li>Loudness reading</li></ul></div>
+      </div>
+      <h3>Routes</h3>
+      <p>Click a source, or a strip's output jack, then the strip it should feed. The same two clicks again remove the route. Wires are squared off, each on its own track above the strips.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>From</th><th>To</th></tr></thead>
+        <tbody>
+          <tr><td>Source</td><td>Channel, bus or output</td></tr>
+          <tr><td>Channel</td><td>Bus or output</td></tr>
+          <tr><td>Bus</td><td>Bus or output</td></tr>
+        </tbody>
+      </table></div>
+      <p>A route that would make a loop, or whose channel counts don't fit, is refused, and the status line says why.</p>
+      <h3>Strips</h3>
+      <p>Each strip has its name, <b>FX</b>, pan, meter, fader in dB, and three keys: <kbd>M</kbd> mute, <kbd>S</kbd> solo, <kbd>R</kbd> record. Strips size themselves to their name.</p>
+      <p><b>Solo.</b> While any strip is soloed, the other channels and buses are cut, except those that feed or are fed by a soloed one, so a soloed bus still hears its inputs. Outputs are never cut. Solo isn't kept with the mix, so Faider never starts silent.</p>
+      <h3>Meters</h3>
+      <p>A stereo strip has two bars, left and right, measured after its pan, so panning shows. The scale runs 0 to −60 dB with −20 half way up, so the top 20 dB gets half the height.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Part</th><th>What it tells you</th></tr></thead>
+        <tbody>
+          <tr><td>Bar colour</td><td>Green below −18 dB, yellow to −6, red above</td></tr>
+          <tr><td>Peak line</td><td>The latest peak, held for 1.5 seconds</td></tr>
+          <tr><td>Light on top</td><td>Reached 0 dBFS (clipped). Stays on until cleared</td></tr>
+          <tr><td>Number below</td><td>The highest peak since it was cleared</td></tr>
+        </tbody>
+      </table></div>
+      <p>Click the meter to clear the lights and the number.</p>
+      <h3>The strip menu</h3>
+      <p>Right-click a strip.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Item</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>Rename</td><td>Its name</td></tr>
+          <tr><td>Colour</td><td>Default, or one from the palette</td></tr>
+          <tr><td>Move left / right</td><td>Its place among its kind (or drag it)</td></tr>
+          <tr><td>Sidechain</td><td>Another node's sound drives this strip's gate or compressor</td></tr>
+          <tr><td>Duck under</td><td>This strip goes down while the chosen one sounds, and comes back when it stops. Its fader doesn't move.</td></tr>
+          <tr><td>Duck by</td><td>How far: −6, −12, −18 or −24 dB</td></tr>
+          <tr><td>Reset loudness</td><td>Outputs: integrated loudness starts again</td></tr>
+          <tr><td>In mini mixer</td><td>Shows this strip in the mini mixer</td></tr>
+          <tr><td>Switch off / on</td><td>Off: its sections stop (no CPU) and it's silent, drawn dim</td></tr>
+          <tr><td>Space after</td><td>A gap after this strip on the desk</td></tr>
+          <tr><td>Remove</td><td>Takes it out, with its routes</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Undo</h3>
+      <p><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes; <kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI, OSC and OBS settings.</p>
+    </section>
+
+    <section class="doc" id="simple-pro" data-group="The desk" data-title="Simple and Pro">
+      <h2>Simple and Pro</h2>
+      <p>The switch at the top left. <b>Pro</b> is the whole desk. <b>Simple</b> keeps the same desk and wires with less on each strip. Faider remembers the mode.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Simple shows</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>On / Off</td><td>The strip on or muted</td></tr>
+          <tr><td>Volume</td><td>The fader, as a percentage of its travel</td></tr>
+          <tr><td>Playing / Silent / Off</td><td>What the strip or source is doing now</td></tr>
+          <tr><td>Wires</td><td>Lit while they carry sound, dim while they don't</td></tr>
+        </tbody>
+      </table></div>
+      <p>Sections, pan, solo, recording, the Sections list, adding and routing are in Pro.</p>
+    </section>
+
+    <section class="doc" id="sources" data-group="The desk" data-title="Sources">
+      <h2>Sources</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Source</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>Microphone</td><td>Windows' default recording device, or a chosen one</td></tr>
+          <tr><td>A device</td><td>Any recording device, or any playback device's loopback</td></tr>
+          <tr><td>An app</td><td>One program's sound alone, such as Spotify or Discord. <b>+ Source</b> lists the apps playing now, by name; one that isn't running yet can be typed in.</td></tr>
+          <tr><td>Pads</td><td>64 pads, each with a sound file, played from the desk, a hotkey, OSC or a macro</td></tr>
+          <tr><td>Tape</td><td>A gapless playlist of any files Windows can play</td></tr>
+        </tbody>
+      </table></div>
+      <p>Pads and Tape open their controls from the source.</p>
+    </section>
+
+    <section class="doc" id="sections" data-group="The desk" data-title="Sections and plugins">
+      <h2>Sections and plugins</h2>
+      <p>A strip's <b>FX</b> button slides its sections out beside it. Drag a section from the Sections list onto a strip to add it. Sections run top to bottom; Up and Down move them. Each has In/Out and its own meter.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Built in</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>Trim</td><td>Input gain</td></tr>
+          <tr><td>Filters</td><td>High-pass and low-pass</td></tr>
+          <tr><td>Drive</td><td>Drive</td></tr>
+          <tr><td>Noise reduction</td><td>Steady background noise taken out (RNNoise)</td></tr>
+          <tr><td>Gate</td><td>Silence below a threshold</td></tr>
+          <tr><td>Compressor</td><td>Level control</td></tr>
+          <tr><td>EQ</td><td>Equaliser</td></tr>
+          <tr><td>De-esser</td><td>Softens sibilance</td></tr>
+          <tr><td>Auto-level</td><td>Keeps the level steady</td></tr>
+          <tr><td>Limiter</td><td>A ceiling the signal never goes past</td></tr>
+          <tr><td>Bus compressor</td><td>Glue for a mix</td></tr>
+          <tr><td>Robot, Echo, Radio, Pitch</td><td>Voice effects</td></tr>
+          <tr><td>Gain</td><td>Plain gain</td></tr>
+        </tbody>
+      </table></div>
+      <p><b>Presets.</b> The sections' Preset menu sets one of three starting chains: BROADCAST, CALLS or CLEAN.</p>
+      <p><b>Latency.</b> Sections that delay the sound, such as a look-ahead limiter or a plugin, are compensated on every path.</p>
+      <h3>Plugins</h3>
+      <ul>
+        <li><b>Formats:</b> CLAP, VST3 and LV2, each checked in a separate process. One that crashes is listed as failed and doesn't take Faider with it.</li>
+        <li><b>Scan:</b> Settings &gt; Plugins scans the standard folders and any you add.</li>
+        <li><b>Drag and drop:</b> drop a <code>.vst3</code>, <code>.clap</code> or <code>.lv2</code> file from Explorer onto a strip.</li>
+        <li><b>Plugin windows:</b> a plugin with its own interface shows as a placeholder with <b>Open window</b>.</li>
+        <li><b>Kept tidy:</b> a plugin whose file has gone is dropped at start. A mix that used it still opens, without that section, and says which it left out.</li>
+      </ul>
+    </section>
+
+    <section class="doc" id="scenes" data-group="The desk" data-title="Scenes and recording">
+      <h2>Scenes and recording</h2>
+      <p><b>Scenes</b> keep faders, mutes, sections in or out, and parameters. <b>Save scene</b> names one; <b>Recall</b> brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides.</p>
+      <p><b>Recording.</b> A strip's <kbd>R</kbd> writes its sound, after the fader, to a 32-bit float WAV in <code>Music\Faider</code>, named after the strip and the time. Any number of strips can record at once.</p>
+    </section>
+
+    <!-- ============================================================ EVERYDAY -->
+    <section class="doc" id="hotkeys" data-group="Everyday" data-title="Hotkeys, tray and overlay">
+      <h2>Hotkeys, tray and overlay</h2>
+      <h3>Hotkeys</h3>
+      <p>Settings &gt; Hotkeys. They work system-wide, even while a game has focus. <b>Add hotkey</b>, press the combination (it needs <kbd>Ctrl</kbd> or <kbd>Alt</kbd>, or must be <kbd>F1</kbd>–<kbd>F24</kbd>; <kbd>Esc</kbd> cancels), then choose what it does.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Action</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>Mute</td><td>Each press switches the strip's mute</td></tr>
+          <tr><td>Hold to talk</td><td>The strip is live while the key is held</td></tr>
+          <tr><td>Hold to mute</td><td>The strip is muted while the key is held</td></tr>
+          <tr><td>Scene · Pad · Macro</td><td>Recalls a scene, plays a pad, runs a macro</td></tr>
+          <tr><td>Overlay · Mini mixer</td><td>Shows or hides them</td></tr>
+        </tbody>
+      </table></div>
+      <p>A combination another app already owns is marked <b>In use</b>.</p>
+      <h3>Tray, mini mixer, overlay</h3>
+      <ul>
+        <li><b>Tray icon:</b> click for the mini mixer; its menu has Open, Mini mixer, Overlay and Quit.</li>
+        <li><b>Mini mixer:</b> fader, meter and mute for each strip ticked <i>In mini mixer</i> (the outputs if none). <b>Pin</b> keeps it on top.</li>
+        <li><b>Overlay:</b> stays on top of games without taking the keyboard. Each mic channel shows LIVE or MUTED with a talk light and level; the first four scenes are keys. Drag it where you want; it reopens there.</li>
+      </ul>
+    </section>
+
+    <section class="doc" id="macros" data-group="Everyday" data-title="Macros and triggers">
+      <h2>Macros and triggers</h2>
+      <p>A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings &gt; Macros: <b>New</b> names one; add its steps and what runs it.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Runs it</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td>Run</td><td>The button on the page</td></tr>
+          <tr><td>A hotkey</td><td>Settings &gt; Hotkeys, action Macro</td></tr>
+          <tr><td>OSC</td><td><code>/faider/macro/&lt;name&gt;</code></td></tr>
+          <tr><td>App starts / closes</td><td>A program, such as <code>Discord.exe</code>, starting or closing</td></tr>
+          <tr><td>Device connects / disconnects</td><td>A device whose name contains the text</td></tr>
+          <tr><td>Goes loud / silent</td><td>A strip or source loud (or silent) for that many seconds</td></tr>
+          <tr><td>Time</td><td>Every day at HH:MM</td></tr>
+          <tr><td>Scene recalled</td><td>A scene being recalled</td></tr>
+        </tbody>
+      </table></div>
+      <details><summary>Example: "Go live" in one key</summary>
+        <ol>
+          <li>Settings &gt; Macros: type <i>Go live</i>, <b>New</b>.</li>
+          <li>Steps: <b>Scene</b> Live · <b>Unmute</b> Voice · <b>Wait</b> 1 · <b>Record</b> Stream.</li>
+          <li>Settings &gt; Hotkeys: <b>Add hotkey</b>, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd>, action <b>Macro</b>, <i>Go live</i>.</li>
+        </ol>
+      </details>
+      <p>Removing a macro removes what runs it. Macros are kept with the mix.</p>
+    </section>
+
+    <section class="doc" id="mix" data-group="Everyday" data-title="Mix and history">
+      <h2>Mix and history</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Settings &gt; Mix</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>Save as</td><td>Keeps the mix as it is under a name</td></tr>
+          <tr><td>Saved</td><td>Mixes kept by name: Open, Remove</td></tr>
+          <tr><td>History</td><td>The last 60 versions (one every 2 minutes while it changes, and at start and exit): Restore</td></tr>
+        </tbody>
+      </table></div>
+      <p>Opening a mix or restoring a version first keeps the mix you had as a version, so you can always go back. A mix that won't load is set aside as <code>session.bad-&lt;time&gt;.json</code>, never written over.</p>
+    </section>
+
+    <section class="doc" id="settings" data-group="Everyday" data-title="Settings">
+      <h2>Settings</h2>
+      <p>Tools &gt; Settings: one window, a page each.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Page</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td>General</td><td>Language (English and 12 others), and where the settings file is</td></tr>
+          <tr><td>Audio</td><td>What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE</td></tr>
+          <tr><td>Devices</td><td>Volume, mute, default roles, format and on/off for every device, read back after each change</td></tr>
+          <tr><td>Plugins</td><td>Scan folders, the plugin list, failed plugins</td></tr>
+          <tr><td>MIDI</td><td>Mappings and learn</td></tr>
+          <tr><td>Hotkeys</td><td>System-wide keys</td></tr>
+          <tr><td>Automation</td><td>OSC (port, targets, what came in) and OBS (connection, rules)</td></tr>
+          <tr><td>Macros</td><td>Macros and what runs them</td></tr>
+          <tr><td>Mix</td><td>Save as, saved mixes, history</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Audio: the clock</h3>
+      <p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. Every other device is kept in step by drift correction. Changes apply at the next start; <b>Restart now</b> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, the built-in clock takes over until it's back.</p>
+    </section>
+
+    <!-- ============================================================ SETUP GUIDES -->
+    <section class="doc" id="guides" data-group="Setup guides" data-title="Setup guides">
+      <h2>Setup guides</h2>
+      <p class="lede">Step by step, for the tools Faider works with. Tick steps as you go; your progress stays in this browser.</p>
+      <h4>A typical streaming setup</h4>
+      <pre class="mermaid">
+flowchart LR
+  mic[Mic] --> voice[Voice]
+  game[Game app] --> gamech[Game]
+  discord[Discord app] --> chat[Chat]
+  spotify[Spotify app] --> music[Music]
+  voice --> stream[Stream bus]
+  gamech --> stream
+  chat --> stream
+  music --> stream
+  voice --> head[Headset mix bus]
+  gamech --> head
+  chat --> head
+  music --> head
+  stream --> cable[CABLE Input output]
+  head --> phones[Headset output]
+  cable --> obs((OBS))
+      </pre>
+      <div class="tabs" role="tablist" aria-label="Tools">
+        <button role="tab" aria-selected="true" data-tab="obs-audio">OBS: audio</button>
+        <button role="tab" aria-selected="false" data-tab="obs-control">OBS: control</button>
+        <button role="tab" aria-selected="false" data-tab="discord">Discord</button>
+        <button role="tab" aria-selected="false" data-tab="streamdeck">Stream Deck</button>
+        <button role="tab" aria-selected="false" data-tab="midi">MIDI controller</button>
+        <button role="tab" aria-selected="false" data-tab="osc">OSC apps</button>
+        <button role="tab" aria-selected="false" data-tab="scripts">Scripts</button>
+        <button role="tab" aria-selected="false" data-tab="daw">DAW</button>
+        <button role="tab" aria-selected="false" data-tab="headless">Streaming PC</button>
+      </div>
+
+      <div class="guide" data-guide="obs-audio" role="tabpanel">
+        <h3>Your mix into OBS</h3>
+        <p>OBS hears Faider through a virtual cable: Faider plays the stream mix into one end, OBS records from the other.</p>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="oa-1"><label for="oa-1">Install VB-CABLE from <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">vb-audio.com/Cable</a>, then restart.<span class="sub">It adds two devices: <i>CABLE Input</i> (a playback device) and <i>CABLE Output</i> (a recording device).</span></label></li>
+          <li><input type="checkbox" id="oa-2"><label for="oa-2">In Faider, Settings &gt; Audio &gt; VB-CABLE: set 48000 Hz and <b>Apply</b>.<span class="sub">Windows asks an administrator to approve. Match OBS: Settings &gt; Audio &gt; Sample Rate 48 kHz.</span></label></li>
+          <li><input type="checkbox" id="oa-3"><label for="oa-3"><b>+ Output</b> on <i>CABLE Input (VB-Audio Virtual Cable)</i>; rename it "OBS".</label></li>
+          <li><input type="checkbox" id="oa-4"><label for="oa-4"><b>+ Bus</b> "Stream"; route into it what the stream should hear (Voice, Game, Music…); route the bus to the OBS output.</label></li>
+          <li><input type="checkbox" id="oa-5"><label for="oa-5">In OBS: Sources &gt; <b>+</b> &gt; <b>Audio Input Capture</b>, device <i>CABLE Output (VB-Audio Virtual Cable)</i>.</label></li>
+          <li><input type="checkbox" id="oa-6"><label for="oa-6">In OBS: Settings &gt; Audio &gt; Global Audio Devices: set <b>Desktop Audio</b> and <b>Mic/Auxiliary Audio</b> to <i>Disabled</i>.<span class="sub">Otherwise OBS also captures the same sound directly and it plays twice.</span></label></li>
+          <li><input type="checkbox" id="oa-7"><label for="oa-7">Speak and play something: the OBS output's meter in Faider and the source's meter in OBS both move.</label></li>
+        </ol>
+        <div class="note"><b>One cable, one mix</b>VB-CABLE gives one cable. For a second separate mix (for example your voice to Discord), you need a second virtual device; VB-Audio offers more cables.</div>
+      </div>
+
+      <div class="guide" data-guide="obs-control" role="tabpanel" hidden>
+        <h3>OBS and Faider controlling each other</h3>
+        <p>Faider talks to OBS 28 or later through its built-in WebSocket server.</p>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="oc-1"><label for="oc-1">In OBS: Tools &gt; <b>WebSocket Server Settings</b>; tick <b>Enable WebSocket server</b>. Leave the port at 4455.</label></li>
+          <li><input type="checkbox" id="oc-2"><label for="oc-2">In the same window, <b>Show Connect Info</b> and copy the password.</label></li>
+          <li><input type="checkbox" id="oc-3"><label for="oc-3">In Faider: Settings &gt; Automation &gt; OBS: host <code>127.0.0.1</code>, port <code>4455</code>, the password, <b>Connect</b>.<span class="sub">It says <b>Connected</b>. Faider never stores the password: connect again after a restart.</span></label></li>
+          <li><input type="checkbox" id="oc-4"><label for="oc-4">Scene rule: type an OBS scene name (exactly as in OBS), choose a Faider scene, <b>Add</b>.<span class="sub">When OBS switches to that scene, Faider recalls its own.</span></label></li>
+          <li><input type="checkbox" id="oc-5"><label for="oc-5">Mute rule: choose a strip, type the OBS source's name, <b>Add</b>.<span class="sub">When the strip is muted or unmuted in Faider, OBS mutes or unmutes that source.</span></label></li>
+          <li><input type="checkbox" id="oc-6"><label for="oc-6">Test: switch scenes in OBS; mute the strip in Faider. The rules show under <b>Rules</b> with Remove.</label></li>
+        </ol>
+        <div class="note"><b>Other rules</b>Any OBS event can run any Faider command, and any Faider event can send any OBS request, through the protocol command <code>obsRuleAdd</code>. They're listed on the same page.</div>
+      </div>
+
+      <div class="guide" data-guide="discord" role="tabpanel" hidden>
+        <h3>Discord</h3>
+        <p>Two directions: your friends' voices into Faider, and your processed voice into Discord.</p>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="dc-1"><label for="dc-1">With Discord running: <b>+ Source</b> &gt; An app &gt; <i>Discord</i>. Route it to a channel named "Chat".<span class="sub">Faider captures Discord's sound alone, so it has its own fader and can go to the stream, the headset, or both.</span></label></li>
+          <li><input type="checkbox" id="dc-2"><label for="dc-2">For your voice: set an output in Faider on a virtual cable's input, and route Voice to it.<span class="sub">This needs a virtual cable that isn't already carrying the stream mix (see the OBS guide's note).</span></label></li>
+          <li><input type="checkbox" id="dc-3"><label for="dc-3">In Discord: User Settings &gt; Voice &amp; Video &gt; <b>Input Device</b>: that cable's output.</label></li>
+          <li><input type="checkbox" id="dc-4"><label for="dc-4">If Faider already cleans your voice (noise reduction, gate), consider turning Discord's own noise suppression and automatic gain off so they don't fight.</label></li>
+          <li><input type="checkbox" id="dc-5"><label for="dc-5">Optional: a macro triggered by <b>App starts</b> <code>Discord.exe</code> that sets Chat's volume or recalls a scene.</label></li>
+        </ol>
+      </div>
+
+      <div class="guide" data-guide="streamdeck" role="tabpanel" hidden>
+        <h3>Stream Deck</h3>
+        <p>The installer adds the Faider plugin when Stream Deck is installed. It talks to Faider on this PC, so Faider must be running.</p>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="sd-1"><label for="sd-1">In Stream Deck, find the <b>Faider</b> category and drag an action onto a key.</label></li>
+          <li><input type="checkbox" id="sd-2"><label for="sd-2"><b>Set parameter</b>: Node, Slot, Parameter, Value. <b>Toggle section</b>: Node, Slot. <b>Mute device</b>: Device id.</label></li>
+          <li><input type="checkbox" id="sd-3"><label for="sd-3">Press the key and watch the strip in Faider.</label></li>
+        </ol>
+        <div class="note warn"><b>Not finished</b>The actions ask for a node number, but the console doesn't show node numbers yet. Until it does, the protocol command <code>graph</code> lists them. For everyday keys, a hotkey or a macro is easier.</div>
+      </div>
+
+      <div class="guide" data-guide="midi" role="tabpanel" hidden>
+        <h3>A MIDI controller</h3>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="md-1"><label for="md-1">Plug the controller in before starting Faider. Settings &gt; MIDI lists the inputs it found.</label></li>
+          <li><input type="checkbox" id="md-2"><label for="md-2">Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter.</label></li>
+          <li><input type="checkbox" id="md-3"><label for="md-3"><b>Learn</b>, then move the knob, fader or pad.<span class="sub">The mapping appears in the list; remove it there.</span></label></li>
+          <li><input type="checkbox" id="md-4"><label for="md-4">Repeat for each control. Mappings are kept with the mix.</label></li>
+        </ol>
+      </div>
+
+      <div class="guide" data-guide="osc" role="tabpanel" hidden>
+        <h3>OSC apps (TouchOSC, Open Stage Control, a DAW)</h3>
+        <div class="note warn"><b>This PC only, for now</b>Faider accepts OSC only from programs on the same PC. A tablet or phone on your network can receive Faider's feedback but can't yet control it.</div>
+        <div class="progress"><span class="count"></span><div class="bar"><i></i></div><button class="reset" type="button">Clear</button></div>
+        <ol class="steps">
+          <li><input type="checkbox" id="os-1"><label for="os-1">Point the app's OSC output at <code>127.0.0.1</code>, port <code>7291</code> (Settings &gt; Automation can change the port).</label></li>
+          <li><input type="checkbox" id="os-2"><label for="os-2">Give each control an address from the builder below, for example <code>/faider/strip/Voice/fader</code>.</label></li>
+          <li><input type="checkbox" id="os-3"><label for="os-3">For feedback: Settings &gt; Automation &gt; Targets: the app's host and its receive port, and meters if wanted. <b>Add</b>.</label></li>
+          <li><input type="checkbox" id="os-4"><label for="os-4">Have the app send <code>/faider/sync</code> when it starts, so its controls show Faider's current state.</label></li>
+          <li><input type="checkbox" id="os-5"><label for="os-5">Watch <b>Received</b> on the Automation page: each message and what came of it.</label></li>
+        </ol>
+      </div>
+
+      <div class="guide" data-guide="scripts" role="tabpanel" hidden>
+        <h3>Scripts and your own tools</h3>
+        <p>Faider answers JSON commands on <code>ws://127.0.0.1:7290</code>, from this PC only. Every command is checked before anything changes, and every change comes back as an event.</p>
+        <h4>Python (with the <code>websockets</code> package)</h4>
+<pre><code>import asyncio, json, websockets
+
+async def main():
+    async with websockets.connect("ws://127.0.0.1:7290") as ws:
+        await ws.send(json.dumps({"cmd": "graph", "id": 1}))
+        graph = json.loads(await ws.recv())
+        voice = next(n for n in graph["nodes"] if n["name"] == "Voice")
+        await ws.send(json.dumps({"cmd": "setFader", "node": voice["id"], "db": -6, "id": 2}))
+        print(await ws.recv())   # {"ok": true, "id": 2}
+
+asyncio.run(main())</code></pre>
+        <h4>Node.js 22 or later</h4>
+<pre><code>const ws = new WebSocket("ws://127.0.0.1:7290");
+ws.onopen = () => ws.send(JSON.stringify({ cmd: "sceneRecall", name: "Live", glide: 3 }));
+ws.onmessage = (m) => console.log(JSON.parse(m.data));  // replies and events</code></pre>
+        <p class="hint">Requests from web pages on other sites are refused.</p>
+      </div>
+
+      <div class="guide" data-guide="daw" role="tabpanel" hidden>
+        <h3>Faider's sections in a DAW</h3>
+        <p>Each built-in section is also a stereo plugin: <code>Faider.clap</code>, <code>Faider.vst3</code> and <code>Faider.lv2</code>, installed in each format's standard folder. Rescan plugins in your DAW and look for <i>Faider</i>. Parameters, latency and state work as in Faider.</p>
+        <div class="note"><b>OBS</b>OBS's own plugin filter loads VST 2.x plugins, not VST3, CLAP or LV2. Put Faider's processing on the strip in Faider instead, and send the result to OBS as in the OBS guide.</div>
+      </div>
+
+      <div class="guide" data-guide="headless" role="tabpanel" hidden>
+        <h3>A streaming PC with no screen</h3>
+        <p><code>faider.exe</code> runs the same engine and protocol without a window.</p>
+<pre><code>faider [--clock] [--master &lt;device id&gt;] [--port &lt;ws&gt;] [--osc &lt;osc&gt;] [--session &lt;file&gt;] [--version]</code></pre>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Option</th><th>What</th></tr></thead>
+          <tbody>
+            <tr><td><code>--clock</code></td><td>Runs on the built-in clock, with no audio device</td></tr>
+            <tr><td><code>--master</code></td><td>The playback device that runs the audio</td></tr>
+            <tr><td><code>--port</code>, <code>--osc</code></td><td>Other ports than 7290 and 7291</td></tr>
+            <tr><td><code>--session</code></td><td>Another mix file</td></tr>
+            <tr><td><code>--version</code></td><td>Prints the version</td></tr>
+          </tbody>
+        </table></div>
+        <p>Build the mix in the console on the same PC first, then run <code>faider.exe --session</code> with that file. It saves on exit; the console's autosave and history aren't part of it.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ REFERENCE -->
+    <section class="doc" id="osc" data-group="Reference" data-title="OSC addresses">
+      <h2>OSC addresses</h2>
+      <p>Strips, sources and scenes are named in the address. Case, spaces, <code>_</code> and <code>-</code> don't matter (<code>Headset_mix</code> is "Headset mix"), and a node's number works too. Where a strip and a source share a name, the strip is meant. Sections and pads count from 1.</p>
+      <div class="builder" aria-label="Address builder">
+        <h4 style="margin:0">Build an address</h4>
+        <div class="fields">
+          <label for="b-what">Do this<select id="b-what">
+            <option value="fader">Set a fader (dB)</option>
+            <option value="volume">Set a volume (%)</option>
+            <option value="mute">Mute or unmute</option>
+            <option value="on">Switch on (unmute) or off</option>
+            <option value="solo">Solo</option>
+            <option value="pan">Pan</option>
+            <option value="record">Record</option>
+            <option value="section">Section in or out</option>
+            <option value="scene">Recall a scene</option>
+            <option value="macro">Run a macro</option>
+            <option value="pad">Play a pad</option>
+            <option value="route">Connect or disconnect</option>
+          </select></label>
+          <label for="b-name"><span id="b-name-label">Strip</span><input id="b-name" value="Voice"></label>
+          <label for="b-two" id="b-two-wrap"><span id="b-two-label">To</span><input id="b-two" value="Stream"></label>
+          <label for="b-value" id="b-value-wrap"><span id="b-value-label">Value</span><input id="b-value" value="-6"></label>
+        </div>
+        <div class="out"><output id="b-out" aria-live="polite"></output><button type="button" class="copy" id="b-copy">Copy</button></div>
+        <p class="hint" id="b-hint"></p>
+      </div>
+      <input id="osc-filter" class="filter" type="search" placeholder="Filter the list…" aria-label="Filter OSC addresses">
+      <div class="tablewrap"><table id="osc-table">
+        <thead><tr><th>Address</th><th>Arguments</th></tr></thead>
+        <tbody>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/fader</code></td><td>dB</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/volume</code></td><td>0 to 1, as Simple mode's %</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/mute</code></td><td>true or false</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/on</code></td><td>true or false</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/solo</code></td><td>true or false</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/pan</code></td><td>−1 to +1</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/record</code></td><td>true starts (to <code>Music\Faider</code>), false stops</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/section/&lt;n&gt;/in</code></td><td>true or false</td></tr>
+          <tr><td><code>/faider/strip/&lt;strip&gt;/section/&lt;n&gt;/&lt;parameter&gt;</code></td><td>value</td></tr>
+          <tr><td><code>/faider/scene/&lt;scene&gt;</code></td><td>optional glide in seconds</td></tr>
+          <tr><td><code>/faider/macro/&lt;macro&gt;</code></td><td>—</td></tr>
+          <tr><td><code>/faider/pad/&lt;source&gt;/&lt;n&gt;</code>, <code>…/stop</code></td><td>—</td></tr>
+          <tr><td><code>/faider/tape/&lt;source&gt;/play</code>, <code>pause</code>, <code>next</code></td><td>—</td></tr>
+          <tr><td><code>/faider/route/&lt;from&gt;/&lt;to&gt;</code></td><td>true connects, false disconnects</td></tr>
+          <tr><td><code>/faider/undo</code>, <code>/faider/redo</code></td><td>—</td></tr>
+          <tr><td><code>/faider/sync</code></td><td>Sends every strip's state to every target</td></tr>
+          <tr><td><code>/faider/cmd</code></td><td>Any protocol command, as JSON text</td></tr>
+        </tbody>
+      </table></div>
+      <p>Buttons send 1 when pressed and 0 when let go; scene, macro, pad, tape, undo and redo act on the press only.</p>
+      <h3>Feedback</h3>
+      <p>Each target added in Settings &gt; Automation gets every change on the same addresses (<code>/fader</code>, <code>/volume</code>, <code>/mute</code>, <code>/on</code>, <code>/solo</code>, <code>/pan</code>, sections), so its controls follow changes made elsewhere. With meters on, it also gets <code>/faider/strip/&lt;strip&gt;/level</code> (0 to 1) and <code>/activity</code> (<code>playing</code>, <code>silent</code>, <code>off</code>), and sources as <code>/faider/source/&lt;source&gt;/…</code>.</p>
+    </section>
+
+    <section class="doc" id="protocol" data-group="Reference" data-title="Protocol commands">
+      <h2>Protocol commands</h2>
+      <p>On <code>ws://127.0.0.1:7290</code>. A reply is <code>{"ok": true, …}</code> or <code>{"ok": false, "error": "…"}</code>, with your <code>id</code> echoed.</p>
+<pre><code>{"cmd": "apply", "edits": [
+  {"op": "addNode", "id": 40, "kind": "channel", "name": "Game", "channels": 2},
+  {"op": "connect", "from": 3, "to": 40},
+  {"op": "connect", "from": 40, "to": 20}
+]}</code></pre>
+      <p>That <code>apply</code> succeeds whole or changes nothing.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Area</th><th>Commands</th></tr></thead>
+        <tbody>
+          <tr><td>Graph</td><td><code>graph</code>, <code>apply</code>, <code>setColour</code>, <code>setOrder</code></td></tr>
+          <tr><td>Strips</td><td><code>setFader</code>, <code>setPan</code>, <code>setMute</code>, <code>setSolo</code>, <code>setActive</code>, <code>setSpacer</code>, <code>meters</code>, <code>loudnessReset</code></td></tr>
+          <tr><td>Sections</td><td><code>modifiers</code>, <code>stack</code>, <code>setStack</code>, <code>setParam</code>, <code>setBypassed</code></td></tr>
+          <tr><td>History</td><td><code>undo</code>, <code>redo</code>, <code>history</code></td></tr>
+          <tr><td>Devices</td><td><code>devices</code>, <code>setVolume</code>, <code>setMuted</code>, <code>setDefault</code>, <code>deviceFormats</code>, <code>setFormat</code>, <code>setEnabled</code>, <code>apps</code></td></tr>
+          <tr><td>Mix</td><td><code>session</code>, <code>loadSession</code></td></tr>
+          <tr><td>Scenes</td><td><code>scenes</code>, <code>sceneSave</code>, <code>sceneRecall</code>, <code>sceneDelete</code></td></tr>
+          <tr><td>Recording</td><td><code>record</code>, <code>recordStop</code>, <code>recordings</code></td></tr>
+          <tr><td>Pads, Tape</td><td><code>padLoad</code>, <code>padTrigger</code>, <code>padStop</code>, <code>pads</code>, <code>tapeAdd</code>, <code>tapeClear</code>, <code>tapePlay</code>, <code>tapePause</code>, <code>tapeNext</code>, <code>tape</code></td></tr>
+          <tr><td>Hotkeys</td><td><code>hotkeys</code>, <code>hotkeyAdd</code>, <code>hotkeySet</code>, <code>hotkeyRemove</code>, <code>hotkeyPress</code>, <code>hotkeyRelease</code></td></tr>
+          <tr><td>Macros</td><td><code>macros</code>, <code>macroSet</code>, <code>macroRemove</code>, <code>macroRun</code>, <code>triggers</code>, <code>triggerAdd</code>, <code>triggerRemove</code></td></tr>
+          <tr><td>Ducking</td><td><code>ducks</code>, <code>duckAdd</code>, <code>duckRemove</code></td></tr>
+          <tr><td>MIDI</td><td><code>midiMappings</code>, <code>midiMap</code>, <code>midiUnmap</code>, <code>midiLearn</code>, <code>midiCancelLearn</code>, <code>midiDevices</code></td></tr>
+          <tr><td>OSC</td><td><code>oscTargets</code>, <code>oscTargetAdd</code>, <code>oscTargetRemove</code>, <code>oscSync</code>, <code>oscLog</code></td></tr>
+          <tr><td>OBS</td><td><code>obsConnect</code>, <code>obsStatus</code>, <code>obsRules</code>, <code>obsRuleAdd</code>, <code>obsRuleRemove</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Events: <code>fader</code>, <code>pan</code>, <code>mute</code>, <code>solo</code>, <code>param</code>, <code>bypass</code>, <code>deviceMuted</code>, <code>devices</code>, <code>graph</code>, <code>scene</code>, <code>macro</code>, <code>recording</code> and more.</p>
+    </section>
+
+    <section class="doc" id="extensions" data-group="Reference" data-title="Extensions">
+      <h2>Extensions</h2>
+      <p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list.</p>
+    </section>
+
+    <section class="doc" id="files" data-group="Reference" data-title="Files">
+      <h2>Files</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Where</th><th>What</th></tr></thead>
+        <tbody>
+          <tr><td><code>%APPDATA%\Faider-next\session.json</code></td><td>The mix, saved within a second of each change</td></tr>
+          <tr><td><code>…\history</code></td><td>The last 60 versions</td></tr>
+          <tr><td><code>…\mixes</code></td><td>Mixes saved by name</td></tr>
+          <tr><td><code>…\logs</code></td><td>What happened, a file a day (the last 14)</td></tr>
+          <tr><td><code>…\crashes</code></td><td>A crash report if Faider closes unexpectedly</td></tr>
+          <tr><td><code>…\settings.json</code></td><td>The console's own settings</td></tr>
+          <tr><td><code>…\plugins.json</code></td><td>The plugins found</td></tr>
+          <tr><td><code>…\Extensions</code></td><td>Extensions</td></tr>
+          <tr><td><code>Music\Faider</code></td><td>Recordings</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="doc" id="problems" data-group="Reference" data-title="Problems">
+      <h2>Problems</h2>
+      <details><summary>No sound reaches OBS</summary><p>Check the Faider output is on <i>CABLE Input</i> and its meter moves; OBS's source is <i>CABLE Output</i>; both run at 48 kHz.</p></details>
+      <details><summary>Sound plays twice on the stream</summary><p>OBS is also capturing directly. Settings &gt; Audio &gt; Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled.</p></details>
+      <details><summary>Crackles</summary><p>Settings &gt; Audio &gt; Streams shows which stream has underruns. Try a larger block or ASIO buffer.</p></details>
+      <details><summary>The audio started on the built-in clock</summary><p>The chosen device couldn't start; the status line says why. Check Settings &gt; Audio.</p></details>
+      <details><summary>A plugin is missing</summary><p>Scan again in Settings &gt; Plugins, or drop its file onto a strip. "Scanner missing" means <code>faider-scan.exe</code> isn't beside Faider Console: reinstall.</p></details>
+      <details><summary>A hotkey shows "In use"</summary><p>Another app owns that combination. Choose another, or close that app.</p></details>
+      <details><summary>OBS won't connect</summary><p>The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).</p></details>
+      <details><summary>Something went wrong earlier</summary><p>The day's file in <code>%APPDATA%\Faider-next\logs</code> says what happened and when. After "Crashed last time", send the file from <code>crashes</code> with what you were doing.</p></details>
+    </section>
+
+    <footer>Faider 0.1.0, not released yet. Machine-translated languages need review by native speakers.</footer>
+  </main>
+</div>
+
+<script>
+(() => {
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+
+  // Theme: system, light or dark.
+  const themeButtons = document.querySelectorAll('.theme button');
+  function applyTheme(t) {
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    else document.documentElement.removeAttribute('data-theme');
+    themeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+  }
+  applyTheme(store.get('faider-theme') || 'system');
+  themeButtons.forEach(b => b.addEventListener('click', () => { store.set('faider-theme', b.dataset.t); applyTheme(b.dataset.t); }));
+
+  // Contents, from the sections themselves.
+  const sections = [...document.querySelectorAll('section.doc')];
+  const toc = document.getElementById('toc');
+  const jump = document.getElementById('jump');
+  let group = '';
+  sections.forEach(s => {
+    if (s.dataset.group !== group) {
+      group = s.dataset.group;
+      const g = document.createElement('li'); g.className = 'group'; g.textContent = group; toc.appendChild(g);
+      const og = document.createElement('optgroup'); og.label = group; jump.appendChild(og);
+    }
+    const li = document.createElement('li');
+    const a = document.createElement('a'); a.href = '#' + s.id; a.textContent = s.dataset.title; a.dataset.id = s.id;
+    li.appendChild(a); toc.appendChild(li);
+    const o = document.createElement('option'); o.value = s.id; o.textContent = s.dataset.title; jump.lastChild.appendChild(o);
+  });
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const showJump = () => { jump.style.display = narrow.matches ? 'block' : 'none'; };
+  showJump(); narrow.addEventListener('change', showJump);
+  jump.addEventListener('change', () => { location.hash = jump.value; });
+
+  // The part in view, lit in the contents.
+  const links = [...toc.querySelectorAll('a')];
+  const lit = id => links.forEach(a => a.classList.toggle('on', a.dataset.id === id));
+  const io = new IntersectionObserver(entries => {
+    const seen = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (seen[0]) lit(seen[0].target.id);
+  }, { rootMargin: '-10% 0px -70% 0px' });
+  sections.forEach(s => io.observe(s));
+
+  // Search: parts that mention every word stay; the rest hide.
+  const q = document.getElementById('q');
+  q.addEventListener('input', () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    sections.forEach(s => {
+      const text = s.textContent.toLowerCase();
+      const hit = words.every(w => text.includes(w));
+      s.hidden = !hit;
+      const a = links.find(l => l.dataset.id === s.id);
+      if (a) a.parentElement.hidden = !hit;
+    });
+    if (words.length) {
+      // Within the guides, open the first tab that matches.
+      const guide = [...document.querySelectorAll('#guides .guide')].find(g => words.every(w => g.textContent.toLowerCase().includes(w)));
+      if (guide) selectTab(guide.dataset.guide);
+    }
+  });
+
+  // Guides: tabs, and checklists whose ticks stay in this browser.
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function selectTab(name) {
+    tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    document.querySelectorAll('#guides .guide').forEach(g => { g.hidden = g.dataset.guide !== name; });
+    store.set('faider-tab', name);
+  }
+  tabs.forEach(t => t.addEventListener('click', () => selectTab(t.dataset.tab)));
+  const savedTab = store.get('faider-tab');
+  if (savedTab && tabs.some(t => t.dataset.tab === savedTab)) selectTab(savedTab);
+
+  document.querySelectorAll('.guide').forEach(g => {
+    const boxes = [...g.querySelectorAll('ol.steps input[type="checkbox"]')];
+    if (!boxes.length) return;
+    const count = g.querySelector('.count'), fill = g.querySelector('.bar i');
+    const update = () => {
+      const done = boxes.filter(b => b.checked).length;
+      if (count) count.textContent = done + ' of ' + boxes.length;
+      if (fill) fill.style.width = (100 * done / boxes.length) + '%';
+      boxes.forEach(b => b.closest('li').classList.toggle('done', b.checked));
+    };
+    boxes.forEach(b => {
+      b.checked = store.get('faider-step-' + b.id) === '1';
+      b.addEventListener('change', () => { b.checked ? store.set('faider-step-' + b.id, '1') : store.del('faider-step-' + b.id); update(); });
+    });
+    const reset = g.querySelector('.reset');
+    if (reset) reset.addEventListener('click', () => { boxes.forEach(b => { b.checked = false; store.del('faider-step-' + b.id); }); update(); });
+    update();
+  });
+
+  // OSC address builder.
+  const what = document.getElementById('b-what'), name = document.getElementById('b-name'), two = document.getElementById('b-two'), value = document.getElementById('b-value');
+  const out = document.getElementById('b-out'), hint = document.getElementById('b-hint');
+  const twoWrap = document.getElementById('b-two-wrap'), valueWrap = document.getElementById('b-value-wrap');
+  const nameLabel = document.getElementById('b-name-label'), twoLabel = document.getElementById('b-two-label'), valueLabel = document.getElementById('b-value-label');
+  const seg = s => (s.trim() || '?').replace(/[\s#*,/?[\]{}]+/g, '_');
+  const kinds = {
+    fader: { name: 'Strip', value: 'dB', def: '-6', make: (n, t, v) => ['/faider/strip/' + n + '/fader', v], hint: '0 dB is unity; −96 is silence; +12 at most.' },
+    volume: { name: 'Strip', value: '%', def: '80', make: (n, t, v) => ['/faider/strip/' + n + '/volume', (Math.max(0, Math.min(100, parseFloat(v) || 0)) / 100).toString()], hint: 'Sent as 0 to 1: the fader’s travel, as Simple mode shows it.' },
+    mute: { name: 'Strip', value: '1 mutes, 0 unmutes', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/mute', v], hint: '' },
+    on: { name: 'Strip', value: '1 on, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/on', v], hint: 'The same as mute, the other way round.' },
+    solo: { name: 'Strip', value: '1 solo, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/solo', v], hint: 'Channels and buses; outputs aren’t soloed.' },
+    pan: { name: 'Strip', value: '−1 left … +1 right', def: '0', make: (n, t, v) => ['/faider/strip/' + n + '/pan', v], hint: '' },
+    record: { name: 'Strip', value: '1 starts, 0 stops', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/record', v], hint: 'Recordings go to Music\\Faider.' },
+    section: { name: 'Strip', two: 'Section (from 1)', twoDef: '1', value: '1 in, 0 out', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/section/' + (parseInt(t, 10) || 1) + '/in', v], hint: 'The section’s place on the strip, counting from the top.' },
+    scene: { name: 'Scene', value: 'Glide seconds (optional)', def: '', make: (n, t, v) => ['/faider/scene/' + n, v], hint: 'A glide of 1 is read as a button press, so use 2 or more.' },
+    macro: { name: 'Macro', make: n => ['/faider/macro/' + n, ''], hint: 'Runs on the press; a release (0) is ignored.' },
+    pad: { name: 'Pads source', two: 'Pad (from 1)', twoDef: '1', make: (n, t) => ['/faider/pad/' + n + '/' + (parseInt(t, 10) || 1), ''], hint: '' },
+    route: { name: 'From', two: 'To', twoDef: 'Stream', value: '1 connects, 0 disconnects', def: '1', make: (n, t, v) => ['/faider/route/' + n + '/' + seg(t), v], hint: 'Only routes the desk allows.' },
+  };
+  let last = null;
+  function build() {
+    const k = kinds[what.value];
+    if (last !== what.value) {
+      last = what.value;
+      nameLabel.textContent = k.name;
+      twoWrap.hidden = !k.two; if (k.two) { twoLabel.textContent = k.two; two.value = k.twoDef; }
+      valueWrap.hidden = !k.value; if (k.value) { valueLabel.textContent = k.value; value.value = k.def; }
+      if (k.name === 'Scene') name.value = 'Live'; else if (k.name === 'Macro') name.value = 'Go live'; else if (k.name === 'Pads source') name.value = 'Pads'; else if (name.value === 'Live' || name.value === 'Go live' || name.value === 'Pads') name.value = 'Voice';
+    }
+    const [address, arg] = k.make(seg(name.value), two.value, value.value.trim());
+    out.textContent = address + (arg !== '' ? ' ' + arg : '');
+    hint.textContent = k.hint;
+  }
+  [what, name, two, value].forEach(el => el.addEventListener('input', build));
+  build();
+  document.getElementById('b-copy').addEventListener('click', e => {
+    const btn = e.currentTarget, text = out.textContent;
+    const done = ok => { btn.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { btn.textContent = 'Copy'; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => { selectOut(); done(false); });
+    else { selectOut(); done(false); }
+  });
+  function selectOut() { const r = document.createRange(); r.selectNodeContents(out); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+
+  // OSC list filter.
+  const filter = document.getElementById('osc-filter');
+  filter.addEventListener('input', () => {
+    const w = filter.value.toLowerCase();
+    document.querySelectorAll('#osc-table tbody tr').forEach(tr => { tr.hidden = w && !tr.textContent.toLowerCase().includes(w); });
+  });
+})();
+</script>

@@ -202,7 +202,7 @@ Click the tray icon for the mini mixer; its menu has Open, Mini mixer, Overlay a
 
 ### Overlay
 
-The overlay stays on top of games without taking the keyboard. Each mic channel shows **LIVE** or **MUTED** with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.
+The overlay stays on top of games without taking the keyboard. Faider runs with your ordinary user rights so the overlay can reach games: started as administrator, it starts itself again without (unless started with `--allow-admin`). Steps that need an administrator ask Windows themselves. Each mic channel shows **LIVE** or **MUTED** with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.
 
 ![The overlay: the mic channel live, and a scene key](images/overlay.png)
 

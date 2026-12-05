@@ -84,9 +84,10 @@ add_library(faider_windows STATIC
     platform/windows/src/MidiInputs.cpp
     platform/windows/src/MediaFile.cpp
     platform/windows/src/Cable.cpp
-    platform/windows/src/AudioBoost.cpp)
+    platform/windows/src/AudioBoost.cpp
+    platform/windows/src/Unelevated.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
-target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version setupapi shell32)
+target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version setupapi shell32 oleaut32)
 
 # Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
 # ignored). Optional: without it, ASIO drivers are listed but not opened.

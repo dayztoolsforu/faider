@@ -221,7 +221,7 @@ the rest in order.
 5. **Setup and everyday use**
    - 18a. SETUP and PRE-FLIGHT. *(done)* 18b. Command palette and settings search. *(done)* 18c. Notices. *(done)*
      18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,
-     Windows audio boost. *(done)* 18f. Runs with user rights.
+     Windows audio boost. *(done)* 18f. Runs with user rights. *(done)*
      18g. Simple and Pro modes on the desk (user's choice, 2026-11-29; mockups in the "Faider
      interface mockups" artifact). Pro: the desk as it is. Simple: the same desk and wires, each
      strip only On/Off, volume (%) and Playing/Silent/Off; wires carrying sound lit, silent ones

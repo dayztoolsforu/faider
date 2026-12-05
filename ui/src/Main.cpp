@@ -20,6 +20,7 @@
 #include "faider/windows/Cable.h"
 #include "faider/windows/MediaFile.h"
 #include "faider/windows/MidiInputs.h"
+#include "faider/windows/Unelevated.h"
 #include "faider/windows/WindowsDevices.h"
 #include "faider/hosts/Extensions.h"
 
@@ -30,6 +31,7 @@
 
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
 
 #include <climits>
 #include <fstream>
@@ -116,6 +118,26 @@ struct WindowsAudio : ui::AudioSystem {
 
 class ConsoleApp : public JUCEApplication, private Timer {
 public:
+    // Started as administrator: again with ordinary rights, through the desktop's shell (the overlay
+    // can't reach an elevated program), and this copy goes. Not a copy that's itself a restart (no
+    // loop), nor with --allow-admin, nor when the shell is elevated too (it would come back the same).
+    ConsoleApp() {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        std::wstring args;
+        bool skip = false;
+        for (int i = 1; argv && i < argc; ++i) {
+            const std::wstring a = argv[i];
+            if (a == L"--restarted" || a == L"--allow-admin") skip = true;
+            args += (args.empty() ? L"" : L" ") + (a.find(L' ') != std::wstring::npos ? L"\"" + a + L"\"" : a);
+        }
+        LocalFree(argv);
+        if (skip || !windows::unelevated::isElevated() || windows::unelevated::shellIsElevated()) return;
+        args += (args.empty() ? L"" : L" ") + std::wstring(L"--restarted ") + std::to_wstring(GetCurrentProcessId());
+        AllowSetForegroundWindow(ASFW_ANY);  // (the new copy may take the foreground this one was given)
+        const String exe = File::getSpecialLocation(File::currentExecutableFile).getFullPathName();
+        if (windows::unelevated::launchAsShell(exe.toWideCharPointer(), args)) ExitProcess(0);
+    }
     const String getApplicationName() override { return "Faider Console"; }
     const String getApplicationVersion() override { return FAIDER_VERSION; }
     // One at a time; but a restart starts the new one while this is closing (it waits for it).

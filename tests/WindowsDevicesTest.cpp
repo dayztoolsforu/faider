@@ -8,6 +8,7 @@
 #include "faider/windows/AudioBoost.h"
 #include "faider/windows/Cable.h"
 #include "faider/windows/MidiInputs.h"
+#include "faider/windows/Unelevated.h"
 #include "faider/windows/WindowsDevices.h"
 
 #define NOMINMAX
@@ -137,6 +138,10 @@ int main() {
         std::printf("audiodg: pid %u, %s priority\n", now.pid, b::priorityName(now.priority));
         CHECK(b::coreCount() >= 1);
         std::printf("boost may ask Windows from here: %s\n", b::canElevate() ? "yes" : "no");
+
+        // User rights: what this run has, and the desktop's shell (the console restarts with the shell's).
+        std::printf("elevated: %s, shell elevated: %s\n", faider::windows::unelevated::isElevated() ? "yes" : "no",
+                    faider::windows::unelevated::shellIsElevated() ? "yes" : "no");
 
         // Start with Windows: a value of this test's own, set and removed.
         const std::wstring name = L"Faider WindowsDevicesTest";

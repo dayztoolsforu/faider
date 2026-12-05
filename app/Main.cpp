@@ -154,7 +154,11 @@ int main(int argc, char** argv) {
         // Devices: at once when Windows says something changed; every 2 s anyway.
         const bool changed = watcher.take();
         if (changed || ++ticks % 400 == 0) {
+            const auto clockBefore = std::make_pair(host.clock(), host.masterId());
             if (host.maintain()) std::printf("devices: reopened or switched what came back\n");
+            if (std::make_pair(host.clock(), host.masterId()) != clockBefore)
+                std::printf("clock: %s\n", host.clock() == windows::AudioHost::Clock::BuiltIn ? "the built-in clock"
+                                           : host.handedOver() ? ("stand-in " + host.masterId()).c_str() : ("the master " + host.masterId()).c_str());
             binder.sync();  // anything that couldn't be opened before (it logs what opens)
             if (changed) controller.devicesChanged();
         }

@@ -33,8 +33,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Control of the devices Faider plays to and records from: volume, mute, Windows' default roles,
   format (sample rate and depth) and switching a device on or off. Each change is checked, made,
   then read back.
-- Windows' device notifications. A device that goes and comes back is reopened, and the built-in
-  clock takes over while the master device is gone.
+- Windows' device notifications. A device that goes and comes back is reopened. While the master
+  device is gone, another playback device at the same rate stands in (Windows' default first),
+  else the built-in clock; the master takes the clock back when it returns, and a playback device
+  plugged in later takes over from the built-in clock.
 - A source or output whose device wasn't there when it was set up (a VR headset before SteamVR, an
   app not yet running) opens as soon as it appears. A stream whose device came back at another
   rate is opened again at that rate.

@@ -477,7 +477,10 @@ private:
         const bool changed = watcher_.take();
         if (changed || ++ticks_ % 400 == 0) {
             // (and anything that couldn't be opened before, such as a headset switched on since)
+            const auto clockBefore = std::make_pair(host_.clock(), host_.masterId());
             const bool reopened = host_.maintain() + binder_->sync() > 0;
+            if (std::make_pair(host_.clock(), host_.masterId()) != clockBefore)
+                log_.add("Clock: " + String::fromUTF8(audio_.clockNow().c_str()), host_.handedOver() || host_.clock() == windows::AudioHost::Clock::BuiltIn);
             if (changed) controller_->devicesChanged();
             if (changed || reopened) model_->devicesChanged();
         }

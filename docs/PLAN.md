@@ -200,7 +200,7 @@ the rest in order.
    - 14c. Crash log and minidump; an event log. *(done)*
    - 14d. Solo, cut, strip off, spacers. *(done; cut is the existing mute)*
    - 14e. Meter standards (peak, true peak, RMS, VU, PPMs, K-system, momentary LUFS) and meter point.
-   - 14f. Clock hand-over to the next playback device before the built-in clock.
+   - 14f. Clock hand-over to the next playback device before the built-in clock. *(done)*
 2. **Mixing**
    - 15a. Output strip default: bus compressor, mix EQ, width (new section), limiter.
    - 15b. Combinators (parallel plugin paths). 15c. Mix-minus and stems. 15d. Test tone; headphone
@@ -230,3 +230,21 @@ the rest in order.
    - 19a. The manual, written for what this version can do (the routing graph, plugin formats and
      Faider as a plugin, extensions, the control protocol, OBS, Stream Deck, MIDI, OSC, the headless
      program). *(first, after 17b and 18d)* 19b. Update check. *(waits for a release location)*
+
+## Additions (chosen 2026-12-05)
+
+Picked by the user from a list of sections, addons and integrations. In this order.
+
+- 20a. **Echo cancellation**: a section for a microphone strip that takes out what Faider is
+  playing to the speakers (the far end in a call stops hearing itself). The reference is a chosen
+  output (or the master), taken after the mix; the canceller is WebRTC's audio processing (BSD),
+  vendored under `third_party/`. Needs: the reference path through the engine (an output tapped
+  into a section), delay estimation across devices on different clocks, and a test with a known
+  echo path.
+- 20b. **SteamVR overlay**: the mini mixer and the mic state as a SteamVR dashboard overlay
+  (OpenVR SDK, BSD): faders, mute, scenes; mic live/muted always in view. Runs only while SteamVR
+  is running; a trigger for SteamVR starting and stopping (scenes, macros).
+- 20c. **Loupedeck plugin**: dials for faders and pan, buttons for mute, scenes, pads and macros,
+  with values and meters shown back, through the same command set as the Stream Deck plugin.
+  Loupedeck's plugin SDK is C# (.NET); installed by the installer when Loupedeck is. Tested on the
+  user's Live S.

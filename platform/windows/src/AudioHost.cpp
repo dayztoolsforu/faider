@@ -418,30 +418,85 @@ void AudioHost::fallBackToBuiltIn() {
     startClockThread();
 }
 
+bool AudioHost::tryMaster(const std::string& id) {
+    // (the caller has stopped whatever ran the engine)
+    std::string error;
+    const std::string previous = masterId_;
+    masterId_ = id;
+    if (openMaster(error) && masterStream_.format().rate == clockRate_ && masterStream_.format().bufferFrames <= engine_->maxFrames()) {
+        clock_ = Clock::Device;
+        masterStream_.start();
+        return true;
+    }
+    masterStream_.close();
+    masterId_ = previous;
+    return false;
+}
+
+bool AudioHost::handOver() {
+    if (!engine_ || !master_ || clock_ == Clock::Asio) return false;
+    WindowsDevices backend;
+    std::vector<std::string> candidates;
+    std::string present;
+    for (const auto& d : backend.list()) {
+        if (d.flow != devices::Flow::Render || !d.present) continue;
+        present += d.id + ";";
+        if (d.id == masterKey_.id || (masterKey_.id.empty() && d.name == masterKey_.name)) continue;  // (the master itself)
+        const auto s = backend.state(d.id);
+        if (s && s->defaultFor[0]) candidates.insert(candidates.begin(), d.id);
+        else candidates.push_back(d.id);
+    }
+    if (present != presentSeen_) refused_.clear();  // devices changed: worth trying again
+    presentSeen_ = present;
+    const bool wasDevice = clock_ == Clock::Device;
+    for (const auto& id : candidates) {
+        if (std::find(refused_.begin(), refused_.end(), id) != refused_.end()) continue;
+        if (wasDevice) masterStream_.close();
+        else stopClockThread();
+        if (tryMaster(id)) {
+            standIn_ = true;
+            return true;
+        }
+        refused_.push_back(id);  // another rate, or a bigger buffer: not now
+        if (wasDevice) {
+            std::string error;
+            if (openMaster(error)) masterStream_.start();  // (what ran before, as it was)
+        } else {
+            startClockThread();
+        }
+    }
+    return false;
+}
+
 size_t AudioHost::maintain() {
     size_t changed = 0;
     if (engine_) engine_->collect();
 
-    // The master: gone -> the built-in clock; back -> the device again.
+    // The master: gone -> a stand-in playback device, else the built-in clock; back -> the master
+    // again.
     if (clock_ == Clock::Device && masterStream_.lost()) {
-        fallBackToBuiltIn();
+        if (standIn_) refused_.push_back(masterId_);  // (the stand-in went too)
+        standIn_ = false;
+        fallBackToBuiltIn();  // (at once, so nothing stops while a stand-in is looked for)
+        handOver();
         ++changed;
-    } else if (clock_ == Clock::BuiltIn && master_) {
+    } else if (master_ && (clock_ == Clock::BuiltIn || handedOver())) {
         if (auto id = presentId(masterKey_)) {
-            stopClockThread();
-            std::string error;
-            const std::string previous = masterId_;
-            masterId_ = *id;
-            if (openMaster(error) && masterStream_.format().rate == clockRate_ &&
-                masterStream_.format().bufferFrames <= engine_->maxFrames()) {
-                clock_ = Clock::Device;
-                masterStream_.start();
+            if (clock_ == Clock::BuiltIn) stopClockThread();
+            else masterStream_.close();
+            const std::string standIn = masterId_;
+            if (tryMaster(*id)) {
+                standIn_ = false;
                 ++changed;
-            } else {
-                masterStream_.close();
-                masterId_ = previous;
+            } else if (clock_ == Clock::BuiltIn) {
                 startClockThread();  // not usable yet (or changed format): stay on the clock
+            } else if (!tryMaster(standIn)) {
+                standIn_ = false;
+                fallBackToBuiltIn();
+                ++changed;
             }
+        } else if (clock_ == Clock::BuiltIn && handOver()) {
+            ++changed;  // a playback device plugged in since takes over from the built-in clock
         }
     }
 

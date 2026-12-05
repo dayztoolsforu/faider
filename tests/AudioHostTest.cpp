@@ -130,6 +130,21 @@ void deviceClock() {
     std::printf("back on the device: %.0f frames/s\n", back);
     CHECK(std::fabs(back - e.sampleRate()) < e.sampleRate() * 0.05);
 
+    // Another playback device stands in (silence on it), and the master takes the clock back.
+    const std::string master = host.masterId();
+    if (host.handOver()) {
+        CHECK(host.handedOver() && host.masterId() != master);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const double standIn = pace(host, *counter, 1000);
+        std::printf("on a stand-in: %.0f frames/s\n", standIn);
+        CHECK(std::fabs(standIn - e.sampleRate()) < e.sampleRate() * 0.05);
+        CHECK(host.maintain() == 1);
+        CHECK(!host.handedOver() && host.clock() == windows::AudioHost::Clock::Device);
+    } else {
+        std::printf("stand-in: no other playback device at %.0f Hz: skipped\n", e.sampleRate());
+        CHECK(host.clock() == windows::AudioHost::Clock::Device && !host.handedOver());
+    }
+
     // An app: this test's own process (silent), as an app capture would hear Spotify.
     auto app = host.openApp(GetCurrentProcessId(), error);
     if (!app) std::printf("app capture: %s\n", error.c_str());

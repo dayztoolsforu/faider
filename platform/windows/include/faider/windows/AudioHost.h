@@ -67,13 +67,20 @@ public:
     std::shared_ptr<engine::SourcePort> asioInput(uint32_t first, uint32_t channels, std::string& error);
     std::shared_ptr<engine::OutputPort> asioOutput(uint32_t first, uint32_t channels, std::string& error);
 
-    // Reopens what went away and came back (devices by id, or by name if the id changed); moves the
-    // engine to the built-in clock while the master device is gone and back when it returns.
+    // Reopens what went away and came back (devices by id, or by name if the id changed). If the
+    // master device goes, another playback device at the same rate takes the clock (Windows'
+    // default first), else the built-in clock; when the master returns, it takes the clock back.
     // Returns how many things it reopened or switched.
     size_t maintain();
     // As if the master device went away: the built-in clock takes over. (maintain() does this
     // itself; it's public so the hand-over can be checked.)
     void fallBackToBuiltIn();
+    // Another playback device (not the master) takes the clock: Windows' default first, then any
+    // present one whose rate is the engine's and whose buffer fits. False (nothing changed) if
+    // none can. (maintain() does this itself; public so it can be checked.)
+    bool handOver();
+    // The clock is on a stand-in while the master device is away.
+    bool handedOver() const { return clock_ == Clock::Device && standIn_; }
 
     struct Health {
         uint32_t underruns = 0, overruns = 0, resyncs = 0;
@@ -106,6 +113,10 @@ private:
     WasapiStream masterStream_;
     std::shared_ptr<MasterOutput> master_;
     uint32_t masterChannels_ = 0;
+    bool standIn_ = false;              // masterId_ is a stand-in for masterKey_'s device
+    std::vector<std::string> refused_;  // stand-ins that didn't fit (tried again when devices change)
+    std::string presentSeen_;           // the playback devices present when they were refused
+    bool tryMaster(const std::string& id);  // opens id as the master if it fits the engine; else nothing changes
 
     // Built-in clock
     double clockRate_ = 0.0;

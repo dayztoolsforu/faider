@@ -623,6 +623,15 @@ void macros() {
     ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
     c.tick();
     CHECK(!e.muted(voice));
+    // SteamVR starting (the console's overlay sees it): its trigger runs; stopping doesn't.
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "steamvrStart"}, {"macro", "Muted"}}}});
+    c.steamVrChanged(false);
+    c.tick();
+    CHECK(!e.muted(voice));
+    c.steamVrChanged(true);
+    c.tick();
+    CHECK(e.muted(voice));
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
     // A scene recalled.
     ok(c, {{"cmd", "sceneSave"}, {"name", "Show"}});
     ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "scene"}, {"name", "Show"}, {"macro", "Muted"}}}});
@@ -645,12 +654,12 @@ void macros() {
     CHECK(std::fabs(e.fader(voice) + 20.0f) < 1e-4f);
     // Kept in a session.
     const Json s = ok(c, {{"cmd", "session"}})["session"];
-    CHECK(s["macros"].contains("Go live") && s["triggers"].size() == 4);
+    CHECK(s["macros"].contains("Go live") && s["triggers"].size() == 5);
     {
         engine::Engine e2(48000.0, 256);
         control::Controller c2(e2);
         CHECK(c2.loadSession(s).empty());
-        CHECK(ok(c2, {{"cmd", "macros"}})["macros"].size() == 4 && ok(c2, {{"cmd", "triggers"}})["triggers"].size() == 4);
+        CHECK(ok(c2, {{"cmd", "macros"}})["macros"].size() == 4 && ok(c2, {{"cmd", "triggers"}})["triggers"].size() == 5);
     }
     // A macro removed: its triggers go too.
     ok(c, {{"cmd", "macroRemove"}, {"name", "Muted"}});

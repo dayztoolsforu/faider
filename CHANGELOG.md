@@ -70,6 +70,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- SteamVR overlay (OpenVR, delay-loaded): the mini mixer, mic channels and scene keys on SteamVR's
+  dashboard, pointed at with a controller; the mic's LIVE / MUTED always in view. Only while
+  SteamVR runs (never started from here). Triggers: SteamVR starts / stops (`steamvr` event).
 - Runs with user rights: started as administrator, the console starts itself again through the
   desktop's shell (the overlay can't reach an elevated program); `--allow-admin` keeps it.
 - Settings > General: zoom (75-200%), start with Windows (in the tray), and Windows audio boost:

@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed' }
 
 $console = Join-Path $build 'FaiderConsole_artefacts\Release\Faider Console.exe'
 $files = @{
-    app = @($console, (Join-Path $build 'Release\faider.exe'), (Join-Path $build 'Release\faider-scan.exe'), (Join-Path $build 'Release\faider-boost.exe'))
+    app = @($console, (Join-Path $build 'Release\faider.exe'), (Join-Path $build 'Release\faider-scan.exe'), (Join-Path $build 'Release\faider-boost.exe'), (Join-Path $build '_deps\openvr-2.18.4\bin\win64\openvr_api.dll'))
     clap = Join-Path $build 'Release\Faider.clap'
     vst3 = Join-Path $build 'vst3\Release\Faider.vst3'
     lv2 = Join-Path $build 'lv2\Release\Faider.lv2'
@@ -105,6 +105,7 @@ $licences = [ordered]@{
     'WebRTC audio processing (BSD-3-Clause).txt' = Join-Path $deps 'webrtc_apm_src-src\webrtc\LICENSE'
     'WebRTC patent grant.txt'         = Join-Path $deps 'webrtc_apm_src-src\webrtc\PATENTS'
     'Abseil (Apache-2.0).txt'         = Join-Path $deps 'abseil-src\LICENSE'
+    'OpenVR (BSD-3-Clause).txt'       = Join-Path $deps 'openvr-2.18.4\LICENSE'
 }
 foreach ($name in $licences.Keys) {
     if (-not (Test-Path $licences[$name])) { throw "Licence missing: $($licences[$name])" }

@@ -207,6 +207,10 @@ The overlay stays on top of games without taking the keyboard. Faider runs with 
 
 ![The overlay: the mic channel live, and a scene key](images/overlay.png)
 
+### SteamVR
+
+While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's **LIVE** or **MUTED** stays in view, small, below and left of where you look. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings > General > **SteamVR overlay** switches it off.
+
 **Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
 
 ## Macros and triggers
@@ -225,6 +229,7 @@ A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, 
 | Goes loud / silent | A strip or source loud (or silent) for that many seconds |
 | Time | Every day at HH:MM |
 | Scene recalled | A scene being recalled |
+| SteamVR starts / stops | SteamVR starting or closing |
 
 Removing a macro removes what runs it. Macros are kept with the mix.
 
@@ -252,7 +257,7 @@ Tools > Settings: one window, a page each.
 |---|---|
 | Setup | The four questions from the first start, any time: where you listen, microphones, the cable apps hear you on, programs. **Build** adds that mix |
 | Check | Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (**Unmute**, **Set my defaults**, **Clear solos**...). It runs a few seconds after each start and opens only if something's wrong (**At start** switches that off) |
-| General | Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. **Zoom** (75 to 200%). **Start with Windows**: in the tray, for your account only. **Windows audio**: **Boost** raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. **Back to normal** undoes it |
+| General | Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. **Zoom** (75 to 200%). **Start with Windows**: in the tray, for your account only. **SteamVR overlay** (see SteamVR). **Windows audio**: **Boost** raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. **Back to normal** undoes it |
 | Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
 | Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |

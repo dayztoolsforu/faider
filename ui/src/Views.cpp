@@ -3506,7 +3506,7 @@ void AutomationView::paint(Graphics& g) { g.fillAll(colours::background); }
 namespace {
 // The step kinds offered, and the trigger kinds ("on" values), in their boxes' order.
 const char* const kStepKinds[] = {"scene", "mute", "unmute", "volume", "wait", "pad", "record", "stop", "macro"};
-const char* const kTriggerKinds[] = {"appStart", "appStop", "deviceOn", "deviceOff", "loud", "silent", "time", "scene"};
+const char* const kTriggerKinds[] = {"appStart", "appStop", "deviceOn", "deviceOff", "loud", "silent", "time", "scene", "steamvrStart", "steamvrStop"};
 }  // namespace
 
 struct MacrosView::Row : Component {
@@ -3582,7 +3582,7 @@ MacrosView::MacrosView(Model& model) : model_(model) {
         refresh();
     };
     trigKind_.addItemList({TRANS("App starts"), TRANS("App closes"), TRANS("Device connects"), TRANS("Device disconnects"), TRANS("Goes loud"),
-                           TRANS("Goes silent"), TRANS("Time"), TRANS("Scene recalled")},
+                           TRANS("Goes silent"), TRANS("Time"), TRANS("Scene recalled"), TRANS("SteamVR starts"), TRANS("SteamVR stops")},
                           1);
     trigKind_.setSelectedItemIndex(0, dontSendNotification);
     trigKind_.onChange = [this] { fillTriggerTargets(); };
@@ -3597,6 +3597,7 @@ MacrosView::MacrosView(Model& model) : model_(model) {
         if (on == "appStart" || on == "appStop") trigger["exe"] = value.toStdString();
         else if (on == "deviceOn" || on == "deviceOff") trigger["device"] = value.toStdString();
         else if (on == "time") trigger["at"] = value.toStdString();
+        else if (on == "steamvrStart" || on == "steamvrStop") {}
         else if (target.is_null()) return model_.report(TRANS("No target").toStdString());
         else if (on == "scene") trigger["name"] = target;
         else {
@@ -3652,6 +3653,7 @@ String MacrosView::describeTrigger(const Json& t) const {
     if (on == "deviceOn" || on == "deviceOff") return kind + " " + str(t, "device");
     if (on == "time") return kind + " " + str(t, "at");
     if (on == "scene") return kind + " " + str(t, "name");
+    if (on == "steamvrStart" || on == "steamvrStop") return kind;
     return kind + " " + nameOf(t.value("node", 0u)) + " " + String(t.value("seconds", 1.0), 1) + " s";
 }
 
@@ -3697,7 +3699,7 @@ void MacrosView::fillTriggerTargets() {
         for (const Json& n : model_.graph()["nodes"]) add(str(n, "name"), n["id"]);
     if (was >= 0 && was < trigTarget_.getNumItems()) trigTarget_.setSelectedItemIndex(was, dontSendNotification);
     trigTarget_.setVisible(on == "scene" || on == "loud" || on == "silent");
-    trigValue_.setVisible(on != "scene");
+    trigValue_.setVisible(on != "scene" && on != "steamvrStart" && on != "steamvrStop");
     trigValue_.setTextToShowWhenEmpty(on == "appStart" || on == "appStop" ? TRANS("Program name")
                                       : on == "deviceOn" || on == "deviceOff" ? TRANS("Device")
                                       : on == "time"                          ? "HH:MM"
@@ -4569,6 +4571,9 @@ SettingsView::SettingsView() {
         if (!windows::startup::set(startupName, command.toWideCharPointer(), startWithWindows_.getToggleState()))
             startWithWindows_.setToggleState(windows::startup::enabled(startupName), dontSendNotification);
     };
+    steamVr_.setButtonText(TRANS("SteamVR overlay"));
+    steamVr_.setToggleState(settings::getInt("steamvr", 1) != 0, dontSendNotification);
+    steamVr_.onClick = [this] { settings::set("steamvr", steamVr_.getToggleState() ? 1 : 0); };
     boostLabel_.setText(TRANS("Windows audio"), dontSendNotification);
     boostState_.setColour(Label::textColourId, colours::dim);
     boost_.setButtonText(TRANS("Boost"));
@@ -4589,7 +4594,7 @@ SettingsView::SettingsView() {
             });
         };
     }
-    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &boostLabel_, &boostState_, &boost_, &unboost_})
+    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &steamVr_, &boostLabel_, &boostState_, &boost_, &unboost_})
         addAndMakeVisible(c);
     showBoost();
 }
@@ -4631,6 +4636,7 @@ void SettingsView::resized() {
     row = b.removeFromTop(30);
     startLabel_.setBounds(row.removeFromLeft(160));
     startWithWindows_.setBounds(row.removeFromLeft(200));
+    steamVr_.setBounds(row.removeFromLeft(200));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
     boostLabel_.setBounds(row.removeFromLeft(160));

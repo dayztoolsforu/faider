@@ -821,6 +821,7 @@ public:
     juce::ToggleButton& warnMutedButton() { return warnMuted_; }
     juce::ComboBox& zoomBox() { return zoom_; }
     juce::ToggleButton& startWithWindowsButton() { return startWithWindows_; }
+    juce::ToggleButton& steamVrButton() { return steamVr_; }
     juce::Label& boostLabel() { return boostState_; }
     void showBoost();  // Windows audio's priority now
     // Zoom (percent, from the settings), applied to every window.
@@ -831,7 +832,7 @@ public:
 private:
     juce::Label zoomLabel_, startLabel_, boostLabel_, boostState_;
     juce::ComboBox zoom_;
-    juce::ToggleButton startWithWindows_;
+    juce::ToggleButton startWithWindows_, steamVr_;
     juce::TextButton boost_, unboost_;
     juce::ToggleButton warnMuted_;  // talking into a muted mic: a notice
     juce::Label noticesLabel_;

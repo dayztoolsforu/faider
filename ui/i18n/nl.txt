@@ -384,3 +384,8 @@ countries: nl be
 "Priority: %1" = "Prioriteit: %1"
 "Echo cancel" = "Echo-onderdrukking"
 "Removed" = "Verwijderd"
+"SteamVR closed" = "SteamVR gesloten"
+"SteamVR overlay" = "SteamVR-overlay"
+"SteamVR overlay on" = "SteamVR-overlay aan"
+"SteamVR starts" = "SteamVR start"
+"SteamVR stops" = "SteamVR stopt"

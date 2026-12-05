@@ -1471,7 +1471,7 @@ Json Controller::triggerOf(const Json& j) const {
         if (!(seconds >= 0.0 && seconds <= 3600.0)) throw std::runtime_error("seconds: 0..3600");
         t["node"] = node;
         t["seconds"] = seconds;
-    } else {
+    } else if (on != "steamvrStart" && on != "steamvrStop") {
         throw std::runtime_error("unknown trigger \"" + on + "\"");
     }
     return t;
@@ -1509,6 +1509,11 @@ void Controller::runMacros() {
         return it == macros_.end() || run.step >= it->second.size();
     });
     runningMacros_ = false;
+}
+
+void Controller::steamVrChanged(bool running) {
+    emit({{"event", "steamvr"}, {"running", running}});
+    fire(running ? "steamvrStart" : "steamvrStop", [](const Json&) { return true; });
 }
 
 void Controller::fire(const std::string& on, const std::function<bool(const Json&)>& matches) {

@@ -384,3 +384,8 @@ countries: cn sg
 "Priority: %1" = "优先级：%1"
 "Echo cancel" = "回声消除"
 "Removed" = "已消除"
+"SteamVR closed" = "SteamVR 已关闭"
+"SteamVR overlay" = "SteamVR 叠加层"
+"SteamVR overlay on" = "SteamVR 叠加层已开启"
+"SteamVR starts" = "SteamVR 启动时"
+"SteamVR stops" = "SteamVR 关闭时"

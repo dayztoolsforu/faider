@@ -7,6 +7,7 @@
 #include "Model.h"
 #include "SessionStore.h"
 #include "Settings.h"
+#include "SteamVr.h"
 #include "Views.h"
 
 #include "faider/Version.h"
@@ -346,6 +347,12 @@ public:
         };
         window_ = std::make_unique<Window>(content, !startInTray_);
         makeTray();
+        steamVr_ = std::make_unique<ui::SteamVr>(*model_);
+        steamVr_->onRunning = [this](bool running) {
+            log_.add(running ? "SteamVR overlay on" : "SteamVR closed");
+            if (controller_) controller_->steamVrChanged(running);
+            if (main_) main_->notices().add("devices", running ? TRANS("SteamVR overlay on") : TRANS("SteamVR closed"));
+        };
         if (ui::settings::getInt("overlay", 0) != 0) toggleOverlay();
         startTimer(5);
     }
@@ -359,6 +366,8 @@ public:
             log_.add("Closed");
         }
         hotkeys_.clear();
+        if (steamVr_) steamVr_->onRunning = nullptr;  // (closing: no SteamVR triggers)
+        steamVr_.reset();
         tray_.reset();
         mini_.reset();
         miniView_.reset();
@@ -602,6 +611,7 @@ private:
     std::unique_ptr<Window> window_;
     std::unique_ptr<Tray> tray_;
     std::unique_ptr<ui::MiniMixer> miniView_;
+    std::unique_ptr<ui::SteamVr> steamVr_;  // (made after the window; gone before the model)
     std::unique_ptr<MiniWindow> mini_;
     std::unique_ptr<ui::Overlay> overlay_;
     uint64_t ticks_ = 0;

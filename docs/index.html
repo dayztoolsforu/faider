@@ -803,6 +803,8 @@
 <h3 id="overlay">Overlay</h3>
 <p>The overlay stays on top of games without taking the keyboard. Faider runs with your ordinary user rights so the overlay can reach games: started as administrator, it starts itself again without (unless started with <code>--allow-admin</code>). Steps that need an administrator ask Windows themselves. Each mic channel shows <span class="key">LIVE</span> or <span class="key">MUTED</span> with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="The overlay: the mic channel live, and a scene key"><img data-shot="images/overlay.png" alt="The overlay: the mic channel live, and a scene key" loading="lazy"></button><figcaption>The overlay: the mic channel live, and a scene key</figcaption></figure></div>
+<h3 id="steamvr">SteamVR</h3>
+<p>While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's <span class="key">LIVE</span> or <span class="key">MUTED</span> stays in view, small, below and left of where you look. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings &gt; General &gt; <strong>SteamVR overlay</strong> switches it off.</p>
 <p><strong>Talking while muted:</strong> if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>. Scripts get it as the <code>talkingMuted</code> event.</p>
 </section>
 <section class="chapter" id="macros-and-triggers"><header class="chapter-head"><span class="chapter-num">10</span><h2>Macros and triggers</h2></header>
@@ -847,6 +849,10 @@
 <tr>
 <td>Scene recalled</td>
 <td>A scene being recalled</td>
+</tr>
+<tr>
+<td>SteamVR starts / stops</td>
+<td>SteamVR starting or closing</td>
 </tr>
 </tbody>
 </table></div>
@@ -903,7 +909,7 @@
 </tr>
 <tr>
 <td>General</td>
-<td>Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which <strong>Notices</strong> show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. <strong>Zoom</strong> (75 to 200%). <strong>Start with Windows</strong>: in the tray, for your account only. <strong>Windows audio</strong>: <strong>Boost</strong> raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. <strong>Back to normal</strong> undoes it</td>
+<td>Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which <strong>Notices</strong> show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. <strong>Zoom</strong> (75 to 200%). <strong>Start with Windows</strong>: in the tray, for your account only. <strong>SteamVR overlay</strong> (see SteamVR). <strong>Windows audio</strong>: <strong>Boost</strong> raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. <strong>Back to normal</strong> undoes it</td>
 </tr>
 <tr>
 <td>Audio</td>

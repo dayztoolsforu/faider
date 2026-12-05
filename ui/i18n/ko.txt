@@ -384,3 +384,8 @@ countries: ko
 "Priority: %1" = "우선순위: %1"
 "Echo cancel" = "에코 제거"
 "Removed" = "제거됨"
+"SteamVR closed" = "SteamVR 종료됨"
+"SteamVR overlay" = "SteamVR 오버레이"
+"SteamVR overlay on" = "SteamVR 오버레이 켜짐"
+"SteamVR starts" = "SteamVR 시작 시"
+"SteamVR stops" = "SteamVR 종료 시"

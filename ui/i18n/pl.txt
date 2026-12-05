@@ -384,3 +384,8 @@ countries: pl
 "Priority: %1" = "Priorytet: %1"
 "Echo cancel" = "Usuwanie echa"
 "Removed" = "Usunięto"
+"SteamVR closed" = "SteamVR zamknięty"
+"SteamVR overlay" = "Nakładka SteamVR"
+"SteamVR overlay on" = "Nakładka SteamVR włączona"
+"SteamVR starts" = "SteamVR uruchamia się"
+"SteamVR stops" = "SteamVR zamyka się"

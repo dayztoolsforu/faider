@@ -8,6 +8,7 @@
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
 #include "../ui/src/SessionStore.h"
+#include "../ui/src/SteamVr.h"
 #include "../ui/src/Settings.h"
 #include "../ui/src/Views.h"
 
@@ -571,6 +572,33 @@ void console() {
         CHECK(opened && pinned);
         ui::MiniMixer::choose(voice, false);
         CHECK(!ui::MiniMixer::isChosen(voice));
+
+        // SteamVR's dashboard panel (no SteamVR here): drawn as RGBA; a controller's pointer on a
+        // mute mutes, and dragged on a fader moves it.
+        ui::MiniMixer::choose(voice, true);
+        ui::VrPanel panel(model);
+        panel.refresh();
+        const auto& rgba = panel.render();
+        CHECK(rgba.size() == static_cast<size_t>(panel.getWidth() * panel.getHeight() * 4) && rgba[3] == 255);
+        CHECK(panel.mixer().strips() >= 1 && panel.mixer().stripId(0) == voice);
+        if (panel.mixer().strips() >= 1) {
+            auto centreOf = [&](Component* c) { return panel.getLocalPoint(c, c->getLocalBounds().getCentre()).toFloat(); };
+            const bool before = engine.muted(graph::NodeId{voice});
+            panel.pointerDown(centreOf(panel.mixer().mute(0)));
+            panel.pointerUp(centreOf(panel.mixer().mute(0)));
+            CHECK(engine.muted(graph::NodeId{voice}) == !before);
+            model.setMute(voice, before);
+            Slider* f = panel.mixer().fader(0);
+            const auto top = panel.getLocalPoint(f, Point<int>(f->getWidth() / 2, 2)).toFloat();
+            const auto low = panel.getLocalPoint(f, Point<int>(f->getWidth() / 2, f->getHeight() * 3 / 4)).toFloat();
+            panel.pointerDown(top);
+            const float high = engine.fader(graph::NodeId{voice});
+            panel.pointerMove(low);
+            panel.pointerUp(low);
+            CHECK(engine.fader(graph::NodeId{voice}) < high - 3.0f);
+            model.setFader(voice, 0.0f);
+        }
+        ui::MiniMixer::choose(voice, false);
         ui::settings::set("mini", "");
     }
 

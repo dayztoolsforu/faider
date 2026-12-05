@@ -384,3 +384,8 @@ countries: ja
 "Priority: %1" = "優先度: %1"
 "Echo cancel" = "エコー除去"
 "Removed" = "除去量"
+"SteamVR closed" = "SteamVR が終了しました"
+"SteamVR overlay" = "SteamVR オーバーレイ"
+"SteamVR overlay on" = "SteamVR オーバーレイ オン"
+"SteamVR starts" = "SteamVR 起動時"
+"SteamVR stops" = "SteamVR 終了時"

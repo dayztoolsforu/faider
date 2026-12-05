@@ -384,3 +384,8 @@ countries: se fi
 "Priority: %1" = "Prioritet: %1"
 "Echo cancel" = "Ekoborttagning"
 "Removed" = "Borttaget"
+"SteamVR closed" = "SteamVR stängt"
+"SteamVR overlay" = "SteamVR-överlägg"
+"SteamVR overlay on" = "SteamVR-överlägg på"
+"SteamVR starts" = "SteamVR startar"
+"SteamVR stops" = "SteamVR stängs"

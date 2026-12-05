@@ -25,7 +25,7 @@
 //   {"cmd":"triggers"} / {"cmd":"triggerAdd","trigger":T} / {"cmd":"triggerRemove","index":I}
 //       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
 //       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
-//       "scene" (name: when it's recalled). A macro removed takes its triggers with it.
+//       "scene" (name: when it's recalled), "steamvrStart"/"steamvrStop". A macro removed takes its triggers with it.
 //   {"cmd":"setSolo","node":N,"solo":B}              channels and buses: while any is soloed, the others are
 //       cut but those that feed or are fed by a soloed one (outputs never); mutes don't move; not
 //       kept in sessions, not undone
@@ -168,6 +168,9 @@ public:
 
     // Windows' devices changed (one came, went, or a default moved): announced as a "devices" event.
     void devicesChanged();
+    // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event, and the
+    // steamvrStart / steamvrStop triggers.
+    void steamVrChanged(bool running);
 
     Json session() const;
     // Replaces the whole graph and its stacks (all or nothing). Empty string: done. A plugin it

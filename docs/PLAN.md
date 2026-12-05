@@ -241,7 +241,7 @@ Picked by the user from a list of sections, addons and integrations. In this ord
   vendored under `third_party/`. Needs: the reference path through the engine (an output tapped
   into a section), delay estimation across devices on different clocks, and a test with a known
   echo path.
-- 20b. **SteamVR overlay**: the mini mixer and the mic state as a SteamVR dashboard overlay
+- 20b. **SteamVR overlay** *(done; not yet tried in a headset)*: the mini mixer and the mic state as a SteamVR dashboard overlay
   (OpenVR SDK, BSD): faders, mute, scenes; mic live/muted always in view. Runs only while SteamVR
   is running; a trigger for SteamVR starting and stopping (scenes, macros).
 - 20c. **Loupedeck plugin**: dials for faders and pan, buttons for mute, scenes, pads and macros,

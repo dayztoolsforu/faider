@@ -358,3 +358,8 @@ countries: it ch
 "Find" = "Cerca"
 "Solo" = "Solo"
 "Unsolo" = "Togli solo"
+"Notices" = "Avvisi"
+"Clipping" = "Clipping"
+"Undo and redo" = "Annulla e ripeti"
+"Disconnected" = "Disconnesso"
+"Scenes" = "Scene"

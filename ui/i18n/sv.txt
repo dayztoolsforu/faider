@@ -358,3 +358,8 @@ countries: se fi
 "Find" = "Sök"
 "Solo" = "Solo"
 "Unsolo" = "Solo av"
+"Notices" = "Aviseringar"
+"Clipping" = "Överstyrning"
+"Undo and redo" = "Ångra och gör om"
+"Disconnected" = "Frånkopplad"
+"Scenes" = "Scener"

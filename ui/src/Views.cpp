@@ -4385,6 +4385,15 @@ SettingsView::SettingsView() {
     warnMuted_.onClick = [this] { settings::set("warnMutedTalk", warnMuted_.getToggleState() ? 1 : 0); };
     for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_, &keptLabel_, &kept_, &openFolder_, &warnMuted_})
         addAndMakeVisible(c);
+    noticesLabel_.setText(TRANS("Notices"), dontSendNotification);
+    addAndMakeVisible(noticesLabel_);
+    for (const auto& [kind, label] : {std::pair<const char*, String>{"devices", TRANS("Devices")}, {"clip", TRANS("Clipping")},
+                                      {"scenes", TRANS("Scenes")}, {"macros", TRANS("Macros")}, {"undo", TRANS("Undo and redo")}}) {
+        auto* t = notices_.add(new ToggleButton(label));
+        t->setToggleState(Notices::enabled(kind), dontSendNotification);
+        t->onClick = [t, k = String(kind)] { Notices::enable(k, t->getToggleState()); };
+        addAndMakeVisible(t);
+    }
 }
 
 void SettingsView::resized() {
@@ -4400,6 +4409,10 @@ void SettingsView::resized() {
     kept_.setBounds(row.withTrimmedRight(8));
     b.removeFromTop(12);
     warnMuted_.setBounds(b.removeFromTop(30).removeFromLeft(400));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    noticesLabel_.setBounds(row.removeFromLeft(160));
+    for (auto* t : notices_) t->setBounds(row.removeFromLeft(130));
 }
 
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
@@ -4538,6 +4551,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     };
     addAndMakeVisible(mixer_);
     addChildComponent(palette_);
+    addChildComponent(notices_);
     setWantsKeyboardFocus(true);
     status_.setColour(Label::textColourId, colours::dim);
     status_.setText(info_, dontSendNotification);
@@ -4593,8 +4607,56 @@ void MainComponent::resized() {
     mixer_.setBounds(b);
     const int rows = static_cast<int>(palette_.shown().size());
     palette_.setBounds(Rectangle<int>(0, 0, std::min(560, getWidth() - 32), 48 + rows * 28).withCentre({getWidth() / 2, 0}).withY(60));
+    const int h = static_cast<int>(notices_.count()) * Notices::kHeight;
+    notices_.setBounds(getWidth() - 360, b.getBottom() - h - 8, 344, h);
 }
 void MainComponent::paint(Graphics& g) { g.fillAll(colours::background); }
+
+// ---------------------------------------------------------------- Notices
+
+Notices::Notices() {
+    setInterceptsMouseClicks(false, false);
+    setVisible(false);
+}
+
+bool Notices::enabled(const String& kind) { return settings::getInt("notice." + kind, 1) != 0; }
+void Notices::enable(const String& kind, bool on) { settings::set("notice." + kind, on ? 1 : 0); }
+
+void Notices::add(const String& kind, const String& text, bool problem) {
+    if (!enabled(kind)) return;
+    shown_.push_back({text, problem, Time::getMillisecondCounter()});
+    if (shown_.size() > 4) shown_.erase(shown_.begin());
+    setVisible(true);
+    if (auto* p = getParentComponent()) p->resized();
+    repaint();
+    startTimer(250);
+}
+
+void Notices::timerCallback() {
+    const uint32 now = Time::getMillisecondCounter();
+    const size_t before = shown_.size();
+    std::erase_if(shown_, [&](const Shown& s) { return now - s.at > 4000; });
+    if (shown_.size() == before) return;
+    if (shown_.empty()) {
+        stopTimer();
+        setVisible(false);
+    }
+    if (auto* p = getParentComponent()) p->resized();
+    repaint();
+}
+
+void Notices::paint(Graphics& g) {
+    g.setFont(FontOptions(13.0f));
+    for (size_t i = 0; i < shown_.size(); ++i) {
+        const auto box = Rectangle<int>(0, static_cast<int>(i) * kHeight, getWidth(), kHeight).reduced(0, 2).toFloat();
+        g.setColour(colours::raised);
+        g.fillRoundedRectangle(box, 5.0f);
+        g.setColour(shown_[i].problem ? colours::hot : colours::accent);
+        g.fillRoundedRectangle(box.withWidth(4.0f), 2.0f);
+        g.setColour(colours::text);
+        g.drawText(shown_[i].text, box.reduced(12.0f, 0.0f), Justification::centredLeft, true);
+    }
+}
 
 // ---------------------------------------------------------------- Palette
 

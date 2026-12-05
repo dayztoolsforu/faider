@@ -290,7 +290,8 @@ private:
     // at most every 15 s). How long each has been heard, in tenths of a second.
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
-    void watchMutedTalk();
+    void watchMutedTalk();  // (and clipping)
+    std::map<uint32_t, std::chrono::steady_clock::time_point> lastClip_;
     // App rules: a program that plays without a channel gets one, routed to `to` (a channel, bus or
     // output). Removing that program's source removes its rule.
     struct AppRule {

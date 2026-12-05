@@ -358,3 +358,8 @@ countries: ko
 "Find" = "찾기"
 "Solo" = "솔로"
 "Unsolo" = "솔로 해제"
+"Notices" = "알림"
+"Clipping" = "클리핑"
+"Undo and redo" = "실행 취소 및 다시 실행"
+"Disconnected" = "연결 끊김"
+"Scenes" = "장면"

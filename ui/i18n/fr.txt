@@ -358,3 +358,8 @@ countries: fr be ca ch
 "Find" = "Rechercher"
 "Solo" = "Solo"
 "Unsolo" = "Retirer le solo"
+"Notices" = "Notifications"
+"Clipping" = "Saturation"
+"Undo and redo" = "Annuler et rétablir"
+"Disconnected" = "Déconnecté"
+"Scenes" = "Scènes"

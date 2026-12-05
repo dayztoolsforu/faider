@@ -1288,6 +1288,17 @@ void mutedTalk() {
     CHECK(warned.size() == 1 && warned[0]["node"] == 10 && warned[0]["name"] == "Voice");
     talk(8);
     CHECK(warned.size() == 1);  // (not again so soon)
+
+    // Clipping: a strip at full scale says so (once in 5 s); undo and redo say what they did.
+    std::vector<Json> events;
+    c.onEvent = [&](const Json& j) { events.push_back(j); };
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", 12.0}});
+    talk(3);
+    auto count = [&](const char* kind) { return std::count_if(events.begin(), events.end(), [&](const Json& j) { return j.value("event", "") == kind; }); };
+    CHECK(count("clip") >= 1 && count("clip") <= 2);  // (Voice, and Out it feeds: once each)
+    ok(c, {{"cmd", "undo"}});
+    CHECK(count("undo") == 1 && events.back().value("label", "") != "");
 }
 
 // App rules: a program that plays gets a channel routed where its rule says, once; removing its

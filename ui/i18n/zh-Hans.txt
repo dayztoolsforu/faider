@@ -358,3 +358,8 @@ countries: cn sg
 "Find" = "查找"
 "Solo" = "独奏"
 "Unsolo" = "取消独奏"
+"Notices" = "通知"
+"Clipping" = "削波"
+"Undo and redo" = "撤销和重做"
+"Disconnected" = "已断开"
+"Scenes" = "场景"

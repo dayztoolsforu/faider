@@ -245,7 +245,7 @@ Tools > Settings: one window, a page each.
 
 | Page | What |
 |---|---|
-| General | Language (English and 12 others), where the settings file is, the talking-while-muted warning |
+| General | Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way |
 | Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
 | Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |

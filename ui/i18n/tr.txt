@@ -358,3 +358,8 @@ countries: tr
 "Find" = "Bul"
 "Solo" = "Solo"
 "Unsolo" = "Soloyu kapat"
+"Notices" = "Bildirimler"
+"Clipping" = "Kırpılma"
+"Undo and redo" = "Geri al ve yinele"
+"Disconnected" = "Bağlantı kesildi"
+"Scenes" = "Sahneler"

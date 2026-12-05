@@ -358,3 +358,8 @@ countries: nl be
 "Find" = "Zoeken"
 "Solo" = "Solo"
 "Unsolo" = "Solo uit"
+"Notices" = "Meldingen"
+"Clipping" = "Oversturing"
+"Undo and redo" = "Ongedaan maken en opnieuw"
+"Disconnected" = "Losgekoppeld"
+"Scenes" = "Scènes"

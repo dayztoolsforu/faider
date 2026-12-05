@@ -358,3 +358,8 @@ countries: ja
 "Find" = "検索"
 "Solo" = "ソロ"
 "Unsolo" = "ソロ解除"
+"Notices" = "通知"
+"Clipping" = "クリップ"
+"Undo and redo" = "元に戻す・やり直し"
+"Disconnected" = "切断"
+"Scenes" = "シーン"

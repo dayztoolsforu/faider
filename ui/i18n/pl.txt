@@ -358,3 +358,8 @@ countries: pl
 "Find" = "Znajdź"
 "Solo" = "Solo"
 "Unsolo" = "Wyłącz solo"
+"Notices" = "Powiadomienia"
+"Clipping" = "Przesterowanie"
+"Undo and redo" = "Cofnij i ponów"
+"Disconnected" = "Odłączono"
+"Scenes" = "Sceny"

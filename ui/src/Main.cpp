@@ -184,6 +184,9 @@ public:
         recordings.createDirectory();
         controller_->setRecordFolder(recordings.getFullPathName().toStdString());
         binder_ = std::make_unique<windows::Binder>(host_);
+        for (const auto& d : backend_.list())
+            if (d.present) presentDevices_.insert(d.name);
+        devicesKnown_ = true;
         controller_->onGraphChanged = [this] { binder_->sync(); };
 
         // The plugins found before (any whose file has gone left out), then the last session.
@@ -235,15 +238,27 @@ public:
                 return n ? String::fromUTF8(n->name.c_str()) : String();
             };
             auto text = [&](const char* key) { return String::fromUTF8(e.value(key, std::string()).c_str()); };
+            auto notice = [&](const char* what, const String& s, bool problem = false) {
+                if (main_) main_->notices().add(what, s, problem);
+            };
             if (kind == "devices") log_.add("Devices changed");
             else if (kind == "talkingMuted" && ui::settings::getInt("warnMutedTalk", 1) != 0) {
                 log_.add(text("name") + " is muted, but you're talking", true);
                 if (tray_) tray_->showInfoBubble(TRANS("Your mic is muted"), text("name"));  // (the window may be behind a game)
             } else if (kind == "rateSynced") log_.add(text("device") + " set to " + String(e.value("rate", 0)) + " Hz");
             else if (kind == "rateSyncFailed") log_.add(text("device") + ": not synced (" + text("error") + ")", true);
-            else if (kind == "scene") log_.add("Scene " + String::fromUTF8(e.value("name", std::string()).c_str()));
-            else if (kind == "macro") log_.add("Macro " + String::fromUTF8(e.value("name", std::string()).c_str()));
-            else if (kind == "recording") log_.add((e.value("recording", false) ? "Recording " : "Stopped recording ") + nameOf());
+            else if (kind == "scene") {
+                log_.add("Scene " + text("name"));
+                notice("scenes", TRANS("Scene") + ": " + text("name"));
+            } else if (kind == "macro") {
+                log_.add("Macro " + text("name"));
+                notice("macros", TRANS("Macro") + ": " + text("name"));
+            } else if (kind == "undo" || kind == "redo") {
+                notice("undo", (kind == "undo" ? TRANS("Undo") : TRANS("Redo")) + ": " + text("label"));
+            } else if (kind == "clip") {
+                log_.add(text("name") + " clipped", true);
+                notice("clip", TRANS("Clipping") + ": " + text("name"), true);
+            } else if (kind == "recording") log_.add((e.value("recording", false) ? "Recording " : "Stopped recording ") + nameOf());
         };
         model_->onPluginsChanged = [this] { savePlugins(); };
         const String tool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
@@ -484,7 +499,21 @@ private:
             const bool reopened = host_.maintain() + binder_->sync() > 0;
             if (std::make_pair(host_.clock(), host_.masterId()) != clockBefore)
                 log_.add("Clock: " + String::fromUTF8(audio_.clockNow().c_str()), host_.handedOver() || host_.clock() == windows::AudioHost::Clock::BuiltIn);
-            if (changed) controller_->devicesChanged();
+            if (changed) {
+                controller_->devicesChanged();
+                // Connected or gone, by name (a notice each).
+                std::set<std::string> now;
+                for (const auto& d : backend_.list())
+                    if (d.present) now.insert(d.name);
+                if (devicesKnown_ && main_) {
+                    for (const auto& n : now)
+                        if (!presentDevices_.count(n)) main_->notices().add("devices", TRANS("Connected") + ": " + String::fromUTF8(n.c_str()));
+                    for (const auto& n : presentDevices_)
+                        if (!now.count(n)) main_->notices().add("devices", TRANS("Disconnected") + ": " + String::fromUTF8(n.c_str()), true);
+                }
+                presentDevices_ = std::move(now);
+                devicesKnown_ = true;
+            }
             if (changed || reopened) model_->devicesChanged();
         }
     }
@@ -506,6 +535,8 @@ private:
     std::set<size_t> hotkeysRefused_;
     std::string hotkeysShape_;
     ui::MainComponent* main_ = nullptr;
+    std::set<std::string> presentDevices_;  // (for the connected / gone notices)
+    bool devicesKnown_ = false;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
     std::unique_ptr<Tray> tray_;

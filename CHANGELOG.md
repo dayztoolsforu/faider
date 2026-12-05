@@ -67,6 +67,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Notices in the window's corner: a device connected or gone, a strip clipping (`clip` event), a
+  scene, a macro, undo and redo (`undo`, `redo` events); each kind switchable.
 - Find (Ctrl+K, Tools > Find): settings pages by what's on them, scenes, macros, strips (mute,
   solo, switch off), Simple/Pro, undo and redo.
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the

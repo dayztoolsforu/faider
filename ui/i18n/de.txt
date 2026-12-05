@@ -358,3 +358,8 @@ countries: de at ch
 "Find" = "Suchen"
 "Solo" = "Solo"
 "Unsolo" = "Solo aus"
+"Notices" = "Hinweise"
+"Clipping" = "Übersteuerung"
+"Undo and redo" = "Rückgängig und Wiederholen"
+"Disconnected" = "Getrennt"
+"Scenes" = "Szenen"

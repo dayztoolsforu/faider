@@ -358,3 +358,8 @@ countries: es mx ar co cl pe
 "Find" = "Buscar"
 "Solo" = "Solo"
 "Unsolo" = "Quitar solo"
+"Notices" = "Avisos"
+"Clipping" = "Saturación"
+"Undo and redo" = "Deshacer y rehacer"
+"Disconnected" = "Desconectado"
+"Scenes" = "Escenas"

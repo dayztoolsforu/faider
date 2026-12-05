@@ -358,3 +358,8 @@ countries: br pt
 "Find" = "Buscar"
 "Solo" = "Solo"
 "Unsolo" = "Tirar solo"
+"Notices" = "Avisos"
+"Clipping" = "Saturação"
+"Undo and redo" = "Desfazer e refazer"
+"Disconnected" = "Desconectado"
+"Scenes" = "Cenas"

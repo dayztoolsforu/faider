@@ -758,6 +758,7 @@ Json Controller::handleOne(const Json& request) {
                 return fail("couldn't " + cmd + " the " + step.label + " (" + why + "); the history is cleared");
             }
             reply["done"] = step.label;
+            emit({{"event", cmd}, {"label", step.label}});
             step.merge.clear();  // (a step undone and redone isn't merged into again)
             to.push_back(std::move(step));
         } else if (cmd == "history") {
@@ -1716,6 +1717,17 @@ void Controller::watchMutedTalk() {
         heard[n.id.value] = count;
     }
     mutedTalk_ = std::move(heard);
+
+    // Clipping: a strip at full scale (a "clip" event, each strip at most every 5 s).
+    for (const auto& n : g.nodes()) {
+        if (n.kind == NodeKind::Source) continue;
+        const auto [l, r] = engine_.levels(n.id);
+        if (std::max(l, r) < 0.999f) continue;
+        auto& last = lastClip_[n.id.value];
+        if (last != std::chrono::steady_clock::time_point{} && now - last < std::chrono::seconds(5)) continue;
+        last = now;
+        emit({{"event", "clip"}, {"node", n.id.value}, {"name", n.name}});
+    }
 }
 
 void Controller::tick() {

@@ -773,6 +773,8 @@ public:
 
 private:
     juce::ToggleButton warnMuted_;  // talking into a muted mic: a notice
+    juce::Label noticesLabel_;
+    juce::OwnedArray<juce::ToggleButton> notices_;  // a switch per kind of corner notice
     juce::Label languageLabel_, note_, keptLabel_, kept_;
     juce::ComboBox language_;
     juce::TextButton openFolder_;
@@ -802,6 +804,31 @@ private:
     juce::String current_;
     juce::Label missing_;
 };
+// Notices in the window's corner, each gone after a few seconds: a device connected or gone, a strip
+// clipping, a scene recalled, a macro run, undo and redo. Each kind can be switched off
+// (Settings > General); the event log has everything either way.
+class Notices : public juce::Component, private juce::Timer {
+public:
+    Notices();
+    // kind: "devices", "clip", "scenes", "macros", "undo" (its setting); problem: in red.
+    void add(const juce::String& kind, const juce::String& text, bool problem = false);
+    static bool enabled(const juce::String& kind);
+    static void enable(const juce::String& kind, bool on);
+    size_t count() const { return shown_.size(); }
+    juce::String text(size_t i) const { return i < shown_.size() ? shown_[i].text : juce::String(); }
+    void paint(juce::Graphics&) override;
+    static constexpr int kHeight = 30;
+
+private:
+    void timerCallback() override;
+    struct Shown {
+        juce::String text;
+        bool problem = false;
+        juce::uint32 at = 0;
+    };
+    std::vector<Shown> shown_;
+};
+
 // Find (Ctrl+K): type, then Enter. Every settings page (by what's on it), the console's windows,
 // Simple/Pro, undo and redo, scenes, macros, and muting, soloing or switching off any strip.
 class Palette : public juce::Component, private juce::TextEditor::Listener {
@@ -850,6 +877,7 @@ public:
     bool keyPressed(const juce::KeyPress&) override;
     void openPalette();
     Palette& palette() { return palette_; }
+    Notices& notices() { return notices_; }
     MixerView& mixer() { return mixer_; }
     Editors& editors() { return editors_; }
     DevicesView& devices() { return devices_; }
@@ -897,6 +925,7 @@ private:
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;
     Palette palette_;
+    Notices notices_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};
 };

@@ -436,6 +436,19 @@ void console() {
         CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
     }
 
+    // Notices: shown in the corner, at most four; a kind switched off isn't shown.
+    {
+        auto& n = main.notices();
+        n.add("scenes", "Scene: Live");
+        CHECK(n.count() == 1 && n.isVisible() && n.getHeight() == ui::Notices::kHeight && n.getRight() <= main.getWidth());
+        for (int i = 0; i < 5; ++i) n.add("macros", "Macro " + String(i));
+        CHECK(n.count() == 4 && n.text(3) == "Macro 4");
+        ui::Notices::enable("clip", false);
+        n.add("clip", "Clipping: Voice", true);
+        CHECK(n.text(3) == "Macro 4");
+        ui::Notices::enable("clip", true);
+    }
+
     // Find (Ctrl+K): a settings page by what's on it; Enter opens it and the palette closes.
     {
         CHECK(main.keyPressed(KeyPress('k', ModifierKeys::commandModifier, 0)));

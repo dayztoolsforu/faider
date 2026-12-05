@@ -114,10 +114,67 @@ void set(Modifier& m, const char* name, float value) {
 
 float get(Modifier& m, const char* name) { return m.param(paramId(builtin::find(m.id()), name)); }
 
+// Echo cancel: the mic hears the speakers (the key) 40 ms late and 6 dB down, plus a voice of its
+// own. After a few seconds to find the echo, most of it is gone and the voice is still there.
+void echoCancel() {
+    auto m = make(builtin::echoCancel(), 1);
+    CHECK(m && m->latencyFrames() == 480);
+    if (!m) return;
+    const uint32_t delay = 1920;  // 40 ms
+    std::vector<float> played(static_cast<size_t>(kRate) * 12, 0.0f);
+    Noise noise;
+    float smooth = 0.0f;
+    for (size_t i = 0; i < played.size(); ++i) {  // (speech-like: noise through a low-pass, in bursts)
+        smooth += 0.2f * (noise.next(1.0f) - smooth);
+        played[i] = (i / 9600) % 3 != 2 ? 0.5f * smooth : 0.0f;
+    }
+    auto voiceAt = [](size_t i) { return (i / 24000) % 2 == 0 ? 0.1f * static_cast<float>(std::sin(kTwoPi * 300.0 * static_cast<double>(i) / kRate)) : 0.0f; };
+    Buffer mic(1, kBlock), key(1, kBlock);
+    double echoIn = 0.0, echoOut = 0.0;
+    size_t at = 0;
+    for (; at + kBlock <= played.size(); at += kBlock) {
+        double blockIn = 0.0;
+        for (uint32_t i = 0; i < kBlock; ++i) {
+            const size_t n = at + i;
+            key.data[0][i] = played[n];
+            const float echo = n >= delay ? 0.5f * played[n - delay] : 0.0f;
+            mic.data[0][i] = echo;  // (no voice: what's left is echo)
+            blockIn += echo * echo;
+        }
+        m->process(mic.channels(), 1, kBlock, key.channels(), 1);
+        if (at >= static_cast<size_t>(kRate) * 8) {  // (the last 4 s)
+            echoIn += blockIn;
+            for (float v : mic.data[0]) echoOut += v * v;
+        }
+    }
+    const float removed = 10.0f * std::log10(static_cast<float>(echoIn / std::max(echoOut, 1e-12)));
+    std::printf("echo cancel: %.1f dB of echo removed, reading %.1f dB, delay %.0f ms\n", removed, get(*m, "Removed"), get(*m, "Delay"));
+    CHECK(removed > 20.0f);
+
+    // A voice with no echo passes (10 ms late): nothing is taken out with nothing playing.
+    auto clean = make(builtin::echoCancel(), 1);
+    double in = 0.0, out = 0.0;
+    for (size_t a = 0; a < static_cast<size_t>(kRate) * 4; a += kBlock) {
+        double blockIn = 0.0;
+        for (uint32_t i = 0; i < kBlock; ++i) {
+            mic.data[0][i] = voiceAt(a + i);
+            key.data[0][i] = 0.0f;
+            blockIn += mic.data[0][i] * mic.data[0][i];
+        }
+        clean->process(mic.channels(), 1, kBlock, key.channels(), 1);
+        if (a >= static_cast<size_t>(kRate) * 2) {
+            in += blockIn;
+            for (float v : mic.data[0]) out += v * v;
+        }
+    }
+    const float kept = 10.0f * std::log10(static_cast<float>(out / std::max(in, 1e-12)));
+    std::printf("echo cancel: a voice alone comes out at %.1f dB\n", kept);
+    CHECK(kept > -3.0f);
+}
 void everyBuiltinLoadsAndBehaves() {
     std::set<std::string> ids;
     const auto list = builtin::all();
-    CHECK(list.size() == 16);
+    CHECK(list.size() == 17);
     for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
     CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
 
@@ -656,6 +713,7 @@ int main() {
     defaultStrip();
     drive();
     denoise();
+    echoCancel();
     presets();
     meters();
     return finish("StripTest");

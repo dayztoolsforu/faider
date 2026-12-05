@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
     std::ostringstream manifest, plugins;
     manifest << prefixes;
     plugins << prefixes;
-    for (const auto* d : faider::builtin::all()) {
+    for (const auto* d : faider::builtin::forPlugins()) {
         const std::string uri = "<" + faider::lv2::uriOf(d) + ">";
         manifest << uri << " a lv2:Plugin ;\n    lv2:binary <" << binary << "> ;\n    rdfs:seeAlso <faider.ttl> .\n\n";
         plugins << uri << "\n    a lv2:Plugin, lv2:EffectPlugin ;\n    doap:name " << quoted(std::string("Faider ") + d->name)

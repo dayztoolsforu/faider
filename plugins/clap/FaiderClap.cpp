@@ -37,7 +37,7 @@ struct Kind {
 std::vector<std::unique_ptr<Kind>>& kinds() {
     static std::vector<std::unique_ptr<Kind>> list = [] {
         std::vector<std::unique_ptr<Kind>> out;
-        for (const auto* d : faider::builtin::all()) {
+        for (const auto* d : faider::builtin::forPlugins()) {
             auto k = std::make_unique<Kind>();
             k->modifier = d;
             k->clap.clap_version = CLAP_VERSION;

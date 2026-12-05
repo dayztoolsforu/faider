@@ -45,7 +45,7 @@ struct Kind {
 const std::vector<Kind>& kinds() {
     static const std::vector<Kind> list = [] {
         std::vector<Kind> out;
-        for (const auto* d : faider::builtin::all()) {
+        for (const auto* d : faider::builtin::forPlugins()) {
             Kind k{d, {}, {}};
             classIdOf(d->id, k.cid);
             if (auto m = Modifier::create(d, 48000.0, 64, 2))

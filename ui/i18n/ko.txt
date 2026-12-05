@@ -382,3 +382,5 @@ countries: ko
 "Windows audio boost is off" = "Windows 오디오 부스트가 꺼졌습니다"
 "Zoom" = "확대/축소"
 "Priority: %1" = "우선순위: %1"
+"Echo cancel" = "에코 제거"
+"Removed" = "제거됨"

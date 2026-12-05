@@ -6,7 +6,14 @@ namespace faider::builtin {
 
 std::vector<const faider_modifier_descriptor*> all() {
     return {faider_builtin_gain(), trim(),  drive(),   filters(),       denoise(), gate(),  compressor(), eq(),
-            deEsser(),             autoLevel(), busCompressor(), limiter(), robot(), echo(), radio(),      pitch()};
+            deEsser(),             autoLevel(), busCompressor(), limiter(), robot(), echo(), radio(),      pitch(),
+            echoCancel()};
+}
+
+std::vector<const faider_modifier_descriptor*> forPlugins() {
+    auto list = all();
+    std::erase(list, echoCancel());
+    return list;
 }
 
 const faider_modifier_descriptor* find(const char* id) {

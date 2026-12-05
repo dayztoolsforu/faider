@@ -1023,10 +1023,11 @@ void MixerView::showStripMenu(uint32_t node) {
         const auto at = static_cast<int>(std::find(same.begin(), same.end(), node) - same.begin());
         menu.addItem(2, TRANS("Move left"), at > 0);
         menu.addItem(3, TRANS("Move right"), at + 1 < static_cast<int>(same.size()));
-        // A sidechain key: any other node's sound (but an output's) into this one's detectors.
+        // A sidechain key: any other node's sound into this one's detectors (an output's: what the
+        // speakers play, for Echo cancel).
         const auto key = model_.keyOf(node);
         for (const Json& other : model_.graph()["nodes"])
-            if (other["id"].get<uint32_t>() != node && other["kind"] != "output") {
+            if (other["id"].get<uint32_t>() != node) {
                 keyIds.push_back(other["id"]);
                 keys.addItem(1000 + static_cast<int>(keyIds.size()) - 1, str(other, "name"), true, key && *key == keyIds.back());
             }

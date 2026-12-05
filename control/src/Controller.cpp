@@ -810,6 +810,28 @@ Json Controller::handleOne(const Json& request) {
             if (auto why = buildStack(*n, request.at("slots"), stack); !why.empty()) return fail(why);
             if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
             emit({{"event", "stack"}, {"node", node}});
+            // Echo cancel with no key: what the speakers play (the first output that isn't the mic
+            // cable and that this strip doesn't feed), as its reference.
+            bool aec = false;
+            for (size_t i = 0; i < stack->size(); ++i) aec = aec || std::string(stack->at(i).id()) == "dev.faider.aec";
+            if (aec && !engine_.graph().keyOf(NodeId{node})) {
+                auto isCable = [&](const std::string& deviceKey) {
+                    if (devices_)
+                        for (const auto& d : devices_->backend().list())
+                            if (d.id == deviceKey) return lower(d.name).find("cable") != std::string::npos;
+                    return false;
+                };
+                std::vector<uint32_t> outputs;
+                for (const auto& o : engine_.graph().nodes())
+                    if (o.kind == NodeKind::Output && !isCable(o.deviceKey)) outputs.push_back(o.id.value);
+                for (uint32_t out : outputs) {
+                    const Json r = handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "connectKey"}, {"from", out}, {"to", node}}}}});
+                    if (r.value("ok", false)) {
+                        reply["key"] = out;
+                        break;
+                    }
+                }
+            }
         } else if (cmd == "setParam" || cmd == "setBypassed") {
             const uint32_t node = nodeIdField(request, "node");
             const auto slot = field<uint32_t>(request, "slot");

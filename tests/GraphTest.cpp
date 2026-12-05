@@ -207,7 +207,8 @@ void keys() {
     CHECK(g.keyOf(kOther) == kVoice);
     CHECK(!g.keyOf(kVoice));
     CHECK(rejectedWith(g.apply({ConnectKey{kStream, kOther}}), Error::KeyInUse));
-    CHECK(rejectedWith(g.apply({ConnectKey{kHeadphones, kVoice}}), Error::NotAllowed));  // from an Output
+    CHECK(rejectedWith(g.apply({ConnectKey{kHeadphones, kVoice}}), Error::Cycle));  // from an Output it feeds
+    CHECK(g.apply({DisconnectKey{kVoice, kOther}, ConnectKey{kHeadphones, kOther}}).succeeded());  // an Output: what it plays (echo cancel)
     CHECK(rejectedWith(g.apply({ConnectKey{kVoice, kMic}}), Error::NotAllowed));         // to a Source
     CHECK(rejectedWith(g.apply({ConnectKey{kVoice, kVoice}}), Error::SelfLoop));
     CHECK(rejectedWith(g.apply({ConnectKey{kOther, kVoice}}), Error::Cycle));            // keys count for loops

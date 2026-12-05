@@ -10,7 +10,7 @@
 //   Channel -> Bus | Output
 //   Bus     -> Bus | Output       (no cycles)
 //   Output  -> nothing
-//   Keys (sidechains): any node but an Output -> any node but a Source, one per node; they count
+//   Keys (sidechains): any node -> any node but a Source, one per node; they count
 //   for the run order and for cycles.
 //   No self-loops, no duplicate edges, 1..kMaxChannels channels, and the two ends of an edge have
 //   the same channel count or one of them is mono.
@@ -86,7 +86,7 @@ struct Rejection {
 const char* toString(NodeKind kind);
 const char* toString(Error error);
 bool canConnect(NodeKind from, NodeKind to);
-// Keys: from anything but an Output, to anything with a stack (not a Source).
+// Keys: from anything, to anything with a stack (not a Source).
 bool canKey(NodeKind from, NodeKind to);
 bool channelsCompatible(uint32_t from, uint32_t to);
 

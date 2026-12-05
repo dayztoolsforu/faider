@@ -44,7 +44,7 @@ bool canConnect(NodeKind from, NodeKind to) {
     return false;
 }
 
-bool canKey(NodeKind from, NodeKind to) { return from != NodeKind::Output && to != NodeKind::Source; }
+bool canKey(NodeKind, NodeKind to) { return to != NodeKind::Source; }  // (an Output too: what the speakers play, for echo cancel)
 
 bool channelsCompatible(uint32_t from, uint32_t to) {
     return from == to || from == 1 || to == 1;

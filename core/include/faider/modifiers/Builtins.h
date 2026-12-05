@@ -40,8 +40,11 @@ const faider_modifier_descriptor* robot();          // dev.faider.robot
 const faider_modifier_descriptor* echo();           // dev.faider.echo
 const faider_modifier_descriptor* radio();          // dev.faider.radio
 const faider_modifier_descriptor* pitch();          // dev.faider.pitch
+const faider_modifier_descriptor* echoCancel();     // dev.faider.aec         (takes a key: what the speakers play; 10 ms latency)
 
 std::vector<const faider_modifier_descriptor*> all();
+// all() but Echo cancel: Faider's own plugins have no sidechain input, and without one it does nothing.
+std::vector<const faider_modifier_descriptor*> forPlugins();
 const faider_modifier_descriptor* find(const char* id);
 
 // The strip template: a stack's starting contents, each slot with its settings (by parameter name).

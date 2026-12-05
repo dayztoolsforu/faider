@@ -382,3 +382,5 @@ countries: ja
 "Windows audio boost is off" = "Windows オーディオのブーストがオフです"
 "Zoom" = "ズーム"
 "Priority: %1" = "優先度: %1"
+"Echo cancel" = "エコー除去"
+"Removed" = "除去量"

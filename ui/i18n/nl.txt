@@ -382,3 +382,5 @@ countries: nl be
 "Windows audio boost is off" = "Windows-audioverhoging is uit"
 "Zoom" = "Zoom"
 "Priority: %1" = "Prioriteit: %1"
+"Echo cancel" = "Echo-onderdrukking"
+"Removed" = "Verwijderd"

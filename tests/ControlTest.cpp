@@ -168,7 +168,7 @@ void commands() {
     }
 
     Json m = ok(c, {{"cmd", "modifiers"}});
-    CHECK(m["modifiers"].size() == 16);
+    CHECK(m["modifiers"].size() == 17);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
     CHECK(c.handle(Json{{"cmd", "devices"}})["error"] == "device control isn't available");
 
@@ -1327,6 +1327,26 @@ struct CableDevices : devices::DeviceBackend {
     }
 };
 
+// Echo cancel added with no key: keyed from what the speakers play (not the mic cable, not an
+// output the strip itself feeds).
+void echoCancelKey() {
+    engine::Engine e(48000.0, 256);
+    CableDevices backend;
+    devices::DeviceControl dc(backend);
+    control::Controller c(e, &dc);
+    ok(c, {{"cmd", "setup"}, {"listen", {"{spk}"}}, {"mics", {"{mic}"}}, {"cable", "{cin}"}});
+    std::map<std::string, uint32_t> id;
+    for (const auto& n : e.graph().nodes()) id[n.name] = n.id.value;
+    const Json r = ok(c, {{"cmd", "setStack"}, {"node", id["Microphone"]}, {"slots", {{{"modifier", "dev.faider.aec"}}}}});
+    CHECK(r.value("key", 0u) == id["Headphones"]);
+    CHECK(e.graph().keyOf(graph::NodeId{id["Microphone"]}) == graph::NodeId{id["Headphones"]});
+    // (a strip that feeds the only speakers: no key; a loop would follow)
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "disconnectKey"}, {"from", id["Headphones"]}, {"to", id["Microphone"]}},
+                                         {{"op", "connect"}, {"from", id["Microphone"]}, {"to", id["Headphones"]}}}}});
+    const Json again = ok(c, {{"cmd", "setStack"}, {"node", id["Microphone"]}, {"slots", {{{"modifier", "dev.faider.aec"}}}}});
+    CHECK(!again.contains("key") && !e.graph().keyOf(graph::NodeId{id["Microphone"]}));
+}
+
 void setupAndPreflight() {
     engine::Engine e(48000.0, 256);
     CableDevices backend;
@@ -1491,6 +1511,7 @@ int main() {
     mutedTalk();
     appRules();
     setupAndPreflight();
+    echoCancelKey();
     crypto();
     commands();
     stripsAndUndo();

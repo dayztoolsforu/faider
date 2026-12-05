@@ -46,6 +46,9 @@ if(MSVC)
     target_compile_options(rnnoise PRIVATE /W0 /O2 /fp:fast)
 endif()
 
+# The echo canceller: WebRTC's audio processing (BSD) and Abseil (Apache-2.0), fetched and built here.
+add_subdirectory(third_party/webrtc-apm)
+
 # The modifier API: one C header, MIT-licensed (sdk/LICENSE).
 add_library(faider_sdk INTERFACE)
 target_include_directories(faider_sdk INTERFACE sdk/include)
@@ -63,6 +66,7 @@ add_library(faider_core STATIC
     core/src/modifiers/Eq.cpp
     core/src/modifiers/VoiceFx.cpp
     core/src/modifiers/Denoise.cpp
+    core/src/modifiers/EchoCancel.cpp
     core/src/modifiers/Strip.cpp
     core/src/engine/Engine.cpp
     core/src/engine/Loudness.cpp
@@ -70,7 +74,7 @@ add_library(faider_core STATIC
     core/src/engine/Recorder.cpp
     core/src/engine/Players.cpp)
 target_include_directories(faider_core PUBLIC core/include "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise)
+target_link_libraries(faider_core PUBLIC faider_sdk PRIVATE rnnoise webrtc_apm)
 faider_warnings(faider_core)
 
 # Windows: the platform's side (device control through Core Audio). Kept out of core.

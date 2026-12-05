@@ -102,6 +102,9 @@ $licences = [ordered]@{
     'VST3 interfaces (MIT).txt'       = Join-Path $deps 'vst3_pluginterfaces-src\LICENSE.txt'
     'LV2 (ISC).txt'                   = Join-Path $deps 'lv2-src\COPYING'
     'nlohmann json (MIT).txt'         = Join-Path $deps 'nlohmann_json-src\LICENSE.MIT'
+    'WebRTC audio processing (BSD-3-Clause).txt' = Join-Path $deps 'webrtc_apm_src-src\webrtc\LICENSE'
+    'WebRTC patent grant.txt'         = Join-Path $deps 'webrtc_apm_src-src\webrtc\PATENTS'
+    'Abseil (Apache-2.0).txt'         = Join-Path $deps 'abseil-src\LICENSE'
 }
 foreach ($name in $licences.Keys) {
     if (-not (Test-Path $licences[$name])) { throw "Licence missing: $($licences[$name])" }

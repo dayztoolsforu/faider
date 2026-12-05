@@ -382,3 +382,5 @@ countries: br pt
 "Windows audio boost is off" = "O impulso do áudio do Windows está desligado"
 "Zoom" = "Zoom"
 "Priority: %1" = "Prioridade: %1"
+"Echo cancel" = "Cancelamento de eco"
+"Removed" = "Removido"

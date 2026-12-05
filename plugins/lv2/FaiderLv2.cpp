@@ -115,7 +115,7 @@ const void* extensionData(const char* uri) { return !std::strcmp(uri, LV2_STATE_
 std::vector<std::unique_ptr<Kind>>& kinds() {
     static std::vector<std::unique_ptr<Kind>> list = [] {
         std::vector<std::unique_ptr<Kind>> out;
-        for (const auto* d : faider::builtin::all()) {
+        for (const auto* d : faider::builtin::forPlugins()) {
             auto k = std::make_unique<Kind>();
             k->modifier = d;
             k->uri = faider::lv2::uriOf(d);

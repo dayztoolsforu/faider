@@ -235,7 +235,7 @@ the rest in order.
 
 Picked by the user from a list of sections, addons and integrations. In this order.
 
-- 20a. **Echo cancellation**: a section for a microphone strip that takes out what Faider is
+- 20a. **Echo cancellation** *(done: WebRTC AEC3 and Abseil fetched at pinned versions, not vendored)*: a section for a microphone strip that takes out what Faider is
   playing to the speakers (the far end in a call stops hearing itself). The reference is a chosen
   output (or the master), taken after the mix; the canceller is WebRTC's audio processing (BSD),
   vendored under `third_party/`. Needs: the reference path through the engine (an output tapped

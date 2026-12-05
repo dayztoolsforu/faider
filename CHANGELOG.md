@@ -45,6 +45,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Menus and the Devices page list connected devices only.
 
 ### Plugins and extensions
+- Echo cancel (dev.faider.aec): WebRTC's echo canceller (AEC3) on a strip, with what the speakers
+  play as its sidechain (an output may now key a strip; set by itself when added). 10 ms latency.
+  Not in Faider's own plugins (no sidechain input there).
 - CLAP, VST3 and LV2 plugins as sections, scanned out of process (a plugin that crashes is
   reported, not fatal). Their state is saved in sessions, and their editors open in their own
   windows.

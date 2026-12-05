@@ -72,6 +72,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Mix-minus and stems (Settings > Mix-minus, or an output's menu): a feed per guest without them,
+  and Voice / Music / Game stem outputs (`mixMinus`).
 - Combinators: + Bus > Combinator, a bus fed by parallel path buses (each with its own sections),
   summed at its fader; Add path on its menu (`combinators`, `combinatorAdd`, `combinatorPath`).
 - SteamVR overlay (OpenVR, delay-loaded): the mini mixer, mic channels and scene keys on SteamVR's

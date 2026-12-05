@@ -1056,6 +1056,7 @@ void MixerView::showStripMenu(uint32_t node) {
         menu.addSubMenu(TRANS("Duck under"), duckUnder, !duckKeys.empty());
         menu.addSubMenu(TRANS("Duck by"), duckBy, duckDb < 0.0f);
         if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
+        if (kind == "output") menu.addItem(12, TRANS("Mix-minus and stems..."));
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
         menu.addItem(9, n->value("active", true) ? TRANS("Switch off") : TRANS("Switch on"));
         menu.addItem(10, TRANS("Space after"), true, n->value("spacer", false));
@@ -1088,6 +1089,8 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.clearKey(node);
         } else if (r == 11) {
             model_.run(Json{{"cmd", "combinatorPath"}, {"node", node}});
+        } else if (r == 12) {
+            if (onTool) onTool("mixminus:" + String(node));
         } else if (r == 6) {
             openPlayer(node);
         } else if (r == 9) {
@@ -4271,6 +4274,78 @@ void Overlay::mouseUp(const MouseEvent&) {
 
 // ---------------------------------------------------------------- SettingsView (General)
 
+// ---------------------------------------------------------------- MixMinusView
+
+MixMinusView::MixMinusView(Model& model) : model_(model) {
+    mainLabel_.setText(TRANS("Main mix"), dontSendNotification);
+    result_.setColour(Label::textColourId, colours::dim);
+    build_.setButtonText(TRANS("Build"));
+    build_.onClick = [this] {
+        const int m = main_.getSelectedItemIndex();
+        if (m < 0 || static_cast<size_t>(m) >= mains_.size()) return;
+        Json minus = Json::array(), stems = {{"voice", Json::array()}, {"music", Json::array()}, {"game", Json::array()}};
+        const char* kinds[] = {"", "voice", "music", "game"};
+        for (const auto& r : rows_) {
+            if (r->minus.getToggleState()) minus.push_back(r->node);
+            if (const int k = r->stem.getSelectedItemIndex(); k > 0) stems[kinds[k]].push_back(r->node);
+        }
+        const std::string error = model_.run(Json{{"cmd", "mixMinus"}, {"main", mains_[static_cast<size_t>(m)]}, {"minus", minus}, {"stems", stems}});
+        result_.setText(error.empty() ? TRANS("Built") : String::fromUTF8(error.c_str()), dontSendNotification);
+    };
+    for (Component* c : std::initializer_list<Component*>{&mainLabel_, &main_, &build_, &result_}) addAndMakeVisible(c);
+    refresh();
+}
+
+void MixMinusView::setMain(uint32_t node) {
+    for (size_t i = 0; i < mains_.size(); ++i)
+        if (mains_[i] == node) main_.setSelectedItemIndex(static_cast<int>(i), dontSendNotification);
+}
+
+void MixMinusView::refresh() {
+    const int was = main_.getSelectedItemIndex();
+    main_.clear(dontSendNotification);
+    mains_.clear();
+    for (const char* kind : {"output", "bus"})
+        for (const Json& n : model_.nodes(kind)) {
+            mains_.push_back(n["id"]);
+            main_.addItem(String::fromUTF8(n.value("name", "").c_str()), static_cast<int>(mains_.size()));
+        }
+    main_.setSelectedItemIndex(was >= 0 && was < main_.getNumItems() ? was : 0, dontSendNotification);
+    rows_.clear();
+    for (const char* kind : {"channel", "bus"})
+        for (const Json& n : model_.nodes(kind)) {
+            auto r = std::make_unique<Row>();
+            r->node = n["id"];
+            r->name.setText(String::fromUTF8(n.value("name", "").c_str()), dontSendNotification);
+            r->minus.setButtonText(TRANS("Minus"));
+            r->stem.addItemList({"-", TRANS("Voice"), TRANS("Music"), TRANS("Game")}, 1);
+            r->stem.setSelectedItemIndex(0, dontSendNotification);
+            for (Component* c : std::initializer_list<Component*>{&r->name, &r->minus, &r->stem}) addAndMakeVisible(c);
+            rows_.push_back(std::move(r));
+        }
+    result_.setText({}, dontSendNotification);
+    resized();
+}
+
+void MixMinusView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    auto top = b.removeFromTop(28);
+    mainLabel_.setBounds(top.removeFromLeft(120));
+    main_.setBounds(top.removeFromLeft(240));
+    auto bottom = b.removeFromBottom(30);
+    build_.setBounds(bottom.removeFromLeft(140));
+    result_.setBounds(bottom.withTrimmedLeft(12));
+    b.removeFromTop(8);
+    for (auto& r : rows_) {
+        auto row = b.removeFromTop(28);
+        r->name.setBounds(row.removeFromLeft(220));
+        r->minus.setBounds(row.removeFromLeft(100));
+        r->stem.setBounds(row.removeFromLeft(120).reduced(0, 2));
+    }
+}
+
+void MixMinusView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- SetupView
 
 SetupView::SetupView(Model& model) : model_(model) {
@@ -4764,11 +4839,12 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), setup_(model), preflight_(model), mix_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), setup_(model), mixMinus_(model), preflight_(model), mix_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("setup", TRANS("Setup"), &setup_);
     settingsPanel_.addPage("preflight", TRANS("Check"), &preflight_);
+    settingsPanel_.addPage("mixminus", TRANS("Mix-minus"), &mixMinus_);
     preflight_.openPage = [this](const String& page) { openTool(page); };
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
     settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
@@ -4783,6 +4859,11 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     mixer_.onTool = [this](const String& tool) {
         if (tool == "manual") {  // (the manual's page, in the browser)
             URL(kManualUrl).launchInDefaultBrowser();
+            return;
+        }
+        if (tool.startsWith("mixminus:")) {  // (from an output's menu: that output as the main mix)
+            openTool("mixminus");
+            mixMinus_.setMain(static_cast<uint32_t>(tool.fromFirstOccurrenceOf(":", false, false).getIntValue()));
             return;
         }
         if (tool == "mini" || tool == "overlay") {
@@ -4825,6 +4906,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "mix") mix_.refresh();
     if (page == "apps") apps_.refresh();
     if (page == "setup") setup_.refresh();
+    if (page == "mixminus") mixMinus_.refresh();
     if (page == "preflight") preflight_.run();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
@@ -5003,6 +5085,7 @@ void MainComponent::openPalette() {
     for (const Page& p : {Page{"general", TRANS("General"), "language settings file warn muted talking notices"},
                           Page{"setup", TRANS("Setup"), "first time build mix microphone headphones cable programs wizard"},
                           Page{"preflight", TRANS("Check"), "pre-flight preflight problems fix defaults cable solo"},
+                          Page{"mixminus", TRANS("Mix-minus"), "mix minus stems guest call feed voice music game"},
                           Page{"audio", TRANS("Audio"), "clock asio buffer rate sample built-in streams drift vb-cable cable restart"},
                           Page{"devices", TRANS("Devices"), "volume mute default format sync rate sample windows"},
                           Page{"plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders"},

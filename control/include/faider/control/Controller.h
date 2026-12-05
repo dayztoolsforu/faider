@@ -44,6 +44,8 @@
 //       ("slots":"output": a new output's sections, builtin::outputStrip)
 //   {"cmd":"combinators"} / {"cmd":"combinatorAdd","name":S,"paths":N,"channels":C} / {"cmd":"combinatorPath","node":N}
 //       a bus fed by parallel path buses (each its own sections), summed at its fader; one more path
+//   {"cmd":"mixMinus","main":N,"minus":[N...],"stems":{"voice":[N...],"music":[...],"game":[...]}}: an output
+//       per guest (what feeds main but the guest and what it feeds) and per stem; on no device yet
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)

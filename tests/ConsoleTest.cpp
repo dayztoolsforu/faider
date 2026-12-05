@@ -467,6 +467,28 @@ void console() {
         CHECK(s.boostLabel().getText().isNotEmpty());
     }
 
+    // Mix-minus: opened from an output's menu with it as the main mix; a strip's Minus and a stem
+    // build their outputs.
+    {
+        main.mixer().onTool("mixminus:" + String(speakers));
+        auto& mm = main.mixMinus();
+        CHECK(mm.rows() >= 1);
+        size_t row = 0;
+        while (row < mm.rows() && mm.rowNode(row) != voice) ++row;
+        CHECK(row < mm.rows());
+        if (row < mm.rows()) {
+            const size_t before = model.nodes("output").size();
+            mm.minus(row).setToggleState(true, dontSendNotification);
+            mm.stem(row).setSelectedItemIndex(1, dontSendNotification);  // Voice
+            mm.buildButton().onClick();
+            CHECK(mm.resultLabel().getText() == "Built");
+            model.dispatchPendingMessages();
+            CHECK(model.nodes("output").size() == before + 2);
+            CHECK(model.run(control::Json{{"cmd", "undo"}}).empty());
+            model.dispatchPendingMessages();
+        }
+    }
+
     // Notices: shown in the corner, at most four; a kind switched off isn't shown.
     {
         auto& n = main.notices();

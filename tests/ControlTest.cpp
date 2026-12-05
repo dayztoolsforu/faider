@@ -1336,6 +1336,30 @@ struct CableDevices : devices::DeviceBackend {
     }
 };
 
+// Mix-minus: a guest's feed has what feeds the main mix but the guest (and a bus the guest is in);
+// stems are an output each with the strips given.
+void mixMinus() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    auto node = [](uint32_t id, const char* kind, const char* name) { return Json{{"op", "addNode"}, {"id", id}, {"kind", kind}, {"name", name}, {"channels", 2}}; };
+    auto wire = [](uint32_t from, uint32_t to) { return Json{{"op", "connect"}, {"from", from}, {"to", to}}; };
+    ok(c, {{"cmd", "apply"},
+           {"edits", {node(1, "channel", "Host"), node(2, "channel", "Guest"), node(3, "channel", "Music"), node(4, "output", "Main"),
+                      node(5, "bus", "Talk"), wire(1, 4), wire(3, 4), wire(2, 5), wire(5, 4)}}});
+    const Json r = ok(c, {{"cmd", "mixMinus"}, {"main", 4}, {"minus", {2}}, {"stems", {{"voice", {1, 2}}, {"music", {3}}}}});
+    CHECK(r["made"].size() == 3);
+    std::map<std::string, uint32_t> id;
+    for (const auto& n : e.graph().nodes()) id[n.name] = n.id.value;
+    auto feeds = [&](uint32_t from, const char* to) { return e.graph().hasEdge(graph::NodeId{from}, graph::NodeId{id[to]}); };
+    CHECK(id.count("Minus Guest") && id.count("Stem Voice") && id.count("Stem Music") && !id.count("Stem Game"));
+    CHECK(feeds(1, "Minus Guest") && feeds(3, "Minus Guest") && !feeds(2, "Minus Guest") && !feeds(5, "Minus Guest"));
+    CHECK(feeds(1, "Stem Voice") && feeds(2, "Stem Voice") && feeds(3, "Stem Music") && !feeds(1, "Stem Music"));
+    CHECK(c.handle(Json{{"cmd", "mixMinus"}, {"main", 1}, {"minus", {2}}})["ok"] == false);  // (a channel isn't a mix)
+    CHECK(c.handle(Json{{"cmd", "mixMinus"}, {"main", 4}})["ok"] == false);                  // (nothing chosen)
+    ok(c, {{"cmd", "undo"}});
+    CHECK(!e.graph().find(graph::NodeId{id["Minus Guest"]}));
+}
+
 // Combinators: a bus fed by parallel path buses (each its own sections), summed; a path more;
 // kept in a session; undo takes one back.
 void combinators() {
@@ -1557,6 +1581,7 @@ int main() {
     setupAndPreflight();
     echoCancelKey();
     combinators();
+    mixMinus();
     crypto();
     commands();
     stripsAndUndo();

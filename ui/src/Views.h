@@ -762,6 +762,38 @@ private:
     std::string shape_;
 };
 
+// Settings > Mix-minus: the main mix; per strip, Minus (an output with the main mix but that guest,
+// for their call) and a stem (Voice, Music or Game: an output each). Build makes the outputs.
+class MixMinusView : public juce::Component {
+public:
+    explicit MixMinusView(Model& model);
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void setMain(uint32_t node);
+    // For checks.
+    size_t rows() const { return rows_.size(); }
+    juce::ToggleButton& minus(size_t i) { return rows_[i]->minus; }
+    juce::ComboBox& stem(size_t i) { return rows_[i]->stem; }
+    uint32_t rowNode(size_t i) const { return rows_[i]->node; }
+    juce::Button& buildButton() { return build_; }
+    juce::Label& resultLabel() { return result_; }
+
+private:
+    struct Row {
+        uint32_t node = 0;
+        juce::Label name;
+        juce::ToggleButton minus;
+        juce::ComboBox stem;
+    };
+    Model& model_;
+    juce::Label mainLabel_, result_;
+    juce::ComboBox main_;
+    std::vector<uint32_t> mains_;
+    std::vector<std::unique_ptr<Row>> rows_;
+    juce::TextButton build_;
+};
+
 // Settings > Setup: four answers (where you listen, your microphones, the cable apps hear you on,
 // programs), then Build adds that mix.
 class SetupView : public juce::Component {
@@ -952,6 +984,7 @@ public:
     MacrosView& macros() { return macros_; }
     AppsView& apps() { return apps_; }
     SetupView& setup() { return setup_; }
+    MixMinusView& mixMinus() { return mixMinus_; }
     PreflightView& preflight() { return preflight_; }
     MixView& mix() { return mix_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
@@ -985,6 +1018,7 @@ private:
     MacrosView macros_;
     AppsView apps_;
     SetupView setup_;
+    MixMinusView mixMinus_;
     PreflightView preflight_;
     MixView mix_;
     std::unique_ptr<AudioView> audio_;

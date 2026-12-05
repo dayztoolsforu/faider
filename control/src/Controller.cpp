@@ -661,8 +661,50 @@ Json Controller::handleOne(const Json& request) {
             if (index >= appRules_.size()) return fail("no such app rule");
             appRules_.erase(appRules_.begin() + static_cast<std::ptrdiff_t>(index));
             emit({{"event", "appRules"}});
-        } else if (cmd == "combinators") {
-            Json list = Json::array();
+        } else if (cmd == "mixMinus") {
+            // A feed per guest: an output with what feeds the main mix, but the guest (and whatever the
+            // guest feeds); and a stem output per kind, fed by the strips given. Outputs on no device
+            // yet (pick theirs). One step.
+            const auto& g = engine_.graph();
+            const uint32_t main = nodeIdField(request, "main");
+            const graph::Node* mainNode = g.find(NodeId{main});
+            if (!mainNode || (mainNode->kind != NodeKind::Output && mainNode->kind != NodeKind::Bus)) return fail("main: an output or bus");
+            uint32_t next = 1;
+            for (const auto& n : g.nodes()) next = std::max(next, n.id.value + 1);
+            Json edits = Json::array(), made = Json::array();
+            auto nameOf = [&](uint32_t id) { const auto* n = g.find(NodeId{id}); return n ? n->name : std::string(); };
+            for (const Json& guest : request.value("minus", Json::array())) {
+                const uint32_t gid = guest.get<uint32_t>();
+                if (!g.find(NodeId{gid})) return fail("no such strip");
+                std::set<uint32_t> fedByGuest{gid};  // (the guest, and anything with the guest in it)
+                std::vector<uint32_t> stack{gid};
+                while (!stack.empty()) {
+                    const uint32_t at = stack.back();
+                    stack.pop_back();
+                    for (const auto& e : g.edges())
+                        if (!e.key && e.from.value == at && fedByGuest.insert(e.to.value).second) stack.push_back(e.to.value);
+                }
+                const uint32_t out = next++;
+                edits.push_back({{"op", "addNode"}, {"id", out}, {"kind", "output"}, {"name", "Minus " + nameOf(gid)}, {"channels", mainNode->channels}});
+                for (const auto& e : g.edges())
+                    if (!e.key && e.to.value == main && !fedByGuest.count(e.from.value)) edits.push_back({{"op", "connect"}, {"from", e.from.value}, {"to", out}});
+                made.push_back(out);
+            }
+            for (const char* kind : {"voice", "music", "game"}) {
+                const Json strips = request.value("stems", Json::object()).value(kind, Json::array());
+                if (strips.empty()) continue;
+                const uint32_t out = next++;
+                std::string title = kind;
+                title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
+                edits.push_back({{"op", "addNode"}, {"id", out}, {"kind", "output"}, {"name", "Stem " + title}, {"channels", 2}});
+                for (const Json& s : strips) edits.push_back({{"op", "connect"}, {"from", s}, {"to", out}});
+                made.push_back(out);
+            }
+            if (made.empty()) return fail("nothing chosen");
+            Json r = handle(Json{{"cmd", "apply"}, {"edits", edits}});
+            if (!r.value("ok", false)) return r;
+            reply["made"] = made;
+        } else if (cmd == "combinators") {            Json list = Json::array();
             for (const auto& [sum, paths] : combinators_) {
                 const graph::Node* n = engine_.graph().find(NodeId{sum});
                 if (!n) continue;

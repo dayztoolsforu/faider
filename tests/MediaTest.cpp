@@ -90,6 +90,12 @@ void players(const std::string& path) {
     }
     std::printf("pad level %.3f\n", peak);
     CHECK(peak > 0.4f);
+    // A pad's options: set, listed, kept in the session (below); a mode that isn't one is refused.
+    const Json set = c.handle(Json{{"cmd", "padOptions"}, {"node", 1}, {"pad", 3}, {"mode", "loop"}, {"choke", 2}, {"db", -3.0}, {"fadeOut", 0.5}});
+    CHECK(set["ok"] == true && set["options"]["mode"] == "loop" && set["options"]["choke"] == 2);
+    CHECK(c.handle(Json{{"cmd", "padOptions"}, {"node", 1}, {"pad", 3}, {"mode", "sometimes"}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"][0]["options"]["db"] == -3.0);
+    CHECK(c.handle(Json{{"cmd", "padRelease"}, {"node", 1}, {"pad", 3}})["ok"] == true);
 
     CHECK(c.handle(Json{{"cmd", "tapeAdd"}, {"node", 2}, {"path", path}})["ok"] == true);
     CHECK(c.handle(Json{{"cmd", "tapePlay"}, {"node", 2}})["ok"] == true);
@@ -109,6 +115,7 @@ void players(const std::string& path) {
     c2.setAudioOpener(windows::openAudioFile);
     CHECK(c2.loadSession(c.session()).empty());
     CHECK(c2.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"].size() == 1);
+    CHECK(c2.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"][0]["options"] == set["options"]);
     CHECK(c2.handle(Json{{"cmd", "tape"}, {"node", 2}})["playlist"].size() == 1);
 }
 

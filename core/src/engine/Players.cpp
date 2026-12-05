@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace faider::engine {
 
@@ -41,7 +42,7 @@ bool PadPlayer::load(uint32_t pad, const std::string& path, std::string& error) 
         error = path + " has no sound in it";
         return false;
     }
-    if (!push({Command::Load, pad, sample.get(), 1.0f})) {
+    if (!push({Command::Load, pad, sample.get(), 1.0f, {}})) {
         error = "busy: try again";
         return false;
     }
@@ -52,13 +53,35 @@ bool PadPlayer::load(uint32_t pad, const std::string& path, std::string& error) 
 }
 
 bool PadPlayer::trigger(uint32_t pad, float gain) {
-    return pad < kPads && loaded_[pad] && push({Command::Trigger, pad, nullptr, std::clamp(gain, 0.0f, 4.0f)});
+    return pad < kPads && loaded_[pad] && push({Command::Trigger, pad, nullptr, std::clamp(gain, 0.0f, 4.0f), {}});
 }
 
-void PadPlayer::stop(uint32_t pad) { push({Command::Stop, pad, nullptr, 0.0f}); }
+void PadPlayer::release(uint32_t pad) {
+    if (pad < kPads) push({Command::Release, pad, nullptr, 0.0f, {}});
+}
+
+void PadPlayer::stop(uint32_t pad) { push({Command::Stop, pad, nullptr, 0.0f, {}}); }
+
+bool PadPlayer::setOptions(uint32_t pad, PadOptions o) {
+    if (pad >= kPads) return false;
+    o.choke = std::min<uint8_t>(o.choke, 8);
+    o.db = std::clamp(o.db, -60.0f, 12.0f);
+    o.start = std::max(0.0, o.start);
+    o.end = std::max(0.0, o.end);
+    o.fadeIn = std::clamp(o.fadeIn, 0.0, 5.0);
+    o.fadeOut = std::clamp(o.fadeOut, 0.0, 5.0);
+    if (!push({Command::Options, pad, nullptr, 0.0f, o})) return false;
+    options_[pad] = o;
+    return true;
+}
 
 double PadPlayer::seconds(uint32_t pad) const {
     return pad < kPads && loaded_[pad] ? static_cast<double>(loaded_[pad]->left.size()) / rate_ : 0.0;
+}
+
+void PadPlayer::fade(Voice& v) const {
+    if (!v.sample || v.releaseTotal) return;
+    v.releaseTotal = v.release = std::max<size_t>(static_cast<size_t>(playing_[v.pad].fadeOut * rate_), static_cast<size_t>(rate_ * 0.005));
 }
 
 void PadPlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) noexcept {
@@ -71,21 +94,42 @@ void PadPlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) no
             for (auto& v : voices_)
                 if (v.sample && v.pad == c.pad) v.sample = nullptr;  // a reloaded pad stops what it was playing
             pads_[c.pad] = c.sample;
+        } else if (c.kind == Command::Options) {
+            playing_[c.pad] = c.options;
         } else if (c.kind == Command::Trigger && pads_[c.pad]) {
+            const PadOptions& o = playing_[c.pad];
             Voice* slot = nullptr;
             for (auto& v : voices_)
-                if (v.sample && v.pad == c.pad) slot = &v;  // the same pad again: from the start
+                if (v.sample && v.pad == c.pad) slot = &v;  // the same pad again
+            if (slot && o.mode == PadOptions::Loop && !slot->releaseTotal) {  // (a loop: the second press stops it)
+                fade(*slot);
+                continue;
+            }
+            if (o.choke)
+                for (auto& v : voices_)
+                    if (v.sample && v.pad != c.pad && playing_[v.pad].choke == o.choke) fade(v);
             for (auto& v : voices_)
                 if (!slot && !v.sample) slot = &v;
             if (!slot) {  // every voice busy: the one furthest along gives way
                 slot = &voices_[0];
                 for (auto& v : voices_)
-                    if (v.pos > slot->pos) slot = &v;
+                    if (v.played > slot->played) slot = &v;
             }
-            *slot = {pads_[c.pad], c.pad, 0, c.gain};
+            const Sample* s = pads_[c.pad];
+            const size_t size = s->left.size();
+            size_t start = std::min(size - 1, static_cast<size_t>(o.start * rate_));
+            size_t end = o.end > 0.0 ? std::min(size, static_cast<size_t>(o.end * rate_)) : size;
+            if (end <= start + 1) start = 0, end = size;  // (a trim that leaves nothing: the whole file)
+            const float level = o.db <= -60.0f ? 0.0f : std::pow(10.0f, o.db / 20.0f);
+            *slot = Voice{s, c.pad, start, start, end, 0, static_cast<size_t>(o.fadeIn * rate_), static_cast<size_t>(o.fadeOut * rate_),
+                          0, 0, c.gain * level, o.mode == PadOptions::Loop};
+        } else if (c.kind == Command::Release) {
+            if (playing_[c.pad].mode == PadOptions::Hold)
+                for (auto& v : voices_)
+                    if (v.sample && v.pad == c.pad) fade(v);
         } else if (c.kind == Command::Stop) {
             for (auto& v : voices_)
-                if (c.pad >= kPads || v.pad == c.pad) v.sample = nullptr;
+                if (c.pad >= kPads || v.pad == c.pad) fade(v);
         }
     }
     read_.store(r, std::memory_order_release);
@@ -93,24 +137,38 @@ void PadPlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) no
     uint32_t active = 0;
     for (auto& v : voices_) {
         if (!v.sample) continue;
-        const size_t left = v.sample->left.size() - v.pos;
-        const uint32_t n = static_cast<uint32_t>(std::min<size_t>(left, frames));
-        const float* sl = v.sample->left.data() + v.pos;
-        const float* sr = v.sample->right.data() + v.pos;
-        for (uint32_t i = 0; i < n; ++i) {
-            if (numChannels == 1) ch[0][i] += 0.5f * (sl[i] + sr[i]) * v.gain;
-            else {
-                ch[0][i] += sl[i] * v.gain;
-                ch[1][i] += sr[i] * v.gain;
+        const float* sl = v.sample->left.data();
+        const float* sr = v.sample->right.data();
+        for (uint32_t i = 0; i < frames; ++i) {
+            if (v.pos >= v.end) {
+                if (!v.loop) {
+                    v.sample = nullptr;
+                    break;
+                }
+                v.pos = v.start;
             }
+            float env = v.gain;
+            if (v.played < v.fadeIn) env *= static_cast<float>(v.played) / static_cast<float>(v.fadeIn);
+            if (!v.loop && v.end - v.pos < v.fadeOut) env *= static_cast<float>(v.end - v.pos) / static_cast<float>(v.fadeOut);
+            if (v.releaseTotal) {
+                if (v.release == 0) {
+                    v.sample = nullptr;
+                    break;
+                }
+                env *= static_cast<float>(v.release--) / static_cast<float>(v.releaseTotal);
+            }
+            if (numChannels == 1) ch[0][i] += 0.5f * (sl[v.pos] + sr[v.pos]) * env;
+            else {
+                ch[0][i] += sl[v.pos] * env;
+                ch[1][i] += sr[v.pos] * env;
+            }
+            ++v.pos;
+            ++v.played;
         }
-        v.pos += n;
-        if (v.pos >= v.sample->left.size()) v.sample = nullptr;
-        else ++active;
+        if (v.sample) ++active;
     }
     active_.store(active, std::memory_order_relaxed);
 }
-
 // ---------------------------------------------------------------- tape
 
 TapePlayer::TapePlayer(AudioOpener opener, double sampleRate) : opener_(std::move(opener)), rate_(sampleRate) {

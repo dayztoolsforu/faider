@@ -33,6 +33,17 @@ public:
 };
 using AudioOpener = std::function<std::unique_ptr<AudioReader>(const std::string& path, double sampleRate, std::string& error)>;
 
+// A pad's settings: how it plays, its choke group, level, the part of the file it plays and fades.
+struct PadOptions {
+    enum Mode : uint8_t { OneShot, Hold, Loop };
+    Mode mode = OneShot;  // one-shot: to the end (again: from the start); hold: while held; loop: press on, press off
+    uint8_t choke = 0;    // 0: none; 1-8: pads in a group stop each other
+    float db = 0.0f;      // -60 (silent) to +12
+    double start = 0.0, end = 0.0;       // seconds into the file (end 0: to the end)
+    double fadeIn = 0.0, fadeOut = 0.0;  // seconds, 0-5 (fade out: before the end, and on a stop)
+    bool operator==(const PadOptions&) const = default;
+};
+
 class PadPlayer : public SourcePort {
 public:
     static constexpr uint32_t kPads = 64;
@@ -43,7 +54,10 @@ public:
     // Control thread.
     bool load(uint32_t pad, const std::string& path, std::string& error);
     bool trigger(uint32_t pad, float gain = 1.0f);
-    void stop(uint32_t pad);  // kPads: every pad
+    void release(uint32_t pad);  // a hold pad let go
+    void stop(uint32_t pad);     // kPads: every pad (each fades out over its fade out, at least 5 ms)
+    bool setOptions(uint32_t pad, PadOptions options);  // (clamped to the ranges above)
+    const PadOptions& options(uint32_t pad) const { return options_[pad < kPads ? pad : 0]; }
     const std::string& path(uint32_t pad) const { return paths_[pad < kPads ? pad : 0]; }
     double seconds(uint32_t pad) const;
 
@@ -55,33 +69,39 @@ private:
         std::vector<float> left, right;
     };
     struct Command {
-        enum Kind : uint8_t { Load, Trigger, Stop } kind = Trigger;
+        enum Kind : uint8_t { Load, Trigger, Release, Stop, Options } kind = Trigger;
         uint32_t pad = 0;
         const Sample* sample = nullptr;
         float gain = 1.0f;
+        PadOptions options;
+    };
+    struct Voice {
+        const Sample* sample = nullptr;
+        uint32_t pad = 0;
+        size_t pos = 0, start = 0, end = 0, played = 0;
+        size_t fadeIn = 0, fadeOut = 0;  // frames
+        size_t release = 0, releaseTotal = 0;  // fading out after a stop (frames left, of)
+        float gain = 1.0f;
+        bool loop = false;
     };
     bool push(const Command& c);
+    void fade(Voice& v) const;  // (audio side) start a voice's fade out
 
     AudioOpener opener_;
     double rate_;
     std::vector<std::unique_ptr<Sample>> library_;  // everything ever loaded (control side)
     std::array<std::string, kPads> paths_{};
     std::array<const Sample*, kPads> loaded_{};      // (control side's view)
+    std::array<PadOptions, kPads> options_{};        // (control side's view)
     // The queue (control -> audio).
     std::array<Command, 256> queue_{};
     std::atomic<uint32_t> write_{0}, read_{0};
     // Audio side.
     std::array<const Sample*, kPads> pads_{};
-    struct Voice {
-        const Sample* sample = nullptr;
-        uint32_t pad = 0;
-        size_t pos = 0;
-        float gain = 1.0f;
-    };
+    std::array<PadOptions, kPads> playing_{};
     std::array<Voice, kVoices> voices_{};
     std::atomic<uint32_t> active_{0};
 };
-
 class TapePlayer : public SourcePort {
 public:
     TapePlayer(AudioOpener opener, double sampleRate);

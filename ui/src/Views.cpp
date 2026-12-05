@@ -1728,7 +1728,7 @@ void MixerView::openPlayer(uint32_t node) {
     std::unique_ptr<Component> content;
     if (n->value("device", "") == "pads") {
         content = std::make_unique<PadsView>(model_, node);
-        content->setSize(520, 580);
+        content->setSize(840, 580);
     } else if (n->value("device", "") == "tape") {
         content = std::make_unique<TapeView>(model_, node);
         content->setSize(620, 420);
@@ -2641,6 +2641,7 @@ PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source)
         p->setTriggeredOnMouseDown(true);
         p->onClick = [this, i] {
             const uint32_t pad = static_cast<uint32_t>(bank_ * 16 + i);
+            selectPad(pad);
             if (ModifierKeys::getCurrentModifiers().isPopupMenu()) {
                 PopupMenu menu;
                 menu.addItem(1, TRANS("Load a file..."));
@@ -2653,16 +2654,59 @@ PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source)
                         if (fc.getResult() != File())
                             model_.run(Json{{"cmd", "padLoad"}, {"node", node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
                         refresh();
+                        selectPad(pad);
                     });
                 });
                 return;
             }
             model_.run(Json{{"cmd", "padTrigger"}, {"node", node()}, {"pad", pad}});
         };
+        p->addMouseListener(this, false);
         addAndMakeVisible(*p);
     }
+
+    // The editor.
+    editTitle_.setFont(FontOptions(15.0f, Font::bold));
+    const std::pair<Label*, String> labels[] = {{&modeLabel_, TRANS("Mode")},  {&chokeLabel_, TRANS("Choke")},       {&levelLabel_, TRANS("Level")},
+                                                {&startLabel_, TRANS("Start")}, {&endLabel_, TRANS("End")},           {&fadeInLabel_, TRANS("Fade in")},
+                                                {&fadeOutLabel_, TRANS("Fade out")}};
+    for (const auto& [label, text] : labels) {
+        label->setText(text, dontSendNotification);
+        addAndMakeVisible(label);
+    }
+    mode_.addItemList({TRANS("One-shot"), TRANS("Hold"), TRANS("Loop")}, 1);
+    choke_.addItem(TRANS("Off"), 1);
+    for (int g = 1; g <= 8; ++g) choke_.addItem(String(g), g + 1);
+    for (ComboBox* box : {&mode_, &choke_}) {
+        box->onChange = [this] { sendOptions(); };
+        addAndMakeVisible(box);
+    }
+    level_.setRange(-60.0, 12.0, 0.1);
+    level_.setTextValueSuffix(" dB");
+    for (Slider* s : {&start_, &end_}) s->setTextValueSuffix(" s");
+    for (Slider* s : {&fadeIn_, &fadeOut_}) {
+        s->setRange(0.0, 5.0, 0.01);
+        s->setTextValueSuffix(" s");
+    }
+    for (Slider* s : {&level_, &start_, &end_, &fadeIn_, &fadeOut_}) {
+        s->setSliderStyle(Slider::LinearHorizontal);
+        s->setTextBoxStyle(Slider::TextBoxRight, false, 64, 20);
+        s->onValueChange = [this] { sendOptions(); };
+        addAndMakeVisible(s);
+    }
+    hotkey_.onClick = [this] {
+        capturing_ = true;
+        hotkey_.setButtonText(TRANS("Press keys..."));
+        keyStatus_.setText({}, dontSendNotification);
+        grabKeyboardFocus();
+    };
+    keyStatus_.setColour(Label::textColourId, colours::dim);
+    for (Component* c : std::initializer_list<Component*>{&editTitle_, &hotkey_, &keyStatus_}) addAndMakeVisible(c);
+    setWantsKeyboardFocus(true);
+
     model_.addChangeListener(this);
     setBank(0);
+    selectPad(0);
     startTimer(1000);
 }
 
@@ -2672,6 +2716,82 @@ void PadsView::setBank(int bank) {
     bank_ = bank;
     for (int b = 0; b < 4; ++b) banks_[static_cast<size_t>(b)]->setColour(TextButton::buttonColourId, b == bank ? colours::accent.darker(0.4f) : colours::raised);
     refresh();
+}
+
+void PadsView::selectPad(uint32_t pad) {
+    if (pad >= 64) return;
+    selected_ = static_cast<int>(pad);
+    capturing_ = false;
+    Json info;
+    if (model_.node(node_))
+        for (const Json& p : model_.controller().handle(Json{{"cmd", "pads"}, {"node", node()}}).value("pads", Json::array()))
+            if (p["pad"] == pad) info = p;
+    String title = TRANS("Pad %1").replace("%1", String(pad + 1));
+    if (!info.is_null()) title << "   " << File(String::fromUTF8(info["path"].get<std::string>().c_str())).getFileNameWithoutExtension();
+    editTitle_.setText(title, dontSendNotification);
+    const Json o = info.is_null() ? Json::object() : info["options"];
+    const double length = info.is_null() ? 0.0 : info.value("seconds", 0.0);
+    const std::string mode = o.value("mode", "oneShot");
+    mode_.setSelectedId(mode == "hold" ? 2 : mode == "loop" ? 3 : 1, dontSendNotification);
+    choke_.setSelectedId(o.value("choke", 0) + 1, dontSendNotification);
+    level_.setValue(o.value("db", 0.0), dontSendNotification);
+    for (Slider* s : {&start_, &end_}) s->setRange(0.0, std::max(0.01, length), 0.01);
+    start_.setValue(o.value("start", 0.0), dontSendNotification);
+    const double end = o.value("end", 0.0);
+    end_.setValue(end > 0.0 ? end : length, dontSendNotification);
+    fadeIn_.setValue(o.value("fadeIn", 0.0), dontSendNotification);
+    fadeOut_.setValue(o.value("fadeOut", 0.0), dontSendNotification);
+    for (Component* c : std::initializer_list<Component*>{&mode_, &choke_, &level_, &start_, &end_, &fadeIn_, &fadeOut_, &hotkey_})
+        c->setEnabled(!info.is_null());
+    keyStatus_.setText({}, dontSendNotification);
+    showHotkey();
+}
+
+void PadsView::sendOptions() {
+    if (selected_ < 0) return;
+    const char* modes[] = {"oneShot", "hold", "loop"};
+    const double length = end_.getMaximum();
+    model_.run(Json{{"cmd", "padOptions"}, {"node", node()}, {"pad", selected_}, {"mode", modes[std::clamp(mode_.getSelectedId() - 1, 0, 2)]},
+                    {"choke", std::max(0, choke_.getSelectedId() - 1)}, {"db", level_.getValue()}, {"start", start_.getValue()},
+                    {"end", end_.getValue() >= length ? 0.0 : end_.getValue()}, {"fadeIn", fadeIn_.getValue()}, {"fadeOut", fadeOut_.getValue()}});
+}
+
+void PadsView::showHotkey() {
+    String key;
+    for (const Json& h : model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array()))
+        if (h.value("action", "") == "pad" && h.value("node", 0u) == node_ && h.value("pad", -1) == selected_) key = String::fromUTF8(h.value("key", "").c_str());
+    hotkey_.setButtonText(key.isEmpty() ? TRANS("Hotkey") : key);
+}
+
+bool PadsView::keyPressed(const KeyPress& key) {
+    if (!capturing_) return false;
+    if (key == KeyPress::escapeKey) {
+        capturing_ = false;
+        showHotkey();
+        return true;
+    }
+    if (!GlobalHotkeys::usable(key)) {
+        keyStatus_.setText(TRANS("Needs Ctrl, Alt or an F key"), dontSendNotification);
+        return true;
+    }
+    // This pad's hotkey changed, or a new one.
+    const Json h = {{"key", key.getTextDescription().toStdString()}, {"action", "pad"}, {"node", node_}, {"pad", selected_}};
+    const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+    std::optional<size_t> index;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].value("action", "") == "pad" && list[i].value("node", 0u) == node_ && list[i].value("pad", -1) == selected_) index = i;
+    const std::string error = index ? model_.run(Json{{"cmd", "hotkeySet"}, {"index", *index}, {"hotkey", h}})
+                                    : model_.run(Json{{"cmd", "hotkeyAdd"}, {"hotkey", h}});
+    keyStatus_.setText(String::fromUTF8(error.c_str()), dontSendNotification);
+    capturing_ = false;
+    showHotkey();
+    return true;
+}
+
+void PadsView::mouseUp(const MouseEvent& e) {
+    for (int i = 0; i < 16; ++i)
+        if (e.eventComponent == pads_[static_cast<size_t>(i)].get())
+            model_.run(Json{{"cmd", "padRelease"}, {"node", node()}, {"pad", bank_ * 16 + i}});
 }
 
 void PadsView::refresh() {
@@ -2694,11 +2814,25 @@ void PadsView::resized() {
     for (int i = 3; i >= 0; --i) banks_[static_cast<size_t>(i)]->setBounds(top.removeFromRight(40).reduced(2, 0));
     title_.setBounds(top);
     b.removeFromTop(8);
+    auto edit = b.removeFromRight(300);
+    b.removeFromRight(12);
     const int size = std::min(b.getWidth(), b.getHeight()) / 4;
     for (int i = 0; i < 16; ++i)
         pads_[static_cast<size_t>(i)]->setBounds(b.getX() + (i % 4) * size, b.getY() + (i / 4) * size, size - 6, size - 6);
+    editTitle_.setBounds(edit.removeFromTop(28));
+    edit.removeFromTop(6);
+    const std::pair<Label*, Component*> rows[] = {{&modeLabel_, &mode_},    {&chokeLabel_, &choke_},     {&levelLabel_, &level_},
+                                                  {&startLabel_, &start_},  {&endLabel_, &end_},         {&fadeInLabel_, &fadeIn_},
+                                                  {&fadeOutLabel_, &fadeOut_}};
+    for (const auto& [label, control] : rows) {
+        auto row = edit.removeFromTop(32);
+        label->setBounds(row.removeFromLeft(80));
+        control->setBounds(row.reduced(0, 3));
+    }
+    edit.removeFromTop(8);
+    hotkey_.setBounds(edit.removeFromTop(28).withWidth(160));
+    keyStatus_.setBounds(edit.removeFromTop(24));
 }
-
 void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source) {

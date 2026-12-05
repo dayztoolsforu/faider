@@ -131,6 +131,19 @@ Sections, pan, solo, recording, the Sections list, adding and routing are in Pro
 
 Pads and Tape open their controls from the source.
 
+### Pads
+
+Click a pad to play it; right-click to load a file or stop it. The pad last clicked shows beside the grid:
+
+| Setting | |
+|---|---|
+| Mode | **One-shot** plays to the end (again: from the start); **Hold** plays while held; **Loop** starts on one press and stops on the next |
+| Choke | Off, or group 1-8: pads in one group stop each other |
+| Level | -60 to +12 dB |
+| Start, End | The part of the file it plays |
+| Fade in, Fade out | 0-5 s. The fade out is also used when the pad is stopped |
+| Hotkey | Click, then press the keys (Ctrl, Alt or an F key) |
+
 ### Combinators
 
 **+ Bus** > **Combinator** makes a bus split into parallel paths (two to start): each path is a bus of its own with its own sections, and the paths are summed at the combinator's fader. Route a strip into one path or several. **Add path** on the combinator's menu adds another. Paths with different latency are lined up where they meet.
@@ -440,7 +453,7 @@ That `apply` succeeds whole or changes nothing.
 | Mix | `session`, `loadSession`, `setup`, `preflight` |
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
 | Recording | `record`, `recordStop`, `recordings` |
-| Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
+| Pads, Tape | `padLoad`, `padTrigger`, `padRelease`, `padOptions`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
 | Ducking | `ducks`, `duckAdd`, `duckRemove` |

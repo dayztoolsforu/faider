@@ -1114,6 +1114,19 @@ void console() {
         pads->refresh();
         pads->pad(0).onClick();  // empty: refused, said why
         CHECK(model.lastError().find("empty") != std::string::npos);
+        CHECK(pads->selectedPad() == 0 && !pads->modeBox().isEnabled());  // (the editor: an empty pad has nothing to set)
+        // A pad's hotkey from its editor: Ctrl+P plays pad 6.
+        pads->selectPad(5);
+        pads->hotkeyButton().onClick();
+        CHECK(pads->hotkeyButton().getButtonText() == "Press keys...");
+        pads->keyPressed(KeyPress('p', ModifierKeys::ctrlModifier, 0));
+        {
+            const control::Json keys = model.controller().handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
+            const auto it = std::find_if(keys.begin(), keys.end(), [](const control::Json& h) { return h.value("action", "") == "pad" && h.value("pad", -1) == 5; });
+            CHECK(it != keys.end() && (*it)["node"] == padsNode);
+            CHECK(pads->hotkeyButton().getButtonText() == String::fromUTF8((*it)["key"].get<std::string>().c_str()));
+            if (it != keys.end()) model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", it - keys.begin()}});
+        }
         pads->setBank(2);
         CHECK(pads->pad(0).getButtonText().startsWith("33"));
         CHECK(drawn(pads->createComponentSnapshot(pads->getLocalBounds())) > 0.05f);

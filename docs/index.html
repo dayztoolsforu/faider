@@ -674,6 +674,42 @@
 </tbody>
 </table></div>
 <p>Pads and Tape open their controls from the source.</p>
+<h3 id="pads">Pads</h3>
+<p>Click a pad to play it; right-click to load a file or stop it. The pad last clicked shows beside the grid:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mode</td>
+<td><strong>One-shot</strong> plays to the end (again: from the start); <strong>Hold</strong> plays while held; <strong>Loop</strong> starts on one press and stops on the next</td>
+</tr>
+<tr>
+<td>Choke</td>
+<td>Off, or group 1-8: pads in one group stop each other</td>
+</tr>
+<tr>
+<td>Level</td>
+<td>-60 to +12 dB</td>
+</tr>
+<tr>
+<td>Start, End</td>
+<td>The part of the file it plays</td>
+</tr>
+<tr>
+<td>Fade in, Fade out</td>
+<td>0-5 s. The fade out is also used when the pad is stopped</td>
+</tr>
+<tr>
+<td>Hotkey</td>
+<td>Click, then press the keys (Ctrl, Alt or an F key)</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="combinators">Combinators</h3>
 <p><strong>+ Bus</strong> &gt; <strong>Combinator</strong> makes a bus split into parallel paths (two to start): each path is a bus of its own with its own sections, and the paths are summed at the combinator's fader. Route a strip into one path or several. <strong>Add path</strong> on the combinator's menu adds another. Paths with different latency are lined up where they meet.</p>
 </section>
@@ -1230,7 +1266,7 @@ asyncio.run(main())
 </tr>
 <tr>
 <td>Pads, Tape</td>
-<td><code>padLoad</code>, <code>padTrigger</code>, <code>padStop</code>, <code>pads</code>, <code>tapeAdd</code>, <code>tapeClear</code>, <code>tapePlay</code>, <code>tapePause</code>, <code>tapeNext</code>, <code>tape</code></td>
+<td><code>padLoad</code>, <code>padTrigger</code>, <code>padRelease</code>, <code>padOptions</code>, <code>padStop</code>, <code>pads</code>, <code>tapeAdd</code>, <code>tapeClear</code>, <code>tapePlay</code>, <code>tapePause</code>, <code>tapeNext</code>, <code>tape</code></td>
 </tr>
 <tr>
 <td>Hotkeys</td>

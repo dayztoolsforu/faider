@@ -116,6 +116,29 @@ Json paramsOf(const modifiers::Modifier& m) {
     return params;
 }
 
+// A pad's settings as JSON, and back (keys left out keep what's there).
+Json padOptionsJson(const engine::PadOptions& o) {
+    static const char* modes[] = {"oneShot", "hold", "loop"};
+    return {{"mode", modes[o.mode]}, {"choke", o.choke}, {"db", o.db}, {"start", o.start}, {"end", o.end}, {"fadeIn", o.fadeIn}, {"fadeOut", o.fadeOut}};
+}
+
+engine::PadOptions padOptionsOf(const Json& j, engine::PadOptions o) {
+    if (j.contains("mode")) {
+        const auto m = j.at("mode").get<std::string>();
+        if (m == "oneShot") o.mode = engine::PadOptions::OneShot;
+        else if (m == "hold") o.mode = engine::PadOptions::Hold;
+        else if (m == "loop") o.mode = engine::PadOptions::Loop;
+        else throw std::runtime_error("mode: oneShot, hold or loop");
+    }
+    if (j.contains("choke")) o.choke = static_cast<uint8_t>(std::clamp(j.at("choke").get<int>(), 0, 8));
+    if (j.contains("db")) o.db = j.at("db").get<float>();
+    if (j.contains("start")) o.start = j.at("start").get<double>();
+    if (j.contains("end")) o.end = j.at("end").get<double>();
+    if (j.contains("fadeIn")) o.fadeIn = j.at("fadeIn").get<double>();
+    if (j.contains("fadeOut")) o.fadeOut = j.at("fadeOut").get<double>();
+    return o;
+}
+
 // AutoEq's ParametricEQ.txt ("Preamp: -6.2 dB", "Filter 1: ON PK Fc 105 Hz Gain 3.5 dB Q 0.70") as
 // the Headphone EQ section's parameters (by id), clamped to its ranges; or why not.
 std::string headphoneParams(const std::string& text, Json& params) {
@@ -651,7 +674,7 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "talk") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", !press}});
             if (h.action == "cut") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", press}});
             if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
-            if (h.action == "pad" && press) return handle(Json{{"cmd", "padTrigger"}, {"node", h.node}, {"pad", h.pad}});
+            if (h.action == "pad") return handle(Json{{"cmd", press ? "padTrigger" : "padRelease"}, {"node", h.node}, {"pad", h.pad}});
             if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
         } else if (cmd == "setSolo" || cmd == "setActive" || cmd == "setSpacer") {
@@ -1216,13 +1239,22 @@ Json Controller::handleOne(const Json& request) {
             const auto pad = field<uint32_t>(request, "pad");
             if (!padsOf(request)->trigger(pad, request.value("gain", 1.0f))) return fail("pad " + std::to_string(pad) + " is empty");
             emit({{"event", "pad"}, {"node", request["node"]}, {"pad", pad}});
+        } else if (cmd == "padRelease") {
+            padsOf(request)->release(field<uint32_t>(request, "pad"));
+        } else if (cmd == "padOptions") {
+            auto* p = padsOf(request);
+            const auto pad = field<uint32_t>(request, "pad");
+            if (pad >= engine::PadPlayer::kPads) return fail("no such pad");
+            if (!p->setOptions(pad, padOptionsOf(request, p->options(pad)))) return fail("busy: try again");
+            reply["options"] = padOptionsJson(p->options(pad));
+            emit({{"event", "padOptions"}, {"node", request["node"]}, {"pad", pad}});
         } else if (cmd == "padStop") {
             padsOf(request)->stop(request.value("pad", engine::PadPlayer::kPads));
         } else if (cmd == "pads") {
             auto* p = padsOf(request);
             Json list = Json::array();
             for (uint32_t i = 0; i < engine::PadPlayer::kPads; ++i)
-                if (!p->path(i).empty()) list.push_back({{"pad", i}, {"path", p->path(i)}, {"seconds", p->seconds(i)}});
+                if (!p->path(i).empty()) list.push_back({{"pad", i}, {"path", p->path(i)}, {"seconds", p->seconds(i)}, {"options", padOptionsJson(p->options(i))}});
             reply["pads"] = list;
             reply["voices"] = p->voices();
         } else if (cmd == "tapeAdd") {
@@ -2156,6 +2188,7 @@ void Controller::midi(const MidiMessage& m) {
             handle(Json{{"cmd", "setBypassed"}, {"node", t.node}, {"slot", t.slot}, {"bypassed", bypassed}});
         } else if (t.action == "pad") {
             if (v > 0) handle(Json{{"cmd", "padTrigger"}, {"node", t.node}, {"pad", t.param}, {"gain", static_cast<float>(v) / 127.0f}});
+            else handle(Json{{"cmd", "padRelease"}, {"node", t.node}, {"pad", t.param}});  // (a hold pad let go)
         } else if (t.action == "param") {
             auto stack = engine_.stack(NodeId{t.node});
             if (!stack || t.slot >= stack->size()) continue;
@@ -2302,6 +2335,10 @@ Json Controller::session() const {
         for (uint32_t i = 0; i < engine::PadPlayer::kPads; ++i)
             if (!p->path(i).empty()) list[std::to_string(i)] = p->path(i);
         players[std::to_string(node)]["pads"] = list;
+        Json options = Json::object();
+        for (uint32_t i = 0; i < engine::PadPlayer::kPads; ++i)
+            if (!(p->options(i) == engine::PadOptions{})) options[std::to_string(i)] = padOptionsJson(p->options(i));
+        if (!options.empty()) players[std::to_string(node)]["options"] = options;
     }
     for (const auto& [node, t] : tapes_) players[std::to_string(node)]["tape"] = t->playlist();
     s["players"] = players;
@@ -2450,6 +2487,11 @@ std::string Controller::loadSession(const Json& s) {
                 std::string why;  // (a file gone since is left out, not a reason to refuse the session)
                 if (auto it = pads_.find(node); it != pads_.end() && p.contains("pads"))
                     for (const auto& [pad, path] : p["pads"].items()) it->second->load(static_cast<uint32_t>(std::stoul(pad)), path.get<std::string>(), why);
+                if (auto it = pads_.find(node); it != pads_.end() && p.contains("options"))
+                    for (const auto& [pad, o] : p["options"].items()) {
+                        const auto i = static_cast<uint32_t>(std::stoul(pad));
+                        it->second->setOptions(i, padOptionsOf(o, it->second->options(i)));
+                    }
                 if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
                     for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
             }

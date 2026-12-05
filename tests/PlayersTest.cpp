@@ -79,10 +79,10 @@ void pads() {
     float* m[1] = {mono.l.data()};
     p.read(m, 1, 256);
     CHECK(mono.l[0] == 0.0f);
-    p.stop(PadPlayer::kPads);
+    p.stop(PadPlayer::kPads);  // (a 5 ms fade: 240 frames)
     b.clear();
     p.read(b.ch, 2, 256);
-    CHECK(b.l[0] == 0.0f && p.voices() == 0);
+    CHECK(b.l[0] > b.l[200] && b.l[200] > 0.0f && b.l[240] == 0.0f && b.l[255] == 0.0f && p.voices() == 0);
     // Reloading a playing pad stops it.
     p.trigger(0);
     p.read(b.ch, 2, 256);
@@ -91,6 +91,85 @@ void pads() {
     p.read(b.ch, 2, 256);
     CHECK(b.l[0] == 0.0f);
     CHECK(p.path(0) == "file:0.1:500" && std::fabs(p.seconds(0) - 500.0 / 48000.0) < 1e-9);
+}
+
+// A pad's options: level, trim, fade in, loop (a second press stops it), hold (let go stops it),
+// choke groups (one stops the other).
+void padOptions() {
+    PadPlayer p(open, 48000.0);
+    std::string error;
+    CHECK(p.load(0, "file:0.5:4800", error) && p.load(1, "file:0.25:4800", error));
+    Block b(2048);
+    auto play = [&] {
+        b.clear();
+        p.read(b.ch, 2, 2048);
+    };
+    PadOptions o;
+    o.db = -6.0f;
+    CHECK(p.setOptions(0, o));
+    p.trigger(0);
+    play();
+    CHECK(std::fabs(b.l[0] - 0.5f * std::pow(10.0f, -6.0f / 20.0f)) < 1e-5f);
+    p.stop(0);
+    play();
+    // Trim: 0.05 to 0.075 s, 1200 frames.
+    o = {};
+    o.start = 0.05;
+    o.end = 0.075;
+    p.setOptions(0, o);
+    p.trigger(0);
+    play();
+    CHECK(b.l[1199] == 0.5f && b.l[1200] == 0.0f && p.voices() == 0);
+    // Fade in over 10 ms (480 frames).
+    o = {};
+    o.fadeIn = 0.01;
+    p.setOptions(0, o);
+    p.trigger(0);
+    play();
+    CHECK(b.l[0] == 0.0f && std::fabs(b.l[240] - 0.25f) < 1e-3f && b.l[600] == 0.5f);
+    p.stop(0);
+    play();
+    // Loop: past its end until pressed again, then a short fade.
+    o = {};
+    o.mode = PadOptions::Loop;
+    p.setOptions(0, o);
+    p.trigger(0);
+    for (int i = 0; i < 4; ++i) play();  // (8192 frames of a 4800-frame file)
+    CHECK(b.l[2047] == 0.5f && p.voices() == 1);
+    p.trigger(0);
+    play();
+    CHECK(b.l[2047] == 0.0f && p.voices() == 0);
+    // Hold: let go, it stops; a one-shot let go plays on.
+    o.mode = PadOptions::Hold;
+    p.setOptions(0, o);
+    p.trigger(0);
+    play();
+    p.release(0);
+    play();
+    CHECK(b.l[2047] == 0.0f && p.voices() == 0);
+    p.setOptions(0, {});
+    p.trigger(0);
+    play();
+    p.release(0);
+    play();
+    CHECK(b.l[100] == 0.5f && p.voices() == 1);
+    p.stop(PadPlayer::kPads);
+    play();
+    // Choke: pads 0 and 1 in group 1; pad 1 stops pad 0.
+    o = {};
+    o.choke = 1;
+    p.setOptions(0, o);
+    p.setOptions(1, o);
+    p.trigger(0);
+    play();
+    p.trigger(1);
+    play();
+    CHECK(b.l[1000] == 0.25f && p.voices() == 1);
+    // Out of range: held to the ranges.
+    o.db = 40.0f;
+    o.fadeOut = 99.0;
+    o.choke = 20;
+    CHECK(p.setOptions(2, o) && p.options(2).db == 12.0f && p.options(2).fadeOut == 5.0 && p.options(2).choke == 8);
 }
 
 void tape() {
@@ -151,6 +230,7 @@ void tape() {
 
 int main() {
     pads();
+    padOptions();
     tape();
     return finish("PlayersTest");
 }

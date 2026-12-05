@@ -206,7 +206,7 @@ the rest in order.
    - 15b. Combinators (parallel plugin paths). *(done)* 15c. Mix-minus and stems. *(done)* 15d. Test tone; headphone
      correction (AutoEq). *(done)*
 3. **Tools**
-   - 16a. Pad editor: trim, fades, choke groups, hotkeys. 16b. Recorder formats (FLAC, AIFF, OGG;
+   - 16a. Pad editor: trim, fades, choke groups, hotkeys. *(done)* 16b. Recorder formats (FLAC, AIFF, OGG;
      MP3/AAC/Opus/ALAC via ffmpeg); record all. 16c. Instant replay.
 4. **Automation**
    - 17a. Macros and triggers. 17b. Global hotkeys and push-to-talk. *(first)* 17c. App rules. *(done)*

@@ -385,10 +385,25 @@ public:
     juce::Button& pad(int i) { return *pads_[static_cast<size_t>(i)]; }
     void setBank(int bank);
     uint32_t node() const { return node_; }
+    // The editor: the pad last clicked (mode, choke group, level, trim, fades, hotkey).
+    void selectPad(uint32_t pad);
+    int selectedPad() const { return selected_; }
+    juce::ComboBox& modeBox() { return mode_; }
+    juce::ComboBox& chokeBox() { return choke_; }
+    juce::Slider& levelSlider() { return level_; }
+    juce::Slider& startSlider() { return start_; }
+    juce::Slider& endSlider() { return end_; }
+    juce::Slider& fadeInSlider() { return fadeIn_; }
+    juce::Slider& fadeOutSlider() { return fadeOut_; }
+    juce::Button& hotkeyButton() { return hotkey_; }
+    bool keyPressed(const juce::KeyPress& key) override;
+    void mouseUp(const juce::MouseEvent& e) override;  // (a hold pad let go)
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override { refresh(); }
+    void sendOptions();
+    void showHotkey();
     Model& model_;
     uint32_t node_;
     juce::Label title_;
@@ -396,6 +411,12 @@ private:
     std::array<std::unique_ptr<juce::TextButton>, 16> pads_;
     int bank_ = 0;
     std::unique_ptr<juce::FileChooser> chooser_;
+    int selected_ = -1;
+    bool capturing_ = false;
+    juce::Label editTitle_, modeLabel_, chokeLabel_, levelLabel_, startLabel_, endLabel_, fadeInLabel_, fadeOutLabel_, keyStatus_;
+    juce::ComboBox mode_, choke_;
+    juce::Slider level_, start_, end_, fadeIn_, fadeOut_;
+    juce::TextButton hotkey_;
 };
 
 // Tape: one Tape source's playlist and its transport (it opens from the source on the desk).

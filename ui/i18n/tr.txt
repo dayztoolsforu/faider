@@ -350,3 +350,5 @@ countries: tr
 "Manual" = "Kılavuz"
 "Sync" = "Eşitle"
 "Sync all" = "Tümünü eşitle"
+"Warn when talking while muted" = "Sessizdeyken konuşursam uyar"
+"Your mic is muted" = "Mikrofonunuz sessizde"

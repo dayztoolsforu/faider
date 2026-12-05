@@ -793,6 +793,7 @@
 <h3 id="overlay">Overlay</h3>
 <p>The overlay stays on top of games without taking the keyboard. Each mic channel shows <span class="key">LIVE</span> or <span class="key">MUTED</span> with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="The overlay: the mic channel live, and a scene key"><img data-shot="images/overlay.png" alt="The overlay: the mic channel live, and a scene key" loading="lazy"></button><figcaption>The overlay: the mic channel live, and a scene key</figcaption></figure></div>
+<p><strong>Talking while muted:</strong> if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>. Scripts get it as the <code>talkingMuted</code> event.</p>
 </section>
 <section class="chapter" id="macros-and-triggers"><header class="chapter-head"><span class="chapter-num">10</span><h2>Macros and triggers</h2></header>
 <p>A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings &gt; Macros: <strong>New</strong> names one; add its steps and what runs it.</p>
@@ -884,7 +885,7 @@
 <tbody>
 <tr>
 <td>General</td>
-<td>Language (English and 12 others), and where the settings file is</td>
+<td>Language (English and 12 others), where the settings file is, the talking-while-muted warning</td>
 </tr>
 <tr>
 <td>Audio</td>

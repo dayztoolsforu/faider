@@ -4274,7 +4274,11 @@ SettingsView::SettingsView() {
         language::choose(language::all()[static_cast<size_t>(i)].code);
         note_.setText(TRANS("Applies after restart"), dontSendNotification);
     };
-    for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_, &keptLabel_, &kept_, &openFolder_}) addAndMakeVisible(c);
+    warnMuted_.setButtonText(TRANS("Warn when talking while muted"));
+    warnMuted_.setToggleState(settings::getInt("warnMutedTalk", 1) != 0, dontSendNotification);
+    warnMuted_.onClick = [this] { settings::set("warnMutedTalk", warnMuted_.getToggleState() ? 1 : 0); };
+    for (Component* c : std::initializer_list<Component*>{&languageLabel_, &language_, &note_, &keptLabel_, &kept_, &openFolder_, &warnMuted_})
+        addAndMakeVisible(c);
 }
 
 void SettingsView::resized() {
@@ -4288,6 +4292,8 @@ void SettingsView::resized() {
     keptLabel_.setBounds(row.removeFromLeft(160));
     openFolder_.setBounds(row.removeFromRight(150));
     kept_.setBounds(row.withTrimmedRight(8));
+    b.removeFromTop(12);
+    warnMuted_.setBounds(b.removeFromTop(30).removeFromLeft(400));
 }
 
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }

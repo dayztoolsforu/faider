@@ -350,3 +350,5 @@ countries: ko
 "Manual" = "설명서"
 "Sync" = "동기화"
 "Sync all" = "모두 동기화"
+"Warn when talking while muted" = "음소거 중 말하면 경고"
+"Your mic is muted" = "마이크가 음소거됨"

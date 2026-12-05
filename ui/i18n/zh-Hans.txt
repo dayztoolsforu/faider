@@ -350,3 +350,5 @@ countries: cn sg
 "Manual" = "手册"
 "Sync" = "同步"
 "Sync all" = "全部同步"
+"Warn when talking while muted" = "静音时说话发出警告"
+"Your mic is muted" = "麦克风已静音"

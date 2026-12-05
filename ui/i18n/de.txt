@@ -350,3 +350,5 @@ countries: de at ch
 "Manual" = "Handbuch"
 "Sync" = "Sync"
 "Sync all" = "Alle sync"
+"Warn when talking while muted" = "Warnen, wenn ich stumm geschaltet spreche"
+"Your mic is muted" = "Dein Mikrofon ist stumm"

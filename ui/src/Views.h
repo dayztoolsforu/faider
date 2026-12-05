@@ -746,8 +746,10 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     juce::ComboBox& languageBox() { return language_; }
+    juce::ToggleButton& warnMutedButton() { return warnMuted_; }
 
 private:
+    juce::ToggleButton warnMuted_;  // talking into a muted mic: a notice
     juce::Label languageLabel_, note_, keptLabel_, kept_;
     juce::ComboBox language_;
     juce::TextButton openFolder_;

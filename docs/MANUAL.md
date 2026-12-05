@@ -198,6 +198,8 @@ The overlay stays on top of games without taking the keyboard. Each mic channel 
 
 ![The overlay: the mic channel live, and a scene key](images/overlay.png)
 
+**Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
+
 ## Macros and triggers
 
 A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names one; add its steps and what runs it.
@@ -239,7 +241,7 @@ Tools > Settings: one window, a page each.
 
 | Page | What |
 |---|---|
-| General | Language (English and 12 others), and where the settings file is |
+| General | Language (English and 12 others), where the settings file is, the talking-while-muted warning |
 | Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
 | Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |

@@ -61,6 +61,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless
   tape (any file Windows can play).
 - Sessions keep all of it. They never keep the OBS password.
+- Talking while muted: a muted channel fed by a microphone that hears you says so (the event log,
+  a tray notice; `talkingMuted` event), at most every 15 s. Settings > General switches it off.
 
 ### The console
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the

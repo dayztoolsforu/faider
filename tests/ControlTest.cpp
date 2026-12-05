@@ -1245,6 +1245,51 @@ struct RateDevices : devices::DeviceBackend {
     }
 };
 
+// Talking while muted: a muted channel with a microphone heard says so once (not for an app's
+// channel, nor while unmuted), and not again within 15 s.
+void mutedTalk() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "Mic"}, {"device", "default"}},
+             {{"op", "addNode"}, {"id", 2}, {"kind", "source"}, {"name", "Game"}, {"device", "app:game.exe"}},
+             {{"op", "addNode"}, {"id", 10}, {"kind", "channel"}, {"name", "Voice"}},
+             {{"op", "addNode"}, {"id", 11}, {"kind", "channel"}, {"name", "Game"}},
+             {{"op", "addNode"}, {"id", 30}, {"kind", "output"}, {"name", "Out"}},
+             {{"op", "connect"}, {"from", 1}, {"to", 10}},
+             {{"op", "connect"}, {"from", 2}, {"to", 11}},
+             {{"op", "connect"}, {"from", 10}, {"to", 30}},
+             {{"op", "connect"}, {"from", 11}, {"to", 30}}}}});
+    struct Level : engine::SourcePort {
+        float v = 0.3f;
+        void read(float* const* ch, uint32_t channels, uint32_t frames) noexcept override {
+            for (uint32_t k = 0; k < channels; ++k) std::fill_n(ch[k], frames, v);
+        }
+    };
+    e.attachSource(graph::NodeId{1}, std::make_shared<Level>());
+    e.attachSource(graph::NodeId{2}, std::make_shared<Level>());
+    std::vector<Json> warned;
+    c.onEvent = [&](const Json& j) {
+        if (j.value("event", "") == "talkingMuted") warned.push_back(j);
+    };
+    auto talk = [&](int tenths) {
+        for (int i = 0; i < tenths; ++i) {
+            e.process(256);
+            c.tick();
+            std::this_thread::sleep_for(std::chrono::milliseconds(105));
+        }
+    };
+    talk(8);
+    CHECK(warned.empty());  // unmuted: nothing to say
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "setMute"}, {"node", 11}, {"muted", true}});
+    talk(8);
+    CHECK(warned.size() == 1 && warned[0]["node"] == 10 && warned[0]["name"] == "Voice");
+    talk(8);
+    CHECK(warned.size() == 1);  // (not again so soon)
+}
+
 void rateSync() {
     engine::Engine e(48000.0, 256);
     RateDevices backend;
@@ -1306,6 +1351,7 @@ void rateSync() {
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     rateSync();
+    mutedTalk();
     crypto();
     commands();
     stripsAndUndo();

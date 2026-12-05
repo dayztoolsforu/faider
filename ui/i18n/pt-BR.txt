@@ -350,3 +350,5 @@ countries: br pt
 "Manual" = "Manual"
 "Sync" = "Sincronizar"
 "Sync all" = "Sincronizar tudo"
+"Warn when talking while muted" = "Avisar se eu falar silenciado"
+"Your mic is muted" = "Seu microfone está silenciado"

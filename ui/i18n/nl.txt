@@ -350,3 +350,5 @@ countries: nl be
 "Manual" = "Handleiding"
 "Sync" = "Sync"
 "Sync all" = "Alles syncen"
+"Warn when talking while muted" = "Waarschuwen als ik gedempt praat"
+"Your mic is muted" = "Je microfoon is gedempt"

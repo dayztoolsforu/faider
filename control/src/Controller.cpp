@@ -1623,8 +1623,43 @@ void Controller::syncRates() {
     rateDirty_ = false;  // (its own change needs no second look)
 }
 
+void Controller::watchMutedTalk() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < nextMutedCheck_) return;
+    nextMutedCheck_ = now + std::chrono::milliseconds(100);
+    const auto& g = engine_.graph();
+    auto isMic = [](const graph::Node& n) {
+        const auto& k = n.deviceKey;
+        return n.kind == NodeKind::Source && !k.empty() && k != "pads" && k != "tape" && k.rfind("loopback:", 0) != 0 && k.rfind("app:", 0) != 0;
+    };
+    std::map<uint32_t, int> heard;
+    for (const auto& n : g.nodes()) {
+        if (n.kind != NodeKind::Channel || !engine_.muted(n.id) || !engine_.active(n.id)) continue;
+        float level = 0.0f;
+        bool mic = false;
+        for (const auto& e : g.edges())
+            if (e.to == n.id && !e.key)
+                if (const auto* from = g.find(e.from); from && isMic(*from)) {
+                    mic = true;
+                    level = std::max(level, engine_.level(from->id));
+                }
+        if (!mic) continue;
+        const auto it = mutedTalk_.find(n.id.value);
+        const int before = it == mutedTalk_.end() ? 0 : it->second;
+        int count = level > 0.0316f ? before + 1 : std::max(0, before - 1);  // (-30 dBFS)
+        if (count >= 5 && (lastMutedWarning_ == std::chrono::steady_clock::time_point{} || now - lastMutedWarning_ >= std::chrono::seconds(15))) {
+            lastMutedWarning_ = now;
+            count = 0;
+            emit({{"event", "talkingMuted"}, {"node", n.id.value}, {"name", n.name}});
+        }
+        heard[n.id.value] = count;
+    }
+    mutedTalk_ = std::move(heard);
+}
+
 void Controller::tick() {
     if (rateDirty_) syncRates();
+    watchMutedTalk();
     glideStep();
     sendMeters();
     checkTriggers();

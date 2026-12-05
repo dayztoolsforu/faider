@@ -350,3 +350,5 @@ countries: fr be ca ch
 "Manual" = "Manuel"
 "Sync" = "Synchro"
 "Sync all" = "Tout synchroniser"
+"Warn when talking while muted" = "Avertir si je parle en sourdine"
+"Your mic is muted" = "Votre micro est coupé"

@@ -236,7 +236,10 @@ public:
             };
             auto text = [&](const char* key) { return String::fromUTF8(e.value(key, std::string()).c_str()); };
             if (kind == "devices") log_.add("Devices changed");
-            else if (kind == "rateSynced") log_.add(text("device") + " set to " + String(e.value("rate", 0)) + " Hz");
+            else if (kind == "talkingMuted" && ui::settings::getInt("warnMutedTalk", 1) != 0) {
+                log_.add(text("name") + " is muted, but you're talking", true);
+                if (tray_) tray_->showInfoBubble(TRANS("Your mic is muted"), text("name"));  // (the window may be behind a game)
+            } else if (kind == "rateSynced") log_.add(text("device") + " set to " + String(e.value("rate", 0)) + " Hz");
             else if (kind == "rateSyncFailed") log_.add(text("device") + ": not synced (" + text("error") + ")", true);
             else if (kind == "scene") log_.add("Scene " + String::fromUTF8(e.value("name", std::string()).c_str()));
             else if (kind == "macro") log_.add("Macro " + String::fromUTF8(e.value("name", std::string()).c_str()));

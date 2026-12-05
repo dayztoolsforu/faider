@@ -350,3 +350,5 @@ countries: se fi
 "Manual" = "Handbok"
 "Sync" = "Synka"
 "Sync all" = "Synka alla"
+"Warn when talking while muted" = "Varna när jag pratar tystad"
+"Your mic is muted" = "Din mikrofon är tystad"

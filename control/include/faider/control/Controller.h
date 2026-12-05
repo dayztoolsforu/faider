@@ -286,6 +286,11 @@ private:
     bool runningMacros_ = false;
     // Devices kept at the clock's rate (their Windows format): every device, or these. Checked
     // when devices change; why one can't be, by device id.
+    // Talking while muted: a muted channel fed by a microphone that's heard (a "talkingMuted" event,
+    // at most every 15 s). How long each has been heard, in tenths of a second.
+    std::map<uint32_t, int> mutedTalk_;
+    std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
+    void watchMutedTalk();
     bool rateSyncAll_ = false;
     std::vector<devices::DeviceKey> rateSync_;
     bool rateDirty_ = true;

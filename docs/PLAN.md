@@ -229,7 +229,7 @@ the rest in order.
 6. **Docs and release**
    - 19a. The manual, written for what this version can do (the routing graph, plugin formats and
      Faider as a plugin, extensions, the control protocol, OBS, Stream Deck, MIDI, OSC, the headless
-     program). *(first, after 17b and 18d)* 19b. Update check. *(waits for a release location)*
+     program). *(first, after 17b and 18d)* 19b. Update check. *(done: GitHub's latest release; there is none yet)*
 
 ## Additions (chosen 2026-12-05)
 

@@ -490,6 +490,33 @@ void console() {
         }
     }
 
+    // Updates: GitHub's reply read; versions compared part by part; the General page says what it
+    // found (a newer one: Download, and the app told). No network here: replies are made up.
+    {
+        ui::update::Release r;
+        CHECK(ui::update::parse(R"({"tag_name":"v0.2.0","html_url":"https://github.com/dayztoolsforu/faider/releases/tag/v0.2.0"})", r));
+        CHECK(r.version == "0.2.0" && r.url.endsWith("v0.2.0"));
+        CHECK(!ui::update::parse(R"({"message":"Not Found"})", r) && !ui::update::parse("not json", r));
+        CHECK(ui::update::newer("0.1.10", "0.1.9") && ui::update::newer("1.0", "0.9.9") && ui::update::newer("0.1.1", "0.1"));
+        CHECK(!ui::update::newer("0.1.0", "0.1.0") && !ui::update::newer("0.1.0", "0.2.0") && !ui::update::newer("0.1.0-beta", "0.1.0"));
+        auto& general = main.settings();
+        String told;
+        general.onNewVersion = [&](const String& v) { told = v; };
+        general.showRelease({"0.1.0", "x"}, {});
+        CHECK(general.updateLabel().getText() == "Up to date" && !general.downloadButton().isVisible() && told.isEmpty());
+        general.showRelease({}, "GitHub answered 500");
+        CHECK(general.updateLabel().getText() == "Couldn't check: GitHub answered 500");
+        general.showRelease({"99.0.0", "https://example.invalid/r"}, {});
+        CHECK(general.updateLabel().getText() == "Faider 99.0.0 is out" && general.downloadButton().isVisible() && told == "99.0.0");
+        CHECK(!ui::update::due());  // (just checked)
+        general.updateCheckButton().setToggleState(false, sendNotificationSync);
+        CHECK(ui::settings::getInt("updateCheck", 1) == 0);
+        ui::settings::set("updateCheckedAt", "0");
+        CHECK(!ui::update::due());  // (switched off)
+        general.updateCheckButton().setToggleState(true, sendNotificationSync);
+        CHECK(ui::update::due());
+        general.onNewVersion = nullptr;
+    }
     // Notices: shown in the corner, at most four; a kind switched off isn't shown.
     {
         auto& n = main.notices();

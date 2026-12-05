@@ -258,7 +258,7 @@ target_link_libraries(openvr INTERFACE "${_openvr}/lib/win64/openvr_api.lib" del
 target_link_options(openvr INTERFACE "/DELAYLOAD:openvr_api.dll")
 set(OPENVR_DLL "${_openvr}/bin/win64/openvr_api.dll")
 set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
-    ui/src/SteamVr.cpp ui/src/Encode.cpp)
+    ui/src/SteamVr.cpp ui/src/Encode.cpp ui/src/Update.cpp)
 # The interface's translations (ui/i18n/<code>.txt), built in.
 file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})

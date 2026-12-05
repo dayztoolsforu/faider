@@ -339,6 +339,10 @@ public:
             return {};
         };
         main_ = content;
+        main_->settings().onNewVersion = [this](const String& version) {
+            if (main_) main_->notices().add("updates", TRANS("Faider %1 is out").replace("%1", version));
+            log_.add("Faider " + version + " is out");
+        };
         content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("In use") : String(); };
         content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
         content->preflight().moreChecks = [] {
@@ -554,6 +558,7 @@ private:
             }
         }
         if (startTicks_ <= 800 && ++startTicks_ == 800 && main_) {
+            if (ui::update::due()) main_->settings().checkUpdates(true);  // (once a day at most, quietly)
             if (firstRun_) {
                 main_->openTool("setup");
             } else if (ui::PreflightView::atStart() && main_->preflight().run() > 0) {

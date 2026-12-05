@@ -3,6 +3,7 @@
 // The console's views. Each reads the Model and changes things only through it.
 
 #include "Model.h"
+#include "Update.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -882,6 +883,13 @@ public:
     juce::ComboBox& recordFormatBox() { return recordFormat_; }
     juce::Label& ffmpegLabel() { return ffmpegState_; }
     void showFfmpeg();  // where ffmpeg is, or not found
+    // Updates: asks GitHub (quiet: only a newer version is said, and onNewVersion called).
+    void checkUpdates(bool quiet);
+    void showRelease(const update::Release& latest, const juce::String& error, bool quiet = false);
+    std::function<void(const juce::String& version)> onNewVersion;
+    juce::ToggleButton& updateCheckButton() { return updateCheck_; }
+    juce::Label& updateLabel() { return updateState_; }
+    juce::Button& downloadButton() { return download_; }
     // Zoom (percent, from the settings), applied to every window.
     static void applyZoom();
     // The Run value's name (a test uses its own).
@@ -902,6 +910,11 @@ private:
     juce::ComboBox recordFormat_;
     juce::TextButton pickFfmpeg_, pathFfmpeg_;
     std::unique_ptr<juce::FileChooser> chooser_;
+    juce::Label updateLabel_, updateState_;
+    juce::ToggleButton updateCheck_;
+    juce::TextButton checkNow_, download_;
+    update::Release latest_;
+    update::Checker checker_;
 };
 
 // Every setting in one window, a page each, chosen on the left: General, Audio, Devices, Plugins,

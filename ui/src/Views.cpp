@@ -5,6 +5,7 @@
 #include "Language.h"
 #include "SessionStore.h"
 #include "Settings.h"
+#include "faider/Version.h"
 #include "faider/windows/AudioBoost.h"
 
 #include <cmath>
@@ -4811,6 +4812,22 @@ SettingsView::SettingsView() {
         addAndMakeVisible(c);
     showFfmpeg();
 
+    // Updates.
+    updateLabel_.setText(TRANS("Updates"), dontSendNotification);
+    updateState_.setColour(Label::textColourId, colours::dim);
+    updateCheck_.setButtonText(TRANS("Check for updates"));
+    updateCheck_.setToggleState(settings::getInt("updateCheck", 1) != 0, dontSendNotification);
+    updateCheck_.onClick = [this] { settings::set("updateCheck", updateCheck_.getToggleState() ? 1 : 0); };
+    checkNow_.setButtonText(TRANS("Check now"));
+    checkNow_.onClick = [this] { checkUpdates(false); };
+    download_.setButtonText(TRANS("Download"));
+    download_.onClick = [this] {
+        if (latest_.url.isNotEmpty()) URL(latest_.url).launchInDefaultBrowser();
+    };
+    for (Component* c : std::initializer_list<Component*>{&updateLabel_, &updateCheck_, &checkNow_, &updateState_}) addAndMakeVisible(c);
+    addChildComponent(download_);
+    updateState_.setText(TRANS("Faider %1").replace("%1", FAIDER_VERSION), dontSendNotification);
+
     languageLabel_.setText(TRANS("Language"), dontSendNotification);
     keptLabel_.setText(TRANS("Settings file"), dontSendNotification);
     for (Label* l : {&note_, &kept_}) l->setColour(Label::textColourId, colours::dim);
@@ -4951,6 +4968,33 @@ void SettingsView::resized() {
     row.removeFromRight(8);
     pickFfmpeg_.setBounds(row.removeFromRight(90));
     ffmpegState_.setBounds(row.withTrimmedRight(8));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    updateLabel_.setBounds(row.removeFromLeft(160));
+    updateCheck_.setBounds(row.removeFromLeft(200));
+    checkNow_.setBounds(row.removeFromLeft(110));
+    row.removeFromLeft(12);
+    download_.setBounds(row.removeFromRight(110));
+    updateState_.setBounds(row.withTrimmedRight(8));
+}
+
+void SettingsView::checkUpdates(bool quiet) {
+    if (checker_.busy()) return;
+    if (!quiet) updateState_.setText(TRANS("Checking..."), dontSendNotification);
+    checker_.check([this, quiet](update::Release r, String error) { showRelease(r, error, quiet); });
+}
+
+void SettingsView::showRelease(const update::Release& latest, const String& error, bool quiet) {
+    if (error.isEmpty()) update::markChecked();
+    const bool newer = latest.version.isNotEmpty() && update::newer(latest.version, FAIDER_VERSION);
+    if (newer) latest_ = latest;
+    download_.setVisible(newer);
+    if (newer) {
+        updateState_.setText(TRANS("Faider %1 is out").replace("%1", latest.version), dontSendNotification);
+        if (onNewVersion) onNewVersion(latest.version);
+    } else if (!quiet) {
+        updateState_.setText(error.isNotEmpty() ? TRANS("Couldn't check") + ": " + error : TRANS("Up to date"), dontSendNotification);
+    }
 }
 
 void SettingsView::showFfmpeg() {

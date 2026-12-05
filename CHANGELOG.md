@@ -74,6 +74,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Update check (Settings > General > Updates): GitHub's latest release, at most once a day after
+  start, or Check now; a newer one shows a notice and Download. Can be switched off.
 - Instant replay: a strip's last 30 s to 5 min kept (Instant replay on its menu); saved on request, by
   hotkey or as a pad's sound (`replayArm`, `replaySave`, `replayToPad`). Two taps per node, so a
   recording runs alongside.

@@ -131,6 +131,10 @@ Sections, pan, solo, recording, the Sections list, adding and routing are in Pro
 
 Pads and Tape open their controls from the source.
 
+### Combinators
+
+**+ Bus** > **Combinator** makes a bus split into parallel paths (two to start): each path is a bus of its own with its own sections, and the paths are summed at the combinator's fader. Route a strip into one path or several. **Add path** on the combinator's menu adds another. Paths with different latency are lined up where they meet.
+
 ## Sections
 
 A strip's **FX** button slides its sections out beside it. Drag a section from the Sections list onto a strip to add it. Sections run top to bottom; up and down move them. Each has In/Out and its own meter.

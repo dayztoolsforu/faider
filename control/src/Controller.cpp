@@ -661,8 +661,56 @@ Json Controller::handleOne(const Json& request) {
             if (index >= appRules_.size()) return fail("no such app rule");
             appRules_.erase(appRules_.begin() + static_cast<std::ptrdiff_t>(index));
             emit({{"event", "appRules"}});
-        } else if (cmd == "macros") {
+        } else if (cmd == "combinators") {
             Json list = Json::array();
+            for (const auto& [sum, paths] : combinators_) {
+                const graph::Node* n = engine_.graph().find(NodeId{sum});
+                if (!n) continue;
+                Json live = Json::array();
+                for (uint32_t p : paths)
+                    if (engine_.graph().find(NodeId{p})) live.push_back(p);
+                list.push_back({{"node", sum}, {"name", n->name}, {"paths", live}});
+            }
+            reply["combinators"] = list;
+        } else if (cmd == "combinatorAdd" || cmd == "combinatorPath") {
+            // A bus (the sum, with the fader) fed by parallel path buses, each with its own sections;
+            // or one more path on one. One step (undo takes it back).
+            uint32_t next = 1;
+            for (const auto& n : engine_.graph().nodes()) next = std::max(next, n.id.value + 1);
+            Json edits = Json::array();
+            uint32_t sum = 0, channels = 2;
+            std::string name;
+            size_t count = 1;
+            if (cmd == "combinatorAdd") {
+                name = request.value("name", "Combinator");
+                channels = request.value("channels", 2u);
+                count = request.value("paths", static_cast<size_t>(2));
+                if (name.empty() || count < 1 || count > 8) return fail("1 to 8 paths, and a name");
+                sum = next++;
+                edits.push_back({{"op", "addNode"}, {"id", sum}, {"kind", "bus"}, {"name", name}, {"channels", channels}});
+            } else {
+                sum = nodeIdField(request, "node");
+                const graph::Node* n = engine_.graph().find(NodeId{sum});
+                if (!n || !combinators_.count(sum)) return fail("not a combinator");
+                name = n->name;
+                channels = n->channels;
+            }
+            std::vector<uint32_t> added;
+            const size_t have = combinators_.count(sum) ? combinators_[sum].size() : 0;
+            for (size_t i = 0; i < count; ++i) {
+                const uint32_t path = next++;
+                edits.push_back({{"op", "addNode"}, {"id", path}, {"kind", "bus"}, {"name", name + " " + std::to_string(have + i + 1)}, {"channels", channels}});
+                edits.push_back({{"op", "connect"}, {"from", path}, {"to", sum}});
+                added.push_back(path);
+            }
+            Json r = handle(Json{{"cmd", "apply"}, {"edits", edits}});
+            if (!r.value("ok", false)) return r;
+            auto& paths = combinators_[sum];
+            paths.insert(paths.end(), added.begin(), added.end());
+            reply["node"] = sum;
+            reply["paths"] = paths;
+            emit({{"event", "combinators"}});
+        } else if (cmd == "macros") {            Json list = Json::array();
             for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
             reply["macros"] = list;
         } else if (cmd == "macroSet") {
@@ -2132,6 +2180,9 @@ Json Controller::session() const {
     Json appRules = Json::array();
     for (const auto& r : appRules_) appRules.push_back({{"exe", r.exe}, {"to", r.to}});
     s["appRules"] = appRules;
+    Json combinators = Json::array();
+    for (const auto& [sum, paths] : combinators_) combinators.push_back({{"node", sum}, {"paths", paths}});
+    s["combinators"] = combinators;
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -2223,6 +2274,13 @@ std::string Controller::loadSession(const Json& s) {
             } catch (const std::exception&) {
             }
         }
+        combinators_.clear();
+        for (const Json& j : s.value("combinators", Json::array()))
+            if (j.is_object() && j.contains("node") && j["node"].is_number_unsigned() && j.value("paths", Json::array()).is_array()) {
+                auto& paths = combinators_[j["node"].get<uint32_t>()];
+                for (const Json& p : j["paths"])
+                    if (p.is_number_unsigned()) paths.push_back(p.get<uint32_t>());
+            }
         triggers_.clear();
         triggerStates_.clear();
         for (const Json& j : s.value("triggers", Json::array())) {

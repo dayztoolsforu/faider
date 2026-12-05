@@ -390,3 +390,5 @@ countries: nl be
 "SteamVR starts" = "SteamVR start"
 "SteamVR stops" = "SteamVR stopt"
 "Width" = "Breedte"
+"Combinator" = "Combinator"
+"Add path" = "Pad toevoegen"

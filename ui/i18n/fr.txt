@@ -390,3 +390,5 @@ countries: fr be ca ch
 "SteamVR starts" = "SteamVR démarre"
 "SteamVR stops" = "SteamVR s'arrête"
 "Width" = "Largeur"
+"Combinator" = "Combinateur"
+"Add path" = "Ajouter un chemin"

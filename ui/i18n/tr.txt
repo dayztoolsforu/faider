@@ -390,3 +390,5 @@ countries: tr
 "SteamVR starts" = "SteamVR başlar"
 "SteamVR stops" = "SteamVR kapanır"
 "Width" = "Genişlik"
+"Combinator" = "Birleştirici"
+"Add path" = "Yol ekle"

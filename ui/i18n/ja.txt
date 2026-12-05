@@ -390,3 +390,5 @@ countries: ja
 "SteamVR starts" = "SteamVR 起動時"
 "SteamVR stops" = "SteamVR 終了時"
 "Width" = "ステレオ幅"
+"Combinator" = "コンビネーター"
+"Add path" = "パスを追加"

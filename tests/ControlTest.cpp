@@ -1336,6 +1336,39 @@ struct CableDevices : devices::DeviceBackend {
     }
 };
 
+// Combinators: a bus fed by parallel path buses (each its own sections), summed; a path more;
+// kept in a session; undo takes one back.
+void combinators() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    const Json r = ok(c, {{"cmd", "combinatorAdd"}, {"name", "Crush"}, {"paths", 2}});
+    const uint32_t sum = r["node"];
+    CHECK(r["paths"].size() == 2);
+    for (const Json& p : r["paths"]) {
+        CHECK(e.graph().hasEdge(graph::NodeId{p.get<uint32_t>()}, graph::NodeId{sum}));
+        CHECK(e.graph().find(graph::NodeId{p.get<uint32_t>()})->kind == graph::NodeKind::Bus);
+    }
+    CHECK(e.graph().find(graph::NodeId{sum})->name == "Crush");
+    const Json more = ok(c, {{"cmd", "combinatorPath"}, {"node", sum}});
+    CHECK(more["paths"].size() == 3 && e.graph().find(graph::NodeId{more["paths"][2].get<uint32_t>()})->name == "Crush 3");
+    CHECK(c.handle(Json{{"cmd", "combinatorPath"}, {"node", more["paths"][0]}})["ok"] == false);  // (a path isn't one)
+    CHECK(c.handle(Json{{"cmd", "combinatorAdd"}, {"name", "x"}, {"paths", 9}})["ok"] == false);
+    // A path's own sections; a source into it: heard through the sum.
+    ok(c, {{"cmd", "setStack"}, {"node", r["paths"][0]}, {"slots", {{{"modifier", "dev.faider.gain"}, {"params", {{"0", -6.0}}}}}}});
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["combinators"].size() == 1 && s["combinators"][0]["paths"].size() == 3);
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty());
+        const Json list = ok(c2, {{"cmd", "combinators"}})["combinators"];
+        CHECK(list.size() == 1 && list[0]["node"] == sum && list[0]["paths"].size() == 3 && list[0]["name"] == "Crush");
+    }
+    ok(c, {{"cmd", "undo"}});  // (the path's sections)
+    ok(c, {{"cmd", "undo"}});  // (the third path)
+    CHECK(ok(c, {{"cmd", "combinators"}})["combinators"][0]["paths"].size() == 2);
+}
+
 // Echo cancel added with no key: keyed from what the speakers play (not the mic cable, not an
 // output the strip itself feeds).
 void echoCancelKey() {
@@ -1523,6 +1556,7 @@ int main() {
     appRules();
     setupAndPreflight();
     echoCancelKey();
+    combinators();
     crypto();
     commands();
     stripsAndUndo();

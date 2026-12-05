@@ -42,6 +42,8 @@
 //   {"cmd":"stack","node":N}                           slots, parameters, levels
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
 //       ("slots":"output": a new output's sections, builtin::outputStrip)
+//   {"cmd":"combinators"} / {"cmd":"combinatorAdd","name":S,"paths":N,"channels":C} / {"cmd":"combinatorPath","node":N}
+//       a bus fed by parallel path buses (each its own sections), summed at its fader; one more path
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)
@@ -303,6 +305,7 @@ private:
         uint32_t to = 0;
     };
     std::vector<AppRule> appRules_;
+    std::map<uint32_t, std::vector<uint32_t>> combinators_;  // sum bus -> its path buses (kept with the session)
     // Pre-flight: each check {id, ok, text, fix, commands}: commands are this protocol's, or
     // {"open": a web address or a settings page} for the console. Setup: a mix from four answers.
     Json preflight() const;

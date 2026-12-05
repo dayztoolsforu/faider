@@ -390,3 +390,5 @@ countries: se fi
 "SteamVR starts" = "SteamVR startar"
 "SteamVR stops" = "SteamVR stängs"
 "Width" = "Bredd"
+"Combinator" = "Kombinator"
+"Add path" = "Lägg till väg"

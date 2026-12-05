@@ -72,6 +72,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Combinators: + Bus > Combinator, a bus fed by parallel path buses (each with its own sections),
+  summed at its fader; Add path on its menu (`combinators`, `combinatorAdd`, `combinatorPath`).
 - SteamVR overlay (OpenVR, delay-loaded): the mini mixer, mic channels and scene keys on SteamVR's
   dashboard, pointed at with a controller; the mic's LIVE / MUTED always in view. Only while
   SteamVR runs (never started from here). Triggers: SteamVR starts / stops (`steamvr` event).

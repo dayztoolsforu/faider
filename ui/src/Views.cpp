@@ -1033,6 +1033,11 @@ void MixerView::showStripMenu(uint32_t node) {
             }
         menu.addSubMenu(TRANS("Sidechain"), keys, !keyIds.empty());
         menu.addItem(5, TRANS("Clear sidechain"), key.has_value());
+        {  // A combinator: one more path.
+            const Json combinators = model_.controller().handle(Json{{"cmd", "combinators"}}).value("combinators", Json::array());
+            if (std::any_of(combinators.begin(), combinators.end(), [&](const Json& k) { return k["node"].get<uint32_t>() == node; }))
+                menu.addItem(11, TRANS("Add path"));
+        }
         // Ducking: this strip down while another sounds, and by how much.
         PopupMenu duckUnder, duckBy;
         const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
@@ -1081,6 +1086,8 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.run(Json{{"cmd", "loudnessReset"}, {"node", node}});
         } else if (r == 5) {
             model_.clearKey(node);
+        } else if (r == 11) {
+            model_.run(Json{{"cmd", "combinatorPath"}, {"node", node}});
         } else if (r == 6) {
             openPlayer(node);
         } else if (r == 9) {
@@ -1171,6 +1178,8 @@ void MixerView::showAddMenu(const std::string& kind) {
         const String n = (kind == "channel" ? TRANS("Channel %1") : TRANS("Bus %1")).replace("%1", String(static_cast<int>(model_.nodes(kind).size()) + 1));
         choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
         choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
+        if (kind == "bus")  // (parallel paths, each with its own sections, summed)
+            choices.push_back({TRANS("Combinator"), TRANS("Combinator").toStdString(), "combinator", 2});
     }
     PopupMenu apps;
     for (size_t i = 0; i < choices.size(); ++i) {
@@ -1198,6 +1207,10 @@ void MixerView::showAddMenu(const std::string& kind) {
                 const std::string exe = w->getTextEditorContents("exe").toStdString();
                 if (ok && !exe.empty()) model_.addNode("source", exe, 2, "app:" + exe);
             }), true);
+            return;
+        }
+        if (c.device == "combinator") {
+            model_.run(Json{{"cmd", "combinatorAdd"}, {"name", c.name}, {"paths", 2}});
             return;
         }
         model_.addNode(kind, c.name, c.channels, c.device);

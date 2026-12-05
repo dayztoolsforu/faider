@@ -390,3 +390,5 @@ countries: ko
 "SteamVR starts" = "SteamVR 시작 시"
 "SteamVR stops" = "SteamVR 종료 시"
 "Width" = "폭"
+"Combinator" = "컴비네이터"
+"Add path" = "경로 추가"

@@ -247,4 +247,5 @@ Picked by the user from a list of sections, addons and integrations. In this ord
 - 20c. **Loupedeck plugin**: dials for faders and pan, buttons for mute, scenes, pads and macros,
   with values and meters shown back, through the same command set as the Stream Deck plugin.
   Loupedeck's plugin SDK is C# (.NET); installed by the installer when Loupedeck is. Tested on the
-  user's Live S.
+  user's Live S. *(not started 2026-12-05: Loupedeck's software, which has PluginApi.dll, isn't
+  installed; winget package Loupedeck.Loupedeck)*

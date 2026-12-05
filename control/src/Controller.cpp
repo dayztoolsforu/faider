@@ -1222,8 +1222,30 @@ Json Controller::handleOne(const Json& request) {
             reply["path"] = it->second->path();
             reply["seconds"] = it->second->seconds();
             reply["dropped"] = it->second->framesDropped();
+            const std::string path = it->second->path();
             recordings_.erase(it);
             emit({{"event", "recording"}, {"node", node}, {"recording", false}});
+            if (onRecorded) onRecorded(node, path);
+        } else if (cmd == "recordAll") {
+            // Every strip at once (a file each), from the same moment.
+            if (recordFolder_.empty()) return fail("no record folder");
+            Json started = Json::array();
+            for (const auto& n : engine_.graph().nodes()) {
+                if (n.kind == NodeKind::Source || (recordings_.count(n.id.value) && recordings_[n.id.value]->recording())) continue;
+                Json r = handle(Json{{"cmd", "record"}, {"node", n.id.value}});
+                if (!r.value("ok", false)) return r;
+                started.push_back(n.id.value);
+            }
+            reply["nodes"] = started;
+        } else if (cmd == "recordAllStop") {
+            std::vector<uint32_t> nodes;
+            for (const auto& [node, r] : recordings_) nodes.push_back(node);
+            Json stopped = Json::array();
+            for (uint32_t node : nodes) {
+                handle(Json{{"cmd", "recordStop"}, {"node", node}});
+                stopped.push_back(node);
+            }
+            reply["nodes"] = stopped;
         } else if (cmd == "recordings") {
             Json list = Json::array();
             for (const auto& [node, r] : recordings_)
@@ -2015,7 +2037,14 @@ std::string Controller::recordPath(uint32_t node) const {
     localtime_s(&local, &now);
     char stamp[32];
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
-    return recordFolder_ + "\\" + name + " " + stamp + ".wav";
+    const std::string base = recordFolder_ + "\\" + name + " " + stamp;
+    // (two strips of one name, recorded in the same second: a number on the second)
+    auto taken = [&](const std::string& path) {
+        return std::any_of(recordings_.begin(), recordings_.end(), [&](const auto& r) { return r.second->recording() && r.second->path() == path; });
+    };
+    std::string path = base + ".wav";
+    for (int k = 2; taken(path); ++k) path = base + " (" + std::to_string(k) + ").wav";
+    return path;
 }
 
 // One OSC message in: run, and logged with what came of it (Settings > Automation shows the log).

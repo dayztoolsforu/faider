@@ -67,6 +67,8 @@
 //       switches mutes, sections, switches and choices at once and glides the rest
 //   {"cmd":"record","node":N,"path":P} / {"cmd":"recordStop","node":N} / {"cmd":"recordings"}
 //       a node's sound (after its fader) to a 32-bit float WAV (no path: the record folder)
+//   {"cmd":"recordAll"} / {"cmd":"recordAllStop"}: every channel, bus and output not recording yet, to
+//       the record folder; every recording stopped
 //   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
@@ -159,6 +161,8 @@ public:
 
     // Called after the graph changes (apply, loadSession): the program binds devices to new nodes.
     std::function<void()> onGraphChanged;
+    // A recording finished (its WAV closed): the app may convert it to another format.
+    std::function<void(uint32_t node, const std::string& path)> onRecorded;
 
     // A MIDI message from an input: learnt (if learning), else every mapping it matches is applied.
     void midi(const MidiMessage& message);

@@ -878,6 +878,9 @@ public:
     juce::ToggleButton& steamVrButton() { return steamVr_; }
     juce::Label& boostLabel() { return boostState_; }
     void showBoost();  // Windows audio's priority now
+    juce::ComboBox& recordFormatBox() { return recordFormat_; }
+    juce::Label& ffmpegLabel() { return ffmpegState_; }
+    void showFfmpeg();  // where ffmpeg is, or not found
     // Zoom (percent, from the settings), applied to every window.
     static void applyZoom();
     // The Run value's name (a test uses its own).
@@ -894,6 +897,10 @@ private:
     juce::Label languageLabel_, note_, keptLabel_, kept_;
     juce::ComboBox language_;
     juce::TextButton openFolder_;
+    juce::Label recordLabel_, ffmpegLabel_, ffmpegState_;
+    juce::ComboBox recordFormat_;
+    juce::TextButton pickFfmpeg_, pathFfmpeg_;
+    std::unique_ptr<juce::FileChooser> chooser_;
 };
 
 // Every setting in one window, a page each, chosen on the left: General, Audio, Devices, Plugins,

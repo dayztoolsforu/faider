@@ -201,7 +201,9 @@ Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
 **Scenes** keep faders, mutes, sections in or out, and parameters. **Save scene** names one; **Recall** brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides.
 
-**Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Any number of strips can record at once.
+**Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Any number of strips can record at once; **Record all** in Find (Ctrl+K) records every channel, bus and output, and **Stop all recordings** stops them.
+
+**Recording format** in Settings > General: WAV, FLAC, AIFF or OGG Vorbis, or with ffmpeg MP3, AAC (M4A), Opus or ALAC (M4A). Faider records WAV, then converts the file when the recording stops and removes the WAV. If that fails, the WAV is kept and a notice says why. ffmpeg isn't included: install it (for example `winget install ffmpeg`), then Faider finds it on the PATH, or use **Pick...** to choose `ffmpeg.exe`.
 
 ## Hotkeys, tray and overlay
 
@@ -452,7 +454,7 @@ That `apply` succeeds whole or changes nothing.
 | Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `rateSync`, `setRateSync`, `apps` |
 | Mix | `session`, `loadSession`, `setup`, `preflight` |
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
-| Recording | `record`, `recordStop`, `recordings` |
+| Recording | `record`, `recordStop`, `recordings`, `recordAll`, `recordAllStop` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padRelease`, `padOptions`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |

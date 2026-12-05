@@ -4,6 +4,7 @@
 
 #include "Check.h"
 
+#include "../ui/src/Encode.h"
 #include "../ui/src/EventLog.h"
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
@@ -1236,12 +1237,74 @@ void console() {
 
 }  // namespace
 
-int main() {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
+#define CHECK_MSG(cond, msg)                                       \
+    do {                                                           \
+        if (!(cond)) std::printf("  %s\n", std::string(msg).c_str()); \
+        CHECK(cond);                                               \
+    } while (0)
+
+// Recordings in other formats: a WAV converted to each (ffmpeg's only when it's here), read back
+// the same length and level; the WAV removed when it worked, kept when it didn't.
+void encodeFormats() {
+    ui::settings::setFile(File::getSpecialLocation(File::tempDirectory).getChildFile("faider-encode-test-settings.json"));  // (not the real one)
+    const File folder = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-encode-test");
+    folder.deleteRecursively();
+    folder.createDirectory();
+    auto makeWav = [&] {
+        const File wav = folder.getChildFile("take.wav");
+        wav.deleteFile();
+        WavAudioFormat format;
+        std::unique_ptr<AudioFormatWriter> w(format.createWriterFor(new FileOutputStream(wav), 48000.0, 2, 32, {}, 0));
+        AudioBuffer<float> b(2, 48000);
+        for (int i = 0; i < 48000; ++i) b.setSample(0, i, 0.5f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f)), b.setSample(1, i, b.getSample(0, i));
+        w->writeFromAudioSampleBuffer(b, 0, 48000);
+        return wav;
+    };
+    AudioFormatManager manager;
+    manager.registerBasicFormats();
+    const bool haveFfmpeg = ui::encode::ffmpeg() != File();
+    std::printf("ffmpeg: %s\n", haveFfmpeg ? ui::encode::ffmpeg().getFullPathName().toRawUTF8() : "not found (its formats not tried)");
+    for (const auto& f : ui::encode::formats()) {
+        if (f.ffmpeg && !haveFfmpeg) continue;
+        const File wav = makeWav();
+        File out;
+        const String error = ui::encode::convert(wav, f.id, out);
+        CHECK_MSG(error.isEmpty(), (String(f.id) + ": " + error).toStdString());
+        CHECK(out.getFileExtension() == String(".") + f.ext);
+        CHECK(String(f.id) == "wav" ? wav.existsAsFile() : !wav.existsAsFile());
+        if (String(f.id) == "aac" || String(f.id) == "alac" || String(f.id) == "opus") {  // (JUCE doesn't read these: there and not empty)
+            CHECK(out.getSize() > 1000);
+        } else {
+            std::unique_ptr<AudioFormatReader> r(manager.createReaderFor(out));
+            CHECK_MSG(r != nullptr, std::string("can't read back ") + f.id);
+            if (r) {
+                CHECK(r->numChannels == 2 && std::llabs(r->lengthInSamples - 48000) < 4800);
+                Range<float> range[2];
+                r->readMaxLevels(4800, 38400, range, 2);
+                CHECK_MSG(std::fabs(range[0].getEnd() - 0.5f) < 0.05f, std::string(f.id) + " level " + std::to_string(range[0].getEnd()));
+            }
+        }
+        out.deleteFile();
+    }
+    // ffmpeg's formats without ffmpeg: refused, the WAV kept.
+    ui::settings::set("ffmpeg", folder.getChildFile("no-ffmpeg.exe").getFullPathName());
+    const File wav = makeWav();
+    File out;
+    const String saved = SystemStats::getEnvironmentVariable("PATH", {});
+    _putenv_s("PATH", "");
+    CHECK(ui::encode::convert(wav, "mp3", out) == "ffmpeg wasn't found" && wav.existsAsFile());
+    _putenv_s("PATH", saved.toRawUTF8());
+    ui::settings::set("ffmpeg", String());
+    CHECK(ui::encode::convert(wav, "nope", out).startsWith("no format"));
+    folder.deleteRecursively();
+}
+
+int main() {    std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     ScopedJuceInitialiser_GUI juce;
     ui::Look look;
     LookAndFeel::setDefaultLookAndFeel(&look);
     console();
+    encodeFormats();
     LookAndFeel::setDefaultLookAndFeel(nullptr);
     return finish("ConsoleTest");
 }

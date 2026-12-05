@@ -1009,7 +1009,27 @@ void recording() {
     std::memcpy(&last, &bytes[bytes.size() - 4], 4);
     CHECK(first == 0.25f && last == 0.25f);
     std::remove(path.c_str());
-}
+
+    // Record all: every channel, bus and output to the record folder at once; stopping all hands
+    // each finished file to onRecorded.
+    std::string folder(temp);
+    folder.pop_back();  // (no trailing backslash)
+    c.setRecordFolder(folder);
+    std::vector<std::string> finished;
+    c.onRecorded = [&](uint32_t, const std::string& p) { finished.push_back(p); };
+    size_t strips = 0;
+    for (const auto& n : e.graph().nodes()) strips += n.kind != graph::NodeKind::Source;
+    const Json all = ok(c, {{"cmd", "recordAll"}});
+    CHECK(all["nodes"].size() == strips && strips >= 2);
+    CHECK(ok(c, {{"cmd", "recordAll"}})["nodes"].empty());  // (all recording already)
+    for (int i = 0; i < 4; ++i) e.process(256);
+    CHECK(ok(c, {{"cmd", "recordAllStop"}})["nodes"].size() == strips);
+    CHECK(finished.size() == strips && ok(c, {{"cmd", "recordings"}})["recordings"].empty());
+    for (const auto& p : finished) {
+        CHECK(GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES);
+        std::remove(p.c_str());
+    }
+    c.onRecorded = nullptr;}
 
 void webSocket() {
     engine::Engine e(48000.0, 256);

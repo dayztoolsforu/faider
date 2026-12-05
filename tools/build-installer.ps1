@@ -106,6 +106,8 @@ $licences = [ordered]@{
     'WebRTC patent grant.txt'         = Join-Path $deps 'webrtc_apm_src-src\webrtc\PATENTS'
     'Abseil (Apache-2.0).txt'         = Join-Path $deps 'abseil-src\LICENSE'
     'OpenVR (BSD-3-Clause).txt'       = Join-Path $deps 'openvr-2.18.4\LICENSE'
+    'FLAC (BSD-3-Clause).txt'         = Join-Path $deps 'juce-src\modules\juce_audio_formats\codecs\flac\Flac Licence.txt'
+    'Ogg Vorbis (BSD-3-Clause).txt'   = Join-Path $deps 'juce-src\modules\juce_audio_formats\codecs\oggvorbis\Ogg Vorbis Licence.txt'
 }
 foreach ($name in $licences.Keys) {
     if (-not (Test-Path $licences[$name])) { throw "Licence missing: $($licences[$name])" }

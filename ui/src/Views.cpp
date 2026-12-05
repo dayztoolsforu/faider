@@ -1,4 +1,5 @@
 #include "Views.h"
+#include "Encode.h"
 
 #include "Hotkeys.h"
 #include "Language.h"
@@ -4747,6 +4748,37 @@ void AppsView::resized() {
 void AppsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 SettingsView::SettingsView() {
+    // Recording: the format recordings end up in (WAV while recording), and where ffmpeg is.
+    recordLabel_.setText(TRANS("Recording format"), dontSendNotification);
+    ffmpegLabel_.setText("FFmpeg", dontSendNotification);
+    ffmpegState_.setColour(Label::textColourId, colours::dim);
+    ffmpegState_.setMinimumHorizontalScale(0.6f);
+    for (size_t i = 0; i < encode::formats().size(); ++i) recordFormat_.addItem(encode::formats()[i].label, static_cast<int>(i) + 1);
+    {
+        const auto* f = encode::find(settings::get("recordFormat", "wav"));
+        recordFormat_.setSelectedId(f ? static_cast<int>(f - encode::formats().data()) + 1 : 1, dontSendNotification);
+    }
+    recordFormat_.onChange = [this] {
+        const int i = recordFormat_.getSelectedId() - 1;
+        if (i >= 0) settings::set("recordFormat", String(encode::formats()[static_cast<size_t>(i)].id));
+    };
+    pickFfmpeg_.setButtonText(TRANS("Pick..."));
+    pickFfmpeg_.onClick = [this] {
+        chooser_ = std::make_unique<FileChooser>("ffmpeg.exe", File(), "ffmpeg.exe");
+        chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser& fc) {
+            if (fc.getResult().existsAsFile()) settings::set("ffmpeg", fc.getResult().getFullPathName());
+            showFfmpeg();
+        });
+    };
+    pathFfmpeg_.setButtonText(TRANS("Use PATH"));
+    pathFfmpeg_.onClick = [this] {
+        settings::set("ffmpeg", String());
+        showFfmpeg();
+    };
+    for (Component* c : std::initializer_list<Component*>{&recordLabel_, &recordFormat_, &ffmpegLabel_, &ffmpegState_, &pickFfmpeg_, &pathFfmpeg_})
+        addAndMakeVisible(c);
+    showFfmpeg();
+
     languageLabel_.setText(TRANS("Language"), dontSendNotification);
     keptLabel_.setText(TRANS("Settings file"), dontSendNotification);
     for (Label* l : {&note_, &kept_}) l->setColour(Label::textColourId, colours::dim);
@@ -4876,6 +4908,22 @@ void SettingsView::resized() {
     unboost_.setBounds(row.removeFromLeft(140));
     row.removeFromLeft(12);
     boostState_.setBounds(row);
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    recordLabel_.setBounds(row.removeFromLeft(160));
+    recordFormat_.setBounds(row.removeFromLeft(240));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    ffmpegLabel_.setBounds(row.removeFromLeft(160));
+    pathFfmpeg_.setBounds(row.removeFromRight(110));
+    row.removeFromRight(8);
+    pickFfmpeg_.setBounds(row.removeFromRight(90));
+    ffmpegState_.setBounds(row.withTrimmedRight(8));
+}
+
+void SettingsView::showFfmpeg() {
+    const File f = encode::ffmpeg();
+    ffmpegState_.setText(f == File() ? TRANS("Not found") : f.getFullPathName(), dontSendNotification);
 }
 
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
@@ -5246,6 +5294,8 @@ void MainComponent::openPalette() {
     add(TRANS("Pro"), "mode", [this] { mixer_.setSimple(false); });
     add(TRANS("Undo"), "", [this] { model_.undo(); });
     add(TRANS("Redo"), "", [this] { model_.redo(); });
+    add(TRANS("Record all"), "recording every strip multitrack", [this] { model_.run(Json{{"cmd", "recordAll"}}); });
+    add(TRANS("Stop all recordings"), "recording", [this] { model_.run(Json{{"cmd", "recordAllStop"}}); });
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
     for (const Json& s : scenes) {
         const std::string name = s.get<std::string>();

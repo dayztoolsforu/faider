@@ -1,6 +1,7 @@
 // Faider Console: the engine on this machine's devices, with the console window, and the same
 // control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
 
+#include "Encode.h"
 #include "EventLog.h"
 #include "Hotkeys.h"
 #include "Language.h"
@@ -214,6 +215,14 @@ public:
             if (d.present) presentDevices_.insert(d.name);
         devicesKnown_ = true;
         controller_->onGraphChanged = [this] { binder_->sync(); };
+        // A finished recording: into the format chosen (Settings > General), the WAV kept if that fails.
+        controller_->onRecorded = [this](uint32_t, const std::string& path) {
+            const String format = ui::settings::get("recordFormat", "wav");
+            if (format == "wav") return;
+            encoder_.convert(File(String::fromUTF8(path.c_str())), format, [this](File, String error) {
+                if (error.isNotEmpty() && main_) main_->notices().add("recording", TRANS("Recording kept as WAV") + ": " + error, true);
+            });
+        };
 
         // The plugins found before (any whose file has gone left out), then the last session.
         const size_t gone = control::loadPlugins(catalog_, pluginsFile().getFullPathName().toStdString());
@@ -606,6 +615,7 @@ private:
     int startTicks_ = 0, boostTicks_ = 0;
     windows::boost::Watch boostWatch_;
     std::set<std::string> presentDevices_;  // (for the connected / gone notices)
+    ui::encode::Queue encoder_;                 // recordings into the format chosen
     bool devicesKnown_ = false;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;

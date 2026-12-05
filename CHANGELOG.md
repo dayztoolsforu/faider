@@ -74,6 +74,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Recording format (Settings > General): WAV, FLAC, AIFF, OGG; MP3, AAC, Opus, ALAC with the user's
+  ffmpeg. Converted when a recording stops; the WAV kept if that fails. Record all / Stop all
+  recordings (`recordAll`, `recordAllStop`). FLAC and Ogg Vorbis licences in the installer.
 - Pad editor beside the pads: mode (one-shot, hold, loop), choke group, level, start and end, fades,
   hotkey (`padOptions`, `padRelease`; kept in the session). A stopped pad fades out.
 - Mix-minus and stems (Settings > Mix-minus, or an output's menu): a feed per guest without them,

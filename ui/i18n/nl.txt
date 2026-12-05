@@ -355,3 +355,6 @@ countries: nl be
 "Apps" = "Apps"
 "Add rule" = "Regel toevoegen"
 "No apps playing" = "Geen apps spelen"
+"Find" = "Zoeken"
+"Solo" = "Solo"
+"Unsolo" = "Solo uit"

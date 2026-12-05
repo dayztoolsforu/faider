@@ -873,12 +873,16 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(11, TRANS("Mix"));
         menu.addSeparator();
         menu.addItem(12, TRANS("Manual"));
+        PopupMenu::Item find(TRANS("Find"));  // (the palette)
+        find.itemID = 14;
+        find.shortcutKeyDescription = "Ctrl+K";
+        menu.addItem(find);
         menu.addSeparator();
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual", "apps"};
-            if (r > 0 && r < 14 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual", "apps", "find"};
+            if (r > 0 && r < 15 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -4524,6 +4528,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
             if (onWindow) onWindow(tool);
             return;
         }
+        if (tool == "find") return openPalette();
         openTool(tool);
     };
     mixer_.scanTool = plugins_.tool();
@@ -4532,6 +4537,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
         plugins_.scan();
     };
     addAndMakeVisible(mixer_);
+    addChildComponent(palette_);
     setWantsKeyboardFocus(true);
     status_.setColour(Label::textColourId, colours::dim);
     status_.setText(info_, dontSendNotification);
@@ -4585,13 +4591,152 @@ void MainComponent::resized() {
     auto b = getLocalBounds();
     status_.setBounds(b.removeFromBottom(24).reduced(8, 2));
     mixer_.setBounds(b);
+    const int rows = static_cast<int>(palette_.shown().size());
+    palette_.setBounds(Rectangle<int>(0, 0, std::min(560, getWidth() - 32), 48 + rows * 28).withCentre({getWidth() / 2, 0}).withY(60));
 }
 void MainComponent::paint(Graphics& g) { g.fillAll(colours::background); }
+
+// ---------------------------------------------------------------- Palette
+
+Palette::Palette() {
+    box_.setTextToShowWhenEmpty(TRANS("Find"), colours::dim);
+    box_.setFont(FontOptions(16.0f));
+    box_.addListener(this);
+    addAndMakeVisible(box_);
+    setWantsKeyboardFocus(false);
+    setVisible(false);
+}
+
+void Palette::open(std::vector<Item> items) {
+    items_ = std::move(items);
+    box_.clear();
+    filter();
+    setVisible(true);
+    toFront(false);
+    box_.grabKeyboardFocus();
+}
+
+void Palette::close() {
+    setVisible(false);
+    if (auto* p = getParentComponent()) p->grabKeyboardFocus();
+}
+
+void Palette::filter() {
+    const auto words = StringArray::fromTokens(box_.getText().toLowerCase(), " ", "");
+    shown_.clear();
+    for (size_t i = 0; i < items_.size() && shown_.size() < static_cast<size_t>(kMax); ++i) {
+        const String hay = (items_[i].title + " " + items_[i].words).toLowerCase();
+        bool all = true;
+        for (const auto& w : words) all &= w.isEmpty() || hay.contains(w);
+        if (all) shown_.push_back(i);
+    }
+    selected_ = 0;
+    if (auto* p = getParentComponent()) resized(), p->resized();
+    repaint();
+}
+
+void Palette::runSelected() {
+    if (selected_ < 0 || static_cast<size_t>(selected_) >= shown_.size()) return;
+    auto run = items_[shown_[static_cast<size_t>(selected_)]].run;
+    close();
+    if (run) run();
+}
+
+bool Palette::keyPressed(const KeyPress& key) {
+    if (key == KeyPress::downKey || key == KeyPress::upKey) {
+        const int n = static_cast<int>(shown_.size());
+        if (n > 0) selected_ = (selected_ + (key == KeyPress::downKey ? 1 : n - 1)) % n;
+        repaint();
+        return true;
+    }
+    return false;
+}
+
+void Palette::resized() { box_.setBounds(getLocalBounds().removeFromTop(40).reduced(6)); }
+
+void Palette::paint(Graphics& g) {
+    g.setColour(colours::panel);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
+    g.setColour(colours::line);
+    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 6.0f, 1.0f);
+    g.setFont(FontOptions(14.0f));
+    for (size_t r = 0; r < shown_.size(); ++r) {
+        const auto row = Rectangle<int>(0, 40 + static_cast<int>(r) * kRow, getWidth(), kRow).reduced(6, 1);
+        if (static_cast<int>(r) == selected_) {
+            g.setColour(colours::raised);
+            g.fillRoundedRectangle(row.toFloat(), 4.0f);
+        }
+        g.setColour(colours::text);
+        g.drawText(items_[shown_[r]].title, row.reduced(8, 0), Justification::centredLeft);
+    }
+}
+
+void Palette::mouseUp(const MouseEvent& e) {
+    const int r = (e.y - 40) / kRow;
+    if (e.y >= 40 && r >= 0 && static_cast<size_t>(r) < shown_.size()) {
+        selected_ = r;
+        runSelected();
+    }
+}
+
+void MainComponent::openPalette() {
+    std::vector<Palette::Item> items;
+    auto add = [&](const String& title, const String& words, std::function<void()> run) { items.push_back({title, words, std::move(run)}); };
+    const String settingsWord = TRANS("Settings");
+    struct Page {
+        const char* id;
+        String title;
+        const char* words;
+    };
+    for (const Page& p : {Page{"general", TRANS("General"), "language settings file warn muted talking"},
+                          Page{"audio", TRANS("Audio"), "clock asio buffer rate sample built-in streams drift vb-cable cable restart"},
+                          Page{"devices", TRANS("Devices"), "volume mute default format sync rate sample windows"},
+                          Page{"plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders"},
+                          Page{"midi", TRANS("MIDI"), "controller learn mapping"},
+                          Page{"hotkeys", TRANS("Hotkeys"), "keys keyboard push to talk global"},
+                          Page{"automation", TRANS("Automation"), "osc obs tablet websocket rules port"},
+                          Page{"macros", TRANS("Macros"), "triggers steps"},
+                          Page{"apps", TRANS("Apps"), "app rules program discord spotify game"},
+                          Page{"mix", TRANS("Mix"), "save history sessions autosave versions"}})
+        add(settingsWord + ": " + p.title, p.words, [this, id = String(p.id)] { openTool(id); });
+    add(TRANS("Mini mixer"), "tray window", [this] { if (onWindow) onWindow("mini"); });
+    add(TRANS("Overlay"), "game window", [this] { if (onWindow) onWindow("overlay"); });
+    add(TRANS("Manual"), "help guide", [] { URL(kManualUrl).launchInDefaultBrowser(); });
+    add(TRANS("Simple"), "mode", [this] { mixer_.setSimple(true); });
+    add(TRANS("Pro"), "mode", [this] { mixer_.setSimple(false); });
+    add(TRANS("Undo"), "", [this] { model_.undo(); });
+    add(TRANS("Redo"), "", [this] { model_.redo(); });
+    const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
+    for (const Json& s : scenes) {
+        const std::string name = s.get<std::string>();
+        add(TRANS("Scene") + ": " + String::fromUTF8(name.c_str()), "recall", [this, name] { model_.run(Json{{"cmd", "sceneRecall"}, {"name", name}}); });
+    }
+    const Json macros = model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array());
+    for (const Json& m : macros) {
+        const std::string name = m.value("name", "");
+        add(TRANS("Macro") + ": " + String::fromUTF8(name.c_str()), "run", [this, name] { model_.run(Json{{"cmd", "macroRun"}, {"name", name}}); });
+    }
+    for (const char* kind : {"channel", "bus", "output"})
+        for (const Json& n : model_.nodes(kind)) {
+            const uint32_t id = n["id"];
+            const String name = String::fromUTF8(n["name"].get<std::string>().c_str());
+            const bool muted = n.value("muted", false), solo = n.value("solo", false), on = n.value("active", true);
+            add((muted ? TRANS("Unmute") : TRANS("Mute")) + ": " + name, "strip", [this, id, muted] { model_.run(Json{{"cmd", "setMute"}, {"node", id}, {"muted", !muted}}); });
+            add((solo ? TRANS("Unsolo") : TRANS("Solo")) + ": " + name, "strip", [this, id, solo] { model_.run(Json{{"cmd", "setSolo"}, {"node", id}, {"solo", !solo}}); });
+            add((on ? TRANS("Switch off") : TRANS("Switch on")) + ": " + name, "strip active", [this, id, on] { model_.run(Json{{"cmd", "setActive"}, {"node", id}, {"active", !on}}); });
+        }
+    palette_.open(std::move(items));
+    resized();
+}
 
 bool MainComponent::keyPressed(const KeyPress& key) {
     const auto mods = key.getModifiers();
     if (!mods.isCommandDown()) return false;
     const int code = key.getKeyCode();
+    if (code == 'K' || code == 'k' || ((code == 'P' || code == 'p') && mods.isShiftDown())) {
+        openPalette();
+        return true;
+    }
     if ((code == 'Z' || code == 'z') && !mods.isShiftDown()) {
         model_.undo();
         return true;

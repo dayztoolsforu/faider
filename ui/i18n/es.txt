@@ -355,3 +355,6 @@ countries: es mx ar co cl pe
 "Apps" = "Apps"
 "Add rule" = "Añadir regla"
 "No apps playing" = "Ninguna app suena"
+"Find" = "Buscar"
+"Solo" = "Solo"
+"Unsolo" = "Quitar solo"

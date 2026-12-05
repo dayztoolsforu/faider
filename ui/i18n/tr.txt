@@ -355,3 +355,6 @@ countries: tr
 "Apps" = "Uygulamalar"
 "Add rule" = "Kural ekle"
 "No apps playing" = "Çalan uygulama yok"
+"Find" = "Bul"
+"Solo" = "Solo"
+"Unsolo" = "Soloyu kapat"

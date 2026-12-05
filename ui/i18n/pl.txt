@@ -355,3 +355,6 @@ countries: pl
 "Apps" = "Aplikacje"
 "Add rule" = "Dodaj regułę"
 "No apps playing" = "Żadna aplikacja nie gra"
+"Find" = "Znajdź"
+"Solo" = "Solo"
+"Unsolo" = "Wyłącz solo"

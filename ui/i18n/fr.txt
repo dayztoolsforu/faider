@@ -355,3 +355,6 @@ countries: fr be ca ch
 "Apps" = "Applis"
 "Add rule" = "Ajouter une règle"
 "No apps playing" = "Aucune appli ne joue"
+"Find" = "Rechercher"
+"Solo" = "Solo"
+"Unsolo" = "Retirer le solo"

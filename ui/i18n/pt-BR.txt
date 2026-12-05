@@ -355,3 +355,6 @@ countries: br pt
 "Apps" = "Apps"
 "Add rule" = "Adicionar regra"
 "No apps playing" = "Nenhum app tocando"
+"Find" = "Buscar"
+"Solo" = "Solo"
+"Unsolo" = "Tirar solo"

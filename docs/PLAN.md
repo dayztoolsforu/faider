@@ -219,7 +219,7 @@ the rest in order.
      17i. Control-surface templates (TouchOSC / Open Stage Control from the mix). *(skipped for now:
      neither format could be verified; the user may supply a sample session later)*
 5. **Setup and everyday use**
-   - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. 18c. Notices.
+   - 18a. SETUP and PRE-FLIGHT. 18b. Command palette and settings search. *(done)* 18c. Notices.
      18d. Tray, mini mixer and in-game overlay. *(first)* 18e. Looks (zoom), start with Windows,
      Windows audio boost. 18f. Runs with user rights.
      18g. Simple and Pro modes on the desk (user's choice, 2026-11-29; mockups in the "Faider

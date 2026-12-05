@@ -355,3 +355,6 @@ countries: de at ch
 "Apps" = "Apps"
 "Add rule" = "Regel hinzufügen"
 "No apps playing" = "Keine Apps spielen"
+"Find" = "Suchen"
+"Solo" = "Solo"
+"Unsolo" = "Solo aus"

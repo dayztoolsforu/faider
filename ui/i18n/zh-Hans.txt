@@ -355,3 +355,6 @@ countries: cn sg
 "Apps" = "应用"
 "Add rule" = "添加规则"
 "No apps playing" = "没有正在播放的应用"
+"Find" = "查找"
+"Solo" = "独奏"
+"Unsolo" = "取消独奏"

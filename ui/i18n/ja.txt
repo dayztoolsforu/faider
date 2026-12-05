@@ -355,3 +355,6 @@ countries: ja
 "Apps" = "アプリ"
 "Add rule" = "ルールを追加"
 "No apps playing" = "再生中のアプリなし"
+"Find" = "検索"
+"Solo" = "ソロ"
+"Unsolo" = "ソロ解除"

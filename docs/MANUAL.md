@@ -96,6 +96,10 @@ Right-click a strip.
 
 **Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI, OSC and OBS settings.
 
+### Find
+
+**Ctrl+K** (or **Tools > Find**) opens a box at the top of the desk. Type a few words and press **Enter**: a settings page by what's on it ("sample rate", "push to talk", "osc"), a scene or macro by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. **Up** and **Down** choose; **Esc** closes it.
+
 ## Simple and Pro
 
 The switch at the top left. **Pro** is the whole desk. **Simple** keeps the same desk and wires with less on each strip. Faider remembers the mode.

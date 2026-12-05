@@ -355,3 +355,6 @@ countries: it ch
 "Apps" = "App"
 "Add rule" = "Aggiungi regola"
 "No apps playing" = "Nessuna app in riproduzione"
+"Find" = "Cerca"
+"Solo" = "Solo"
+"Unsolo" = "Togli solo"

@@ -67,6 +67,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Find (Ctrl+K, Tools > Find): settings pages by what's on them, scenes, macros, strips (mute,
+  solo, switch off), Simple/Pro, undo and redo.
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the
   routes drawn as squared-off wires, each on a track of its own above the strips. Click a source (or
   a strip's output jack), then a strip, to connect or disconnect them. Sources can go straight into

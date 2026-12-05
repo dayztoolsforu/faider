@@ -355,3 +355,6 @@ countries: ko
 "Apps" = "앱"
 "Add rule" = "규칙 추가"
 "No apps playing" = "재생 중인 앱 없음"
+"Find" = "찾기"
+"Solo" = "솔로"
+"Unsolo" = "솔로 해제"

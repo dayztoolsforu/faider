@@ -436,6 +436,23 @@ void console() {
         CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
     }
 
+    // Find (Ctrl+K): a settings page by what's on it; Enter opens it and the palette closes.
+    {
+        CHECK(main.keyPressed(KeyPress('k', ModifierKeys::commandModifier, 0)));
+        auto& p = main.palette();
+        CHECK(p.isVisible() && p.shown().size() > 5);
+        p.search("sync rate");
+        CHECK(p.shown().size() == 1 && p.item(p.shown()[0]).title.contains("Devices"));
+        p.runSelected();
+        CHECK(!p.isVisible() && main.settingsPanel().page() == "devices");
+        main.openPalette();
+        p.search("no such thing at all");
+        CHECK(p.shown().empty());
+        p.runSelected();  // (nothing to run)
+        main.palette().close();
+        CHECK(!p.isVisible());
+    }
+
     // Hotkeys: added from the page, the key set by pressing it (one without Ctrl, Alt or an F key
     // refused), its action and strip chosen; the controller has it all.
     {

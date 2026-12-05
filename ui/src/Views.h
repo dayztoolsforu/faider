@@ -802,6 +802,43 @@ private:
     juce::String current_;
     juce::Label missing_;
 };
+// Find (Ctrl+K): type, then Enter. Every settings page (by what's on it), the console's windows,
+// Simple/Pro, undo and redo, scenes, macros, and muting, soloing or switching off any strip.
+class Palette : public juce::Component, private juce::TextEditor::Listener {
+public:
+    struct Item {
+        juce::String title, words;  // what it says; what else finds it
+        std::function<void()> run;
+    };
+    Palette();
+    void open(std::vector<Item> items);
+    void close();
+    // What's listed for the text typed now (all its words found in an item's title or words).
+    const std::vector<size_t>& shown() const { return shown_; }
+    const Item& item(size_t i) const { return items_[i]; }
+    juce::TextEditor& box() { return box_; }
+    void search(const juce::String& text) {  // (as typed, at once)
+        box_.setText(text, false);
+        filter();
+    }
+    void runSelected();  // (Enter)
+    bool keyPressed(const juce::KeyPress&) override;
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseUp(const juce::MouseEvent&) override;
+
+private:
+    void textEditorTextChanged(juce::TextEditor&) override { filter(); }
+    void textEditorReturnKeyPressed(juce::TextEditor&) override { runSelected(); }
+    void textEditorEscapeKeyPressed(juce::TextEditor&) override { close(); }
+    void filter();
+    static constexpr int kRow = 28, kMax = 12;
+    juce::TextEditor box_;
+    std::vector<Item> items_;
+    std::vector<size_t> shown_;
+    int selected_ = 0;
+};
+
 // The console's window: the desk, and a status line. The tools open in windows of their own.
 class MainComponent : public juce::Component, private juce::ChangeListener {
 public:
@@ -809,8 +846,10 @@ public:
     ~MainComponent() override;
     void resized() override;
     void paint(juce::Graphics&) override;
-    // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo.
+    // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+K find.
     bool keyPressed(const juce::KeyPress&) override;
+    void openPalette();
+    Palette& palette() { return palette_; }
     MixerView& mixer() { return mixer_; }
     Editors& editors() { return editors_; }
     DevicesView& devices() { return devices_; }
@@ -857,6 +896,7 @@ private:
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;
+    Palette palette_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};
 };

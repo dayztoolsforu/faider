@@ -469,3 +469,6 @@ countries: nl be
 "Use PATH" = "PATH gebruiken"
 "Pick..." = "Kiezen..."
 "Not found" = "Niet gevonden"
+"Instant replay" = "Direct terugspelen"
+"Save instant replay" = "Direct terugspelen opslaan"
+"From replay" = "Uit terugspelen"

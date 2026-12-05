@@ -90,10 +90,12 @@ EngineError Engine::attachOutput(NodeId node, std::shared_ptr<OutputPort> port) 
     return EngineError::None;
 }
 
-EngineError Engine::setTap(NodeId node, std::shared_ptr<OutputPort> tap) {
+EngineError Engine::setTap(NodeId node, std::shared_ptr<OutputPort> tap, size_t slot) {
     if (!graph_.find(node)) return EngineError::UnknownNode;
-    if (tap) taps_[node.value] = std::move(tap);
-    else taps_.erase(node.value);
+    if (slot >= kTapSlots) return EngineError::UnknownNode;
+    auto& slots = taps_[node.value];
+    slots[slot] = std::move(tap);
+    if (std::none_of(slots.begin(), slots.end(), [](const auto& t) { return t != nullptr; })) taps_.erase(node.value);
     publish();
     return EngineError::None;
 }
@@ -277,7 +279,7 @@ void Engine::publish() {
         if (auto it = outputs_.find(ps.id.value); it != outputs_.end()) step.output = it->second;
         if (auto it = states_.find(ps.id.value); it != states_.end()) step.state = it->second;
         if (auto it = sourceLevels_.find(ps.id.value); it != sourceLevels_.end()) step.state = it->second;
-        if (auto it = taps_.find(ps.id.value); it != taps_.end()) step.tap = it->second;
+        if (auto it = taps_.find(ps.id.value); it != taps_.end()) step.taps = it->second;
         for (const graph::PlanInput& in : ps.inputs) {
             const graph::PlanStep& from = program->plan.steps[in.step];
             const auto key = std::make_pair(from.id.value, ps.id.value);
@@ -352,7 +354,8 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
                     for (uint32_t i = 0; i < frames; ++i) side[c & 1] = std::max(side[c & 1], std::fabs(step.channels[c][i]));
                 storeLevels(*st, side, channels, frames);
             }
-            if (step.tap) step.tap->write(step.channels.data(), channels, frames);
+            for (const auto& t : step.taps)
+                if (t) t->write(step.channels.data(), channels, frames);
             continue;
         }
 
@@ -415,7 +418,8 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
             storeLevels(*st, side, channels, frames);
             if (st->loudness) st->loudness->process(step.channels.data(), frames);
         }
-        if (step.tap) step.tap->write(step.channels.data(), channels, frames);
+        for (const auto& t : step.taps)
+            if (t) t->write(step.channels.data(), channels, frames);
         if (ps.kind == graph::NodeKind::Output && step.output) step.output->write(step.channels.data(), channels, frames);
     }
 }

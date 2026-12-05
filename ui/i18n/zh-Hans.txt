@@ -469,3 +469,6 @@ countries: cn sg
 "Use PATH" = "使用 PATH"
 "Pick..." = "选择..."
 "Not found" = "未找到"
+"Instant replay" = "即时回放"
+"Save instant replay" = "保存即时回放"
+"From replay" = "来自回放"

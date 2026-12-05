@@ -143,6 +143,7 @@ Click a pad to play it; right-click to load a file or stop it. The pad last clic
 | Start, End | The part of the file it plays |
 | Fade in, Fade out | 0-5 s. The fade out is also used when the pad is stopped |
 | Hotkey | Click, then press the keys (Ctrl, Alt or an F key) |
+| From replay | What instant replay has kept becomes the pad's sound (a WAV in `Music\Faider`) |
 
 ### Combinators
 
@@ -205,6 +206,8 @@ Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
 **Recording format** in Settings > General: WAV, FLAC, AIFF or OGG Vorbis, or with ffmpeg MP3, AAC (M4A), Opus or ALAC (M4A). Faider records WAV, then converts the file when the recording stops and removes the WAV. If that fails, the WAV is kept and a notice says why. ffmpeg isn't included: install it (for example `winget install ffmpeg`), then Faider finds it on the PATH, or use **Pick...** to choose `ffmpeg.exe`.
 
+**Instant replay.** On a strip's menu, **Instant replay** keeps the last 30 s, 1, 2 or 5 minutes of that strip (one strip at a time), without writing anything until you ask. **Save instant replay** (on the same menu, in Find, or a hotkey) writes it to `Music\Faider` in the recording format. A recording can run on the same strip at the same time.
+
 ## Hotkeys, tray and overlay
 
 ### Hotkeys
@@ -218,6 +221,7 @@ Settings > Hotkeys. They work system-wide, even while a game has focus. **Add ho
 | Hold to mute | The strip is muted while the key is held |
 | Scene, Pad, Macro | Recalls a scene, plays a pad, runs a macro |
 | Overlay, Mini mixer | Shows or hides them |
+| Save instant replay | Saves what instant replay has kept |
 
 A combination another app already owns is marked **In use**.
 
@@ -454,7 +458,7 @@ That `apply` succeeds whole or changes nothing.
 | Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `rateSync`, `setRateSync`, `apps` |
 | Mix | `session`, `loadSession`, `setup`, `preflight` |
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
-| Recording | `record`, `recordStop`, `recordings`, `recordAll`, `recordAllStop` |
+| Recording | `record`, `recordStop`, `recordings`, `recordAll`, `recordAllStop`, `replayArm`, `replayDisarm`, `replay`, `replaySave`, `replayToPad` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padRelease`, `padOptions`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |

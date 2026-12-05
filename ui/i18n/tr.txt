@@ -469,3 +469,6 @@ countries: tr
 "Use PATH" = "PATH kullan"
 "Pick..." = "Seç..."
 "Not found" = "Bulunamadı"
+"Instant replay" = "Anında tekrar"
+"Save instant replay" = "Anında tekrarı kaydet"
+"From replay" = "Tekrardan"

@@ -469,3 +469,6 @@ countries: ja
 "Use PATH" = "PATHを使用"
 "Pick..." = "選択..."
 "Not found" = "見つかりません"
+"Instant replay" = "インスタントリプレイ"
+"Save instant replay" = "インスタントリプレイを保存"
+"From replay" = "リプレイから"

@@ -144,4 +144,69 @@ void Recorder::stop() {
     running_ = false;
 }
 
+// ---------------------------------------------------------------- instant replay
+
+ReplayBuffer::ReplayBuffer(uint32_t channels, double sampleRate, double seconds)
+    : channels_(std::max<uint32_t>(1, channels)), rate_(sampleRate), seconds_(seconds),
+      capacity_(static_cast<size_t>((seconds + 2.0) * sampleRate)), ring_(capacity_ * channels_, 0.0f) {}
+
+void ReplayBuffer::write(const float* const* ch, uint32_t numChannels, uint32_t frames) noexcept {
+    if (numChannels == 0) return;
+    const uint64_t w = written_.load(std::memory_order_relaxed);
+    for (uint32_t i = 0; i < frames; ++i) {
+        float* frame = &ring_[((w + i) % capacity_) * channels_];
+        for (uint32_t c = 0; c < channels_; ++c) frame[c] = ch[std::min(c, numChannels - 1)][i];
+    }
+    written_.store(w + frames, std::memory_order_release);
+}
+
+double ReplayBuffer::filled() const {
+    return std::min(seconds_, static_cast<double>(written_.load(std::memory_order_acquire)) / rate_);
+}
+
+bool ReplayBuffer::save(const std::string& path, double& savedSeconds, std::string& error) const {
+    const uint64_t w = written_.load(std::memory_order_acquire);
+    const uint64_t keep = std::min<uint64_t>(w, static_cast<uint64_t>(seconds_ * rate_));
+    if (keep == 0) {
+        error = "nothing kept yet";
+        return false;
+    }
+    std::vector<float> data(static_cast<size_t>(keep) * channels_);
+    for (uint64_t i = 0; i < keep; ++i) {
+        const float* frame = &ring_[((w - keep + i) % capacity_) * channels_];
+        std::copy(frame, frame + channels_, &data[static_cast<size_t>(i) * channels_]);
+    }
+    std::FILE* f = openForWriting(path);
+    if (!f) {
+        error = "couldn't write " + path;
+        return false;
+    }
+    const auto blockAlign = static_cast<uint16_t>(channels_ * 4);
+    const uint64_t dataBytes = keep * blockAlign;
+    std::fwrite("RIFF", 1, 4, f);
+    put32(f, static_cast<uint32_t>(kHeader - 8 + dataBytes));
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    put32(f, 18);
+    put16(f, 3);  // IEEE float
+    put16(f, static_cast<uint16_t>(channels_));
+    put32(f, static_cast<uint32_t>(rate_));
+    put32(f, static_cast<uint32_t>(rate_) * blockAlign);
+    put16(f, blockAlign);
+    put16(f, 32);
+    put16(f, 0);
+    std::fwrite("fact", 1, 4, f);
+    put32(f, 4);
+    put32(f, static_cast<uint32_t>(keep));
+    std::fwrite("data", 1, 4, f);
+    put32(f, static_cast<uint32_t>(dataBytes));
+    const bool ok = std::fwrite(data.data(), 4, data.size(), f) == data.size();
+    std::fclose(f);
+    if (!ok) {
+        error = "couldn't write all of " + path;
+        return false;
+    }
+    savedSeconds = static_cast<double>(keep) / rate_;
+    return true;
+}
+
 }  // namespace faider::engine

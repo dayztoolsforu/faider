@@ -69,6 +69,9 @@
 //       a node's sound (after its fader) to a 32-bit float WAV (no path: the record folder)
 //   {"cmd":"recordAll"} / {"cmd":"recordAllStop"}: every channel, bus and output not recording yet, to
 //       the record folder; every recording stopped
+//   {"cmd":"replayArm","node":N,"seconds":S} / {"cmd":"replayDisarm"} / {"cmd":"replay"}: instant replay,
+//       the last S seconds (5-600) of one strip kept / {"cmd":"replaySave","path":P} (no path: the record
+//       folder) / {"cmd":"replayToPad","node":PADS,"pad":I}: saved as that pad's sound
 //   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
@@ -242,6 +245,8 @@ private:
     void glideStep();
     std::map<std::string, Json> scenes_;
     std::map<uint32_t, std::shared_ptr<engine::Recorder>> recordings_;
+    uint32_t replayNode_ = 0;  // instant replay's strip (one at a time), and what it keeps
+    std::shared_ptr<engine::ReplayBuffer> replay_;
     engine::AudioOpener opener_;
     std::function<Json()> appLister_;
     std::map<uint32_t, std::shared_ptr<engine::PadPlayer>> pads_;

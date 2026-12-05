@@ -469,3 +469,6 @@ countries: de at ch
 "Use PATH" = "PATH verwenden"
 "Pick..." = "Wählen..."
 "Not found" = "Nicht gefunden"
+"Instant replay" = "Sofortwiedergabe"
+"Save instant replay" = "Sofortwiedergabe speichern"
+"From replay" = "Aus Wiedergabe"

@@ -469,3 +469,6 @@ countries: it ch
 "Use PATH" = "Usa PATH"
 "Pick..." = "Scegli..."
 "Not found" = "Non trovato"
+"Instant replay" = "Replay istantaneo"
+"Save instant replay" = "Salva replay istantaneo"
+"From replay" = "Dal replay"

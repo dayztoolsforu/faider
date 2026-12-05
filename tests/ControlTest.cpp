@@ -1029,7 +1029,55 @@ void recording() {
         CHECK(GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES);
         std::remove(p.c_str());
     }
-    c.onRecorded = nullptr;}
+    c.onRecorded = nullptr;
+    // Instant replay: the last 5 s of a strip kept while a recording runs on it too (two taps);
+    // after 8 s, saving writes exactly 5 s; it's in the session and armed again from it.
+    CHECK(c.handle(Json{{"cmd", "replaySave"}})["ok"] == false);  // (not on)
+    CHECK(c.handle(Json{{"cmd", "replayArm"}, {"node", 10}, {"seconds", 2}})["ok"] == false);
+    ok(c, {{"cmd", "replayArm"}, {"node", 10}, {"seconds", 5}});
+    const std::string both = std::string(temp) + "faider-record-both.wav";
+    ok(c, {{"cmd", "record"}, {"node", 10}, {"path", both}});
+    for (int i = 0; i < 1500; ++i) e.process(256);  // (8 s)
+    Json replay = ok(c, {{"cmd", "replay"}});
+    CHECK(replay["armed"] == true && replay["node"] == 10 && replay["filled"] == 5.0);
+    std::vector<std::string> saved;
+    c.onRecorded = [&](uint32_t, const std::string& p) { saved.push_back(p); };
+    const Json r5 = ok(c, {{"cmd", "replaySave"}});
+    CHECK(r5["seconds"] == 5.0 && saved.size() == 1 && saved[0] == r5["path"].get<std::string>());
+    {  // (faster than real time here: what the disk thread missed is counted as dropped)
+        const Json st = ok(c, {{"cmd", "recordStop"}, {"node", 10}});
+        CHECK(std::fabs(st["seconds"].get<double>() + st["dropped"].get<double>() / 48000.0 - 8.0) < 0.01);
+    }
+    {
+        std::FILE* rf = nullptr;
+        fopen_s(&rf, r5["path"].get<std::string>().c_str(), "rb");
+        CHECK(rf != nullptr);
+        if (rf) {
+            std::fseek(rf, 0, SEEK_END);
+            CHECK(std::ftell(rf) == 58 + 5 * 48000 * 8);
+            std::fseek(rf, 58, SEEK_SET);
+            float v = 0.0f;
+            std::fread(&v, 4, 1, rf);
+            std::fclose(rf);
+            CHECK(v == 0.25f);
+        }
+    }
+    std::remove(r5["path"].get<std::string>().c_str());
+    std::remove(both.c_str());
+    c.onRecorded = nullptr;
+    const Json withReplay = c.session();
+    CHECK(withReplay["replay"]["node"] == 10 && withReplay["replay"]["seconds"] == 5.0);
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(withReplay).empty());
+        const Json again = ok(c2, {{"cmd", "replay"}});
+        CHECK(again["armed"] == true && again["node"] == 10 && again["filled"] == 0.0);
+    }
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "ctrl + F9"}, {"action", "replay"}}}});
+    ok(c, {{"cmd", "replayDisarm"}});
+    CHECK(ok(c, {{"cmd", "replay"}})["armed"] == false && c.handle(Json{{"cmd", "replaySave"}})["ok"] == false);
+}
 
 void webSocket() {
     engine::Engine e(48000.0, 256);

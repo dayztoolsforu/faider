@@ -469,3 +469,6 @@ countries: pl
 "Use PATH" = "Użyj PATH"
 "Pick..." = "Wybierz..."
 "Not found" = "Nie znaleziono"
+"Instant replay" = "Natychmiastowa powtórka"
+"Save instant replay" = "Zapisz natychmiastową powtórkę"
+"From replay" = "Z powtórki"

@@ -74,6 +74,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Instant replay: a strip's last 30 s to 5 min kept (Instant replay on its menu); saved on request, by
+  hotkey or as a pad's sound (`replayArm`, `replaySave`, `replayToPad`). Two taps per node, so a
+  recording runs alongside.
 - Recording format (Settings > General): WAV, FLAC, AIFF, OGG; MP3, AAC, Opus, ALAC with the user's
   ffmpeg. Converted when a recording stops; the WAV kept if that fails. Record all / Stop all
   recordings (`recordAll`, `recordAllStop`). FLAC and Ogg Vorbis licences in the installer.

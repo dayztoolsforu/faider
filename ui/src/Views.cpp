@@ -1059,6 +1059,18 @@ void MixerView::showStripMenu(uint32_t node) {
         if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
         if (kind == "output") menu.addItem(12, TRANS("Mix-minus and stems..."));
         if (kind == "output") menu.addItem(13, TRANS("Headphone EQ..."));
+        {  // Instant replay: the last while of this strip kept, saved on request.
+            const Json replay = model_.controller().handle(Json{{"cmd", "replay"}});
+            const bool here = replay.value("armed", false) && replay.value("node", 0u) == node;
+            const double keeps = here ? replay.value("seconds", 0.0) : 0.0;
+            PopupMenu instant;
+            instant.addItem(4000, TRANS("Off"), true, !here);
+            const std::pair<int, String> lengths[] = {{30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"}};
+            for (const auto& [sec, label] : lengths) instant.addItem(4000 + sec, label, true, here && keeps == sec);
+            instant.addSeparator();
+            instant.addItem(4999, TRANS("Save instant replay"), here);
+            menu.addSubMenu(TRANS("Instant replay"), instant);
+        }
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
         menu.addItem(9, n->value("active", true) ? TRANS("Switch off") : TRANS("Switch on"));
         menu.addItem(10, TRANS("Space after"), true, n->value("spacer", false));
@@ -1089,6 +1101,12 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.run(Json{{"cmd", "loudnessReset"}, {"node", node}});
         } else if (r == 5) {
             model_.clearKey(node);
+        } else if (r == 4999) {
+            model_.run(Json{{"cmd", "replaySave"}});
+        } else if (r == 4000) {
+            model_.run(Json{{"cmd", "replayDisarm"}});
+        } else if (r > 4000 && r < 4999) {
+            model_.run(Json{{"cmd", "replayArm"}, {"node", node}, {"seconds", r - 4000}});
         } else if (r == 11) {
             model_.run(Json{{"cmd", "combinatorPath"}, {"node", node}});
         } else if (r == 12) {
@@ -2702,7 +2720,16 @@ PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source)
         grabKeyboardFocus();
     };
     keyStatus_.setColour(Label::textColourId, colours::dim);
-    for (Component* c : std::initializer_list<Component*>{&editTitle_, &hotkey_, &keyStatus_}) addAndMakeVisible(c);
+    fromReplay_.setButtonText(TRANS("From replay"));
+    fromReplay_.onClick = [this] {
+        if (selected_ < 0) return;
+        const auto pad = static_cast<uint32_t>(selected_);
+        const std::string error = model_.run(Json{{"cmd", "replayToPad"}, {"node", node()}, {"pad", pad}});
+        keyStatus_.setText(String::fromUTF8(error.c_str()), dontSendNotification);
+        refresh();
+        if (error.empty()) selectPad(pad);
+    };
+    for (Component* c : std::initializer_list<Component*>{&editTitle_, &hotkey_, &keyStatus_, &fromReplay_}) addAndMakeVisible(c);
     setWantsKeyboardFocus(true);
 
     model_.addChangeListener(this);
@@ -2745,6 +2772,7 @@ void PadsView::selectPad(uint32_t pad) {
     for (Component* c : std::initializer_list<Component*>{&mode_, &choke_, &level_, &start_, &end_, &fadeIn_, &fadeOut_, &hotkey_})
         c->setEnabled(!info.is_null());
     keyStatus_.setText({}, dontSendNotification);
+    fromReplay_.setEnabled(model_.controller().handle(Json{{"cmd", "replay"}}).value("armed", false));
     showHotkey();
 }
 
@@ -2831,7 +2859,10 @@ void PadsView::resized() {
         control->setBounds(row.reduced(0, 3));
     }
     edit.removeFromTop(8);
-    hotkey_.setBounds(edit.removeFromTop(28).withWidth(160));
+    auto keys = edit.removeFromTop(28);
+    hotkey_.setBounds(keys.removeFromLeft(140));
+    keys.removeFromLeft(8);
+    fromReplay_.setBounds(keys.removeFromLeft(140));
     keyStatus_.setBounds(edit.removeFromTop(24));
 }
 void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
@@ -3160,7 +3191,7 @@ void AudioView::paint(Graphics& g) {
 // ---------------------------------------------------------------- HotkeysView
 
 namespace {
-const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini"};
+const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini", "replay"};
 String hotkeyActionName(const std::string& a) {
     if (a == "mute") return TRANS("Mute");
     if (a == "talk") return TRANS("Hold to talk");
@@ -3169,6 +3200,7 @@ String hotkeyActionName(const std::string& a) {
     if (a == "pad") return TRANS("Pad");
     if (a == "macro") return TRANS("Macro");
     if (a == "overlay") return TRANS("Overlay");
+    if (a == "replay") return TRANS("Save instant replay");
     return TRANS("Mini mixer");
 }
 }  // namespace
@@ -5296,6 +5328,7 @@ void MainComponent::openPalette() {
     add(TRANS("Redo"), "", [this] { model_.redo(); });
     add(TRANS("Record all"), "recording every strip multitrack", [this] { model_.run(Json{{"cmd", "recordAll"}}); });
     add(TRANS("Stop all recordings"), "recording", [this] { model_.run(Json{{"cmd", "recordAllStop"}}); });
+    add(TRANS("Save instant replay"), "replay recording", [this] { model_.run(Json{{"cmd", "replaySave"}}); });
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
     for (const Json& s : scenes) {
         const std::string name = s.get<std::string>();

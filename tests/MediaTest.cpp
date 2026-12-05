@@ -109,12 +109,29 @@ void players(const std::string& path) {
     std::printf("tape level %.3f, item %d at %.2f s\n", peak, status["current"].get<int>(), status["position"].get<double>());
     CHECK(peak > 0.4f && status["current"] == 0 && status["position"].get<double>() > 0.1);
 
+    // Instant replay of the tape channel, as pad 8's sound.
+    char temp[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    std::string folder(temp);
+    folder.pop_back();
+    c.setRecordFolder(folder);
+    CHECK(c.handle(Json{{"cmd", "replayArm"}, {"node", 11}, {"seconds", 30}})["ok"] == true);
+    for (int i = 0; i < 20; ++i) e.process(512);
+    const Json toPad = c.handle(Json{{"cmd", "replayToPad"}, {"node", 1}, {"pad", 7}});
+    CHECK(toPad["ok"] == true && std::fabs(toPad["seconds"].get<double>() - 20 * 512 / 48000.0) < 1e-6);
+    bool found = false;
+    const Json padList = c.handle(Json{{"cmd", "pads"}, {"node", 1}});
+    for (const Json& p : padList["pads"])
+        if (p["pad"] == 7) found = std::fabs(p["seconds"].get<double>() - 20 * 512 / 48000.0) < 1e-3;
+    CHECK(found);
+    c.handle(Json{{"cmd", "padLoad"}, {"node", 1}, {"pad", 7}, {"path", path}});  // (the temp file not kept in the session below)
+    std::remove(toPad["path"].get<std::string>().c_str());
     // The session keeps the pads' files and the playlist, and loads them again.
     engine::Engine e2(48000.0, 512);
     control::Controller c2(e2);
     c2.setAudioOpener(windows::openAudioFile);
     CHECK(c2.loadSession(c.session()).empty());
-    CHECK(c2.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"].size() == 1);
+    CHECK(c2.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"].size() == 2);  // (pads 4 and 8)
     CHECK(c2.handle(Json{{"cmd", "pads"}, {"node", 1}})["pads"][0]["options"] == set["options"]);
     CHECK(c2.handle(Json{{"cmd", "tape"}, {"node", 2}})["playlist"].size() == 1);
 }

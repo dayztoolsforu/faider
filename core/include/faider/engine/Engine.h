@@ -78,7 +78,7 @@ struct Program {
         std::shared_ptr<SourcePort> source;
         std::shared_ptr<OutputPort> output;
         std::shared_ptr<NodeState> state;  // null for a Source
-        std::shared_ptr<OutputPort> tap;   // a copy of what the node passes (after its fader), or null
+        std::array<std::shared_ptr<OutputPort>, 2> taps;  // copies of what the node passes (after its fader)
         std::vector<std::shared_ptr<DelayLine>> delays;  // one per plan input; null where no delay
     };
     std::vector<Step> steps;
@@ -110,8 +110,9 @@ public:
     EngineError attachSource(NodeId node, std::shared_ptr<SourcePort> port);
     EngineError attachOutput(NodeId node, std::shared_ptr<OutputPort> port);
     // A copy of any node's sound (after its fader; a source's as it comes in): a recorder, a meter.
-    // Null removes it.
-    EngineError setTap(NodeId node, std::shared_ptr<OutputPort> tap);
+    // Null removes it. Two slots each: 0 the recorder's, 1 instant replay's.
+    static constexpr size_t kTapSlots = 2;
+    EngineError setTap(NodeId node, std::shared_ptr<OutputPort> tap, size_t slot = 0);
     // Replaces a node's whole stack (built on the control thread). Its latency goes into the graph.
     EngineError setStack(NodeId node, std::shared_ptr<modifiers::Stack> stack);
     // The node's current stack, for reading (levels, parameters). Change it only through the queue.
@@ -184,7 +185,7 @@ private:
     std::map<uint32_t, std::shared_ptr<NodeState>> sourceLevels_;  // sources: only their level (no fader, pan or mute)
     std::map<uint32_t, std::shared_ptr<SourcePort>> sources_;
     std::map<uint32_t, std::shared_ptr<OutputPort>> outputs_;
-    std::map<uint32_t, std::shared_ptr<OutputPort>> taps_;
+    std::map<uint32_t, std::array<std::shared_ptr<OutputPort>, kTapSlots>> taps_;
     std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<DelayLine>> delays_;  // by (from, to)
     graph::Exchange<Program> programs_;
 

@@ -469,3 +469,6 @@ countries: fr be ca ch
 "Use PATH" = "Utiliser PATH"
 "Pick..." = "Choisir..."
 "Not found" = "Introuvable"
+"Instant replay" = "Relecture instantanée"
+"Save instant replay" = "Enregistrer la relecture instantanée"
+"From replay" = "Depuis la relecture"

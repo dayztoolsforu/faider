@@ -469,3 +469,6 @@ countries: se fi
 "Use PATH" = "Använd PATH"
 "Pick..." = "Välj..."
 "Not found" = "Hittades inte"
+"Instant replay" = "Direktrepris"
+"Save instant replay" = "Spara direktrepris"
+"From replay" = "Från repris"

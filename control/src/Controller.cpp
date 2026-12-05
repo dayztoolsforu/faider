@@ -622,7 +622,7 @@ Controller::Hotkey Controller::hotkeyOf(const Json& j) const {
     Hotkey h;
     h.key = field<std::string>(j, "key");
     h.action = field<std::string>(j, "action");
-    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini"};
+    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "macro", "overlay", "mini", "replay"};
     if (std::none_of(std::begin(actions), std::end(actions), [&](const char* a) { return h.action == a; }))
         throw std::runtime_error("unknown action \"" + h.action + "\"");
     if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") {
@@ -676,6 +676,7 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
             if (h.action == "pad") return handle(Json{{"cmd", press ? "padTrigger" : "padRelease"}, {"node", h.node}, {"pad", h.pad}});
             if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
+            if (h.action == "replay" && press) return handle(Json{{"cmd", "replaySave"}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
         } else if (cmd == "setSolo" || cmd == "setActive" || cmd == "setSpacer") {
             const uint32_t node = nodeIdField(request, "node");
@@ -1252,8 +1253,61 @@ Json Controller::handleOne(const Json& request) {
                 list.push_back({{"node", node}, {"path", r->path()}, {"seconds", r->seconds()}, {"dropped", r->framesDropped()},
                                 {"recording", r->recording()}});
             reply["recordings"] = list;
-        } else if (cmd == "padLoad") {
-            auto* p = padsOf(request);
+        } else if (cmd == "replayArm") {
+            const uint32_t node = nodeIdField(request, "node");
+            const graph::Node* n = engine_.graph().find(NodeId{node});
+            if (!n) return fail("no such node");
+            const double seconds = request.value("seconds", 60.0);
+            if (!(seconds >= 5.0 && seconds <= 600.0)) return fail("seconds: 5 to 600");
+            if (replay_ && engine_.graph().find(NodeId{replayNode_})) engine_.setTap(NodeId{replayNode_}, nullptr, 1);
+            replay_ = std::make_shared<engine::ReplayBuffer>(n->channels, engine_.sampleRate(), seconds);
+            replayNode_ = node;
+            engine_.setTap(NodeId{node}, replay_, 1);
+            emit({{"event", "replay"}, {"node", node}, {"armed", true}});
+        } else if (cmd == "replayDisarm") {
+            if (replay_ && engine_.graph().find(NodeId{replayNode_})) engine_.setTap(NodeId{replayNode_}, nullptr, 1);
+            replay_.reset();
+            emit({{"event", "replay"}, {"node", replayNode_}, {"armed", false}});
+            replayNode_ = 0;
+        } else if (cmd == "replay") {
+            if (replay_ && !engine_.graph().find(NodeId{replayNode_})) replay_.reset();  // (its strip has gone)
+            reply["armed"] = replay_ != nullptr;
+            if (replay_) {
+                reply["node"] = replayNode_;
+                reply["seconds"] = replay_->seconds();
+                reply["filled"] = replay_->filled();
+            }
+        } else if (cmd == "replaySave" || cmd == "replayToPad") {
+            if (!replay_ || !engine_.graph().find(NodeId{replayNode_})) return fail("instant replay isn't on");
+            const graph::Node* n = engine_.graph().find(NodeId{replayNode_});
+            std::string path = request.value("path", std::string());
+            if (path.empty()) {
+                std::string folder = recordFolder_;
+                if (folder.empty()) return fail("no path (and no record folder)");
+                std::string name = "Replay " + n->name;
+                for (char& ch : name)
+                    if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
+                const std::time_t now = std::time(nullptr);
+                std::tm local{};
+                localtime_s(&local, &now);
+                char stamp[32];
+                std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
+                path = folder + "\\" + name + " " + stamp + ".wav";
+            }
+            std::string why;
+            double seconds = 0.0;
+            if (!replay_->save(path, seconds, why)) return fail(why);
+            reply["path"] = path;
+            reply["seconds"] = seconds;
+            if (cmd == "replayToPad") {
+                // (kept as a WAV: the pad reads it now, and the session finds it again)
+                Json r = handle(Json{{"cmd", "padLoad"}, {"node", request.at("node")}, {"pad", request.at("pad")}, {"path", path}});
+                if (!r.value("ok", false)) return r;
+            } else {
+                emit({{"event", "replaySaved"}, {"path", path}, {"seconds", seconds}});
+                if (onRecorded) onRecorded(replayNode_, path);
+            }
+        } else if (cmd == "padLoad") {            auto* p = padsOf(request);
             if (!opener_) return fail("there's no file decoder here");
             std::string why;
             if (!p->load(field<uint32_t>(request, "pad"), field<std::string>(request, "path"), why)) return fail(why);
@@ -2358,6 +2412,7 @@ Json Controller::session() const {
     Json combinators = Json::array();
     for (const auto& [sum, paths] : combinators_) combinators.push_back({{"node", sum}, {"paths", paths}});
     s["combinators"] = combinators;
+    if (replay_ && engine_.graph().find(NodeId{replayNode_})) s["replay"] = {{"node", replayNode_}, {"seconds", replay_->seconds()}};
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -2524,6 +2579,10 @@ std::string Controller::loadSession(const Json& s) {
                 if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
                     for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
             }
+        // Instant replay, armed again (on the same strip, for as long).
+        handle(Json{{"cmd", "replayDisarm"}});
+        if (s.contains("replay") && s["replay"].is_object())
+            handle(Json{{"cmd", "replayArm"}, {"node", s["replay"].value("node", 0u)}, {"seconds", s["replay"].value("seconds", 60.0)}});
         if (onGraphChanged) onGraphChanged();
         return {};
     } catch (const std::exception& e) {

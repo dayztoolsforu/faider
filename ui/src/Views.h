@@ -396,6 +396,7 @@ public:
     juce::Slider& fadeInSlider() { return fadeIn_; }
     juce::Slider& fadeOutSlider() { return fadeOut_; }
     juce::Button& hotkeyButton() { return hotkey_; }
+    juce::Button& fromReplayButton() { return fromReplay_; }  // instant replay becomes the pad's sound
     bool keyPressed(const juce::KeyPress& key) override;
     void mouseUp(const juce::MouseEvent& e) override;  // (a hold pad let go)
 
@@ -416,7 +417,7 @@ private:
     juce::Label editTitle_, modeLabel_, chokeLabel_, levelLabel_, startLabel_, endLabel_, fadeInLabel_, fadeOutLabel_, keyStatus_;
     juce::ComboBox mode_, choke_;
     juce::Slider level_, start_, end_, fadeIn_, fadeOut_;
-    juce::TextButton hotkey_;
+    juce::TextButton hotkey_, fromReplay_;
 };
 
 // Tape: one Tape source's playlist and its transport (it opens from the source on the desk).

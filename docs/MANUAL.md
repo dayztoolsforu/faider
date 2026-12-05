@@ -153,6 +153,7 @@ A strip's **FX** button slides its sections out beside it. Drag a section from t
 | Limiter | A ceiling the signal never goes past |
 | Bus compressor | Glue for a mix |
 | Robot, Echo, Radio, Pitch | Voice effects |
+| Echo cancel | Takes what your speakers play out of a microphone, so the other end of a call doesn't hear itself. Its reference is the strip's **Sidechain**: added to a strip with none, it takes your speakers' output (not the mic cable, and not an output the strip feeds). It finds the delay by itself; **Removed** shows how much echo it takes out. Adds 10 ms. On the desk only (Faider's plugins have no sidechain input) |
 | Gain | Plain gain |
 
 ### Presets, keys and latency

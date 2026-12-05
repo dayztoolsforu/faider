@@ -219,7 +219,6 @@ countries: se fi
 "sections" = "sektioner"
 "source" = "källa"
 "strip order" = "kanalremsornas ordning"
-"unplugged" = "utdragen"
 "Add hotkey" = "Lägg till kortkommando"
 "Hold to mute" = "Håll för att tysta"
 "Hold to talk" = "Håll för att prata"
@@ -349,3 +348,5 @@ countries: se fi
 "Node %1" = "Nod %1"
 "This PC" = "Den här datorn"
 "Manual" = "Handbok"
+"Sync" = "Synka"
+"Sync all" = "Synka alla"

@@ -219,7 +219,6 @@ countries: pl
 "sections" = "sekcje"
 "source" = "źródło"
 "strip order" = "kolejność ścieżek"
-"unplugged" = "odłączone"
 "Add hotkey" = "Dodaj skrót"
 "Hold to mute" = "Przytrzymaj, aby wyciszyć"
 "Hold to talk" = "Przytrzymaj, aby mówić"
@@ -349,3 +348,5 @@ countries: pl
 "Node %1" = "Węzeł %1"
 "This PC" = "Ten komputer"
 "Manual" = "Instrukcja"
+"Sync" = "Synchronizuj"
+"Sync all" = "Synchronizuj wszystkie"

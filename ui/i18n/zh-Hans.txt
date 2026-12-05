@@ -219,7 +219,6 @@ countries: cn sg
 "sections" = "模块"
 "source" = "音源"
 "strip order" = "通道条顺序"
-"unplugged" = "已拔出"
 "Add hotkey" = "添加快捷键"
 "Hold to mute" = "按住静音"
 "Hold to talk" = "按住说话"
@@ -349,3 +348,5 @@ countries: cn sg
 "Node %1" = "节点 %1"
 "This PC" = "此电脑"
 "Manual" = "手册"
+"Sync" = "同步"
+"Sync all" = "全部同步"

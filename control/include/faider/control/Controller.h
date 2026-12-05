@@ -284,6 +284,13 @@ private:
     std::vector<MacroRun> runs_;
     int macroDepth_ = 0;       // (while a macro's step runs: how deep)
     bool runningMacros_ = false;
+    // Devices kept at the clock's rate (their Windows format): every device, or these. Checked
+    // when devices change; why one can't be, by device id.
+    bool rateSyncAll_ = false;
+    std::vector<devices::DeviceKey> rateSync_;
+    bool rateDirty_ = true;
+    std::map<std::string, std::string> rateSyncErrors_;
+    void syncRates();
     std::set<std::string> appsSeen_, devicesSeen_;
     bool appsKnown_ = false, devicesKnown_ = false, devicesDirty_ = false;
     std::chrono::steady_clock::time_point nextAppCheck_{};

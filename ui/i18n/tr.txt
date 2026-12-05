@@ -219,7 +219,6 @@ countries: tr
 "sections" = "bölümler"
 "source" = "kaynak"
 "strip order" = "kanal şeridi sırası"
-"unplugged" = "takılı değil"
 "Add hotkey" = "Kısayol ekle"
 "Hold to mute" = "Susturmak için basılı tut"
 "Hold to talk" = "Konuşmak için basılı tut"
@@ -349,3 +348,5 @@ countries: tr
 "Node %1" = "Düğüm %1"
 "This PC" = "Bu bilgisayar"
 "Manual" = "Kılavuz"
+"Sync" = "Eşitle"
+"Sync all" = "Tümünü eşitle"

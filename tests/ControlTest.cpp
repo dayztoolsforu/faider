@@ -9,6 +9,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/control/Plugins.h"
+#include "faider/devices/DeviceControl.h"
 #include "faider/hosts/Catalog.h"
 #include "faider/modifiers/Builtins.h"
 #include "faider/Version.h"
@@ -20,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <cmath>
@@ -1220,10 +1222,90 @@ void streamDeck() {
     CloseHandle(pi.hThread);
 }
 
+// Devices kept at the clock's rate: one or all, the nearest format at that rate, again when one
+// changes or comes back, once-only reports of one that can't, and kept in the session.
+struct RateDevices : devices::DeviceBackend {
+    std::vector<devices::DeviceInfo> devices{{"{a}", "Headset", devices::Flow::Render, true, true},
+                                             {"{b}", "Mic", devices::Flow::Capture, true, true},
+                                             {"{c}", "Old", devices::Flow::Render, true, true}};
+    std::map<std::string, devices::DeviceFormat> now{{"{a}", {44100, 16, 2, false}}, {"{b}", {44100, 24, 1, false}}, {"{c}", {44100, 16, 2, false}}};
+    std::vector<devices::DeviceInfo> list() const override { return devices; }
+    std::optional<devices::DeviceState> state(const std::string&) const override { return devices::DeviceState{}; }
+    bool setVolume(const std::string&, float) override { return true; }
+    bool setMuted(const std::string&, bool) override { return true; }
+    bool setDefault(const std::string&, devices::Role) override { return true; }
+    std::optional<devices::DeviceFormat> format(const std::string& id) const override { return now.at(id); }
+    std::vector<devices::DeviceFormat> formats(const std::string& id) const override {
+        if (id == "{c}") return {{44100, 16, 2, false}};  // (an old device: 44.1 kHz only)
+        return {{44100, 16, 2, false}, {48000, 16, 2, false}, {48000, 24, 2, false}, {48000, 24, 1, false}, {48000, 32, 2, true}};
+    }
+    bool setFormat(const std::string& id, const devices::DeviceFormat& f) override {
+        now[id] = f;
+        return true;
+    }
+};
+
+void rateSync() {
+    engine::Engine e(48000.0, 256);
+    RateDevices backend;
+    devices::DeviceControl dc(backend);
+    control::Controller c(e, &dc);
+    std::vector<Json> events;
+    c.onEvent = [&](const Json& j) { events.push_back(j); };
+    auto count = [&](const char* kind) { return std::count_if(events.begin(), events.end(), [&](const Json& j) { return j.value("event", "") == kind; }); };
+
+    Json s = ok(c, {{"cmd", "rateSync"}});
+    CHECK(!s["all"].get<bool>() && s["devices"].empty() && s["rate"] == 48000);
+    c.serve(nullptr, nullptr);
+    CHECK(backend.now["{a}"].sampleRate == 44100);  // nothing chosen: nothing touched
+
+    // One device: the clock's rate, keeping its bits and channels.
+    ok(c, {{"cmd", "setRateSync"}, {"device", "{a}"}, {"on", true}});
+    CHECK(backend.now["{a}"] == (devices::DeviceFormat{48000, 16, 2, false}));
+    CHECK(backend.now["{b}"].sampleRate == 44100);
+    CHECK(count("rateSynced") == 1);
+    s = ok(c, {{"cmd", "rateSync"}});
+    CHECK(s["devices"] == Json::array({"{a}"}));
+
+    // Windows (or another app) changes it back: put right at the next devices change.
+    backend.now["{a}"] = {44100, 16, 2, false};
+    c.devicesChanged();
+    c.serve(nullptr, nullptr);
+    CHECK(backend.now["{a}"].sampleRate == 48000);
+
+    // All: the mic too (mono, 24-bit kept); the old one can't, said once and shown.
+    ok(c, {{"cmd", "setRateSync"}, {"all", true}});
+    CHECK(backend.now["{b}"] == (devices::DeviceFormat{48000, 24, 1, false}));
+    CHECK(backend.now["{c}"].sampleRate == 44100);
+    CHECK(count("rateSyncFailed") == 1);
+    c.devicesChanged();
+    c.serve(nullptr, nullptr);
+    CHECK(count("rateSyncFailed") == 1);
+    s = ok(c, {{"cmd", "rateSync"}});
+    CHECK(s["all"].get<bool>() && s["errors"].contains("{c}") && !s["errors"].contains("{a}"));
+    CHECK(c.handle(Json{{"cmd", "setRateSync"}, {"device", "{zz}"}, {"on", true}})["error"] == "no such device");
+
+    // In the session, and back.
+    const Json session = c.session();
+    CHECK(session["rateSync"]["all"] == true && session["rateSync"]["devices"].size() == 1);
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2, &dc);
+    CHECK(c2.loadSession(session).empty());
+    s = ok(c2, {{"cmd", "rateSync"}});
+    CHECK(s["all"].get<bool>() && s["devices"] == Json::array({"{a}"}));
+
+    // Off: left as they are.
+    ok(c, {{"cmd", "setRateSync"}, {"all", false}});
+    ok(c, {{"cmd", "setRateSync"}, {"device", "{a}"}, {"on", false}});
+    CHECK(ok(c, {{"cmd", "rateSync"}})["devices"].empty());
+    CHECK(backend.now["{a}"].sampleRate == 48000);
+}
+
 }  // namespace
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
+    rateSync();
     crypto();
     commands();
     stripsAndUndo();

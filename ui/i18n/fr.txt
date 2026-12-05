@@ -219,7 +219,6 @@ countries: fr be ca ch
 "sections" = "sections"
 "source" = "source"
 "strip order" = "ordre des tranches"
-"unplugged" = "débranché"
 "Add hotkey" = "Ajouter un raccourci"
 "Hold to mute" = "Maintenir pour couper"
 "Hold to talk" = "Maintenir pour parler"
@@ -349,3 +348,5 @@ countries: fr be ca ch
 "Node %1" = "Nœud %1"
 "This PC" = "Ce PC"
 "Manual" = "Manuel"
+"Sync" = "Synchro"
+"Sync all" = "Tout synchroniser"

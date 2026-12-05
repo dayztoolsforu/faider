@@ -4,11 +4,20 @@
 
 namespace faider::windows {
 
-void Binder::sync() {
+size_t Binder::sync() {
+    size_t opened = 0;
     auto& e = host_.engine();
     for (const auto& n : e.graph().nodes()) {
         if (n.deviceKey.empty() || n.deviceKey == "pads" || n.deviceKey == "tape") continue;  // (the controller's own players)
-        if (auto it = bound_.find(n.id.value); it != bound_.end() && it->second.device == n.deviceKey) continue;
+        std::string lastError;  // the same device's previous failure, if it failed
+        if (auto it = bound_.find(n.id.value); it != bound_.end() && it->second.device == n.deviceKey) {
+            // Open and running: left alone. Lost (and not reopened by the host, as when its rate
+            // was changed): opened again, at what it runs at now.
+            const auto& was = it->second;
+            const bool lost = was.source ? AudioHost::health(*was.source).lost : was.output ? AudioHost::health(*was.output).lost : false;
+            if ((was.source || was.output) && !lost) continue;
+            lastError = was.error;
+        }
         Bound b;
         b.device = n.deviceKey;
         b.name = n.name;
@@ -36,12 +45,20 @@ void Binder::sync() {
             }
             ok = b.source && e.attachSource(n.id, b.source) == engine::EngineError::None;
         }
-        if (ok) b.error.clear();
-        else if (b.error.empty()) b.error = "the engine didn't take it";
-        if (log) log(n.name + ": " + (ok ? "opened " + n.deviceKey : "couldn't open " + n.deviceKey + " (" + b.error + ")"));
+        if (ok) {
+            b.error.clear();
+            ++opened;
+        } else {
+            b.source.reset();  // (opened but not taken: nothing half-bound)
+            b.output.reset();
+            if (b.error.empty()) b.error = "the engine didn't take it";
+        }
+        if (log && (ok || b.error != lastError))
+            log(n.name + ": " + (ok ? "opened " + n.deviceKey : "couldn't open " + n.deviceKey + " (" + b.error + ")"));
         bound_[n.id.value] = std::move(b);
     }
     std::erase_if(bound_, [&](const auto& b) { return !e.graph().find(graph::NodeId{b.first}); });
+    return opened;
 }
 
 std::vector<Binder::Stream> Binder::streams() const {

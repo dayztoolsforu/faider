@@ -219,7 +219,6 @@ countries: br pt
 "sections" = "seções"
 "source" = "fonte"
 "strip order" = "ordem dos canais"
-"unplugged" = "desconectado"
 "Add hotkey" = "Adicionar atalho"
 "Hold to mute" = "Segure para silenciar"
 "Hold to talk" = "Segure para falar"
@@ -349,3 +348,5 @@ countries: br pt
 "Node %1" = "Nó %1"
 "This PC" = "Este PC"
 "Manual" = "Manual"
+"Sync" = "Sincronizar"
+"Sync all" = "Sincronizar tudo"

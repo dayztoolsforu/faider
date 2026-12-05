@@ -2161,7 +2161,7 @@ struct DevicesView::Row : Component {
     bool enabled = true, present = true;
     Label name, flow;
     Slider volume{Slider::LinearHorizontal, Slider::TextBoxRight};
-    ToggleButton muted, on;
+    ToggleButton muted, on, sync;
     TextButton makeDefault;
     ComboBox format;
     Json formats = Json::array();
@@ -2173,6 +2173,7 @@ struct DevicesView::Row : Component {
             name.setBounds(b);
             return;
         }
+        sync.setBounds(b.removeFromRight(64));
         makeDefault.setBounds(b.removeFromRight(110));
         format.setBounds(b.removeFromRight(190).reduced(4, 0));
         muted.setBounds(b.removeFromRight(70));
@@ -2183,6 +2184,14 @@ struct DevicesView::Row : Component {
 };
 
 DevicesView::DevicesView(Model& model) : model_(model) {
+    syncAll_.setButtonText(TRANS("Sync all"));
+    syncAll_.onClick = [this] {
+        model_.run(Json{{"cmd", "setRateSync"}, {"all", syncAll_.getToggleState()}});
+        refresh();
+    };
+    clockRate_.setColour(Label::textColourId, colours::dim);
+    addAndMakeVisible(syncAll_);
+    addAndMakeVisible(clockRate_);
     viewport_.setViewedComponent(&content_, false);
     viewport_.setScrollBarsShown(true, false);
     addAndMakeVisible(viewport_);
@@ -2201,7 +2210,11 @@ void DevicesView::changeListenerCallback(ChangeBroadcaster*) {
 }
 
 void DevicesView::refresh() {
-    const Json list = model_.devices();
+    // Connected devices only: one unplugged (or a headset that's off) isn't listed. Switched-off
+    // ones are, so they can be switched on again.
+    Json list = Json::array();
+    for (const Json& d : model_.devices())
+        if (d.value("present", false) || !d.value("enabled", true)) list.push_back(d);
     std::string shape;
     for (const Json& d : list)
         shape += d["id"].get<std::string>() + (d.value("present", false) ? "+" : "-") + (d.value("enabled", true) ? "1" : "0") +
@@ -2220,7 +2233,7 @@ void DevicesView::refresh() {
             r->id = d["id"];
             r->enabled = d.value("enabled", true);
             r->present = d.value("present", false);
-            r->name.setText(str(d, "name") + (r->enabled && !r->present ? "  (" + TRANS("unplugged") + ")" : String()), dontSendNotification);
+            r->name.setText(str(d, "name"), dontSendNotification);
             r->name.setColour(Label::textColourId, r->present ? colours::text : colours::dim);
             r->flow.setText(TRANS(str(d, "flow")), dontSendNotification);
             r->flow.setColour(Label::textColourId, colours::dim);
@@ -2254,7 +2267,13 @@ void DevicesView::refresh() {
                     if (i < 0 || static_cast<size_t>(i) >= row->formats.size()) return;
                     model_.run(Json{{"cmd", "setFormat"}, {"device", id}, {"format", row->formats[static_cast<size_t>(i)]}});
                 };
-                for (Component* c : std::initializer_list<Component*>{&r->volume, &r->muted, &r->makeDefault, &r->format}) r->addAndMakeVisible(c);
+                r->sync.setButtonText(TRANS("Sync"));
+                r->sync.onClick = [this, id, s = &r->sync] {
+                    model_.run(Json{{"cmd", "setRateSync"}, {"device", id}, {"on", s->getToggleState()}});
+                    refresh();
+                };
+                for (Component* c : std::initializer_list<Component*>{&r->volume, &r->muted, &r->makeDefault, &r->format, &r->sync})
+                    r->addAndMakeVisible(c);
             }
             content_.addAndMakeVisible(*r);
             rows_.push_back(std::move(r));
@@ -2270,10 +2289,29 @@ void DevicesView::refresh() {
                 r->makeDefault.setEnabled(!isDefault);
                 r->makeDefault.setButtonText(isDefault ? TRANS("Default") : TRANS("Make default"));
             }
+    showSync();
+}
+
+void DevicesView::showSync() {
+    const Json s = model_.controller().handle(Json{{"cmd", "rateSync"}});
+    const bool all = s.value("all", false);
+    const Json chosen = s.value("devices", Json::array()), errors = s.value("errors", Json::object());
+    syncAll_.setToggleState(all, dontSendNotification);
+    clockRate_.setText(String(s.value("rate", 0)) + " Hz", dontSendNotification);
+    for (auto& r : rows_) {
+        const bool on = all || std::find(chosen.begin(), chosen.end(), Json(r->id)) != chosen.end();
+        r->sync.setToggleState(on, dontSendNotification);
+        r->sync.setEnabled(!all);
+        r->sync.setTooltip(errors.contains(r->id) ? String::fromUTF8(errors[r->id].get<std::string>().c_str()) : String());
+        r->sync.setColour(ToggleButton::textColourId, errors.contains(r->id) ? colours::hot : colours::text);
+    }
 }
 
 void DevicesView::resized() {
-    viewport_.setBounds(getLocalBounds().reduced(8));
+    auto top = getLocalBounds().reduced(8).removeFromTop(28);
+    syncAll_.setBounds(top.removeFromLeft(110));
+    clockRate_.setBounds(top.removeFromLeft(120));
+    viewport_.setBounds(getLocalBounds().reduced(8).withTrimmedTop(34));
     const int width = viewport_.getMaximumVisibleWidth();
     int y = 0;
     for (auto& r : rows_) {
@@ -2720,15 +2758,7 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
     note_.setColour(Label::textColourId, colours::dim);
     cableNote_.setColour(Label::textColourId, colours::dim);
 
-    // What runs the audio: the one chosen before (settings), else what runs it now.
-    clocks_ = system_.clocks();
-    const String chosen = settings::get("clock", String::fromUTF8(system_.clockKeyNow().c_str()));
-    int item = 1;
-    for (const auto& c : clocks_) {
-        clock_.addItem(String::fromUTF8(c.label.c_str()), item);
-        if (chosen == String::fromUTF8(c.key.c_str())) clock_.setSelectedId(item, dontSendNotification);
-        ++item;
-    }
+    fillClocks();
     for (int r : {44100, 48000, 88200, 96000}) rate_.addItem(String(r) + " Hz", r);
     for (int b : {64, 128, 256, 480, 512, 1024}) block_.addItem(String(b), b);
     rate_.setSelectedId(settings::getInt("builtinRate", 48000), dontSendNotification);
@@ -2780,6 +2810,26 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
 }
 
 AudioView::~AudioView() = default;
+
+void AudioView::fillClocks() {
+    auto now = system_.clocks();
+    const auto same = [](const auto& a, const auto& b) { return a.key == b.key && a.label == b.label; };
+    if (clock_.getNumItems() > 0 && std::equal(now.begin(), now.end(), clocks_.begin(), clocks_.end(), same)) return;
+    // What runs the audio: the one chosen before (settings), else what runs it now (if a chosen
+    // device isn't connected, it isn't listed).
+    const String chosen = settings::get("clock", String::fromUTF8(system_.clockKeyNow().c_str()));
+    const String running = String::fromUTF8(system_.clockKeyNow().c_str());
+    clocks_ = std::move(now);
+    clock_.clear(dontSendNotification);
+    int item = 1, chosenItem = 0, runningItem = 0;
+    for (const auto& c : clocks_) {
+        clock_.addItem(String::fromUTF8(c.label.c_str()), item);
+        if (chosen == String::fromUTF8(c.key.c_str())) chosenItem = item;
+        if (running == String::fromUTF8(c.key.c_str())) runningItem = item;
+        ++item;
+    }
+    if (chosenItem || runningItem) clock_.setSelectedId(chosenItem ? chosenItem : runningItem, dontSendNotification);
+}
 
 void AudioView::choose() {
     const int i = clock_.getSelectedItemIndex();
@@ -2855,6 +2905,11 @@ void AudioView::timerCallback() {
     }
     streams_ = system_.streams();
     repaint(streamsArea_);
+    if (++ticks_ % 4 == 0 && !clock_.isPopupActive()) {  // (every 2 s) devices connected or gone
+        const int before = clock_.getNumItems();
+        fillClocks();
+        if (clock_.getNumItems() != before) refresh();
+    }
 }
 
 void AudioView::resized() {

@@ -293,15 +293,19 @@ public:
     void paint(juce::Graphics&) override;
     void refresh();
     size_t rows() const { return rows_.size(); }
+    juce::ToggleButton& syncAllButton() { return syncAll_; }  // (for checks)
 
 private:
     struct Row;
     void timerCallback() override { refresh(); }
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    void showSync();  // the Sync toggles, from the controller
     Model& model_;
     std::vector<std::unique_ptr<Row>> rows_;
     std::string shape_;
     uint64_t seenChanges_ = 0;
+    juce::ToggleButton syncAll_;  // every device at the clock's rate (each row has its own Sync)
+    juce::Label clockRate_;
     juce::Viewport viewport_;
     juce::Component content_;
 };
@@ -476,7 +480,9 @@ private:
     void timerCallback() override;
     void choose();
     void updateCable();
+    void fillClocks();  // (again whenever the connected devices change: only those are listed)
     AudioSystem& system_;
+    int ticks_ = 0;
     std::vector<AudioSystem::Clock> clocks_;
     std::vector<AudioSystem::Stream> streams_;
     juce::Label clockTitle_, streamsTitle_, cableTitle_, note_, cableNote_, rateLabel_, blockLabel_, asioLabel_;

@@ -219,7 +219,6 @@ countries: es mx ar co cl pe
 "sections" = "secciones"
 "source" = "fuente"
 "strip order" = "orden de los canales"
-"unplugged" = "desconectado"
 "Add hotkey" = "Añadir atajo"
 "Hold to mute" = "Mantener para silenciar"
 "Hold to talk" = "Mantener para hablar"
@@ -349,3 +348,5 @@ countries: es mx ar co cl pe
 "Node %1" = "Nodo %1"
 "This PC" = "Este PC"
 "Manual" = "Manual"
+"Sync" = "Sincronizar"
+"Sync all" = "Sincronizar todo"

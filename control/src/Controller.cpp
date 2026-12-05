@@ -239,7 +239,7 @@ void Controller::emit(Json event) {    // OSC targets at once (UDP: nothing to w
         osc = OscMessage{"/faider/bypass", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
                                            event["bypassed"].get<bool>()}};
     if (kind == "scene") fire("scene", [&](const Json& t) { return t.value("name", "") == event.value("name", ""); });
-    if (kind == "devices") devicesDirty_ = true;
+    if (kind == "devices") devicesDirty_ = rateDirty_ = true;
     if (!oscTargets_.empty()) {
         const auto named = namedOsc(event);
         for (const auto& t : oscTargets_) {
@@ -883,6 +883,33 @@ Json Controller::handleOne(const Json& request) {
                 if (cmd == "setMuted") emit({{"event", "deviceMuted"}, {"device", id}, {"muted", field<bool>(request, "muted")}});
                 if (cmd == "setEnabled" || cmd == "setFormat") emit({{"event", "devices"}});
             }
+        } else if (cmd == "rateSync") {
+            // Which devices are kept at the clock's rate (ids of those present), and why any can't be.
+            Json list = Json::array(), errors = Json::object();
+            if (devices_)
+                for (const auto& k : rateSync_)
+                    if (auto d = devices_->resolve(k)) list.push_back(d->id);
+            for (const auto& [id, why] : rateSyncErrors_) errors[id] = why;
+            reply["all"] = rateSyncAll_;
+            reply["devices"] = list;
+            reply["errors"] = errors;
+            reply["rate"] = static_cast<uint32_t>(std::lround(engine_.sampleRate()));
+        } else if (cmd == "setRateSync") {
+            if (!devices_) return fail("device control isn't available");
+            if (request.contains("all")) {
+                rateSyncAll_ = field<bool>(request, "all");
+            } else {
+                const auto id = field<std::string>(request, "device");
+                const bool on = field<bool>(request, "on");
+                std::optional<devices::DeviceInfo> found;
+                for (const auto& d : devices_->backend().list())
+                    if (d.id == id) found = d;
+                if (!found) return fail("no such device");
+                std::erase_if(rateSync_, [&](const devices::DeviceKey& k) { return k.id == id || (k.flow == found->flow && k.name == found->name); });
+                if (on) rateSync_.push_back({found->id, found->name, found->flow});
+            }
+            syncRates();
+            emit({{"event", "rateSync"}});
         } else if (cmd == "midiMappings") {
             Json list = Json::array();
             for (const auto& m : midi_) list.push_back(toJson(m));
@@ -1554,7 +1581,50 @@ void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
     tick();
 }
 
+void Controller::syncRates() {
+    rateDirty_ = false;
+    if (!devices_ || (!rateSyncAll_ && rateSync_.empty())) {
+        rateSyncErrors_.clear();
+        return;
+    }
+    const auto rate = static_cast<uint32_t>(std::lround(engine_.sampleRate()));
+    std::set<std::string> chosen;
+    for (const auto& k : rateSync_)
+        if (auto d = devices_->resolve(k)) chosen.insert(d->id);
+    std::map<std::string, std::string> errors;
+    bool changed = false;
+    for (const auto& d : devices_->backend().list()) {
+        if (!d.present || !d.enabled || (!rateSyncAll_ && !chosen.count(d.id))) continue;
+        const auto now = devices_->backend().format(d.id);
+        if (!now || now->sampleRate == rate) continue;
+        // The clock's rate, as close to what it runs at now as it offers: channels, bits, float.
+        std::optional<devices::DeviceFormat> best;
+        int bestScore = -1;
+        for (const auto& f : devices_->backend().formats(d.id)) {
+            if (f.sampleRate != rate) continue;
+            const int score = (f.channels == now->channels ? 4 : 0) + (f.bits == now->bits ? 2 : 0) + (f.floating == now->floating ? 1 : 0);
+            if (score > bestScore) best = f, bestScore = score;
+        }
+        std::string why;
+        if (!best) why = "doesn't take " + std::to_string(rate) + " Hz";
+        else if (const auto e = devices_->setFormat(d.id, *best); e != devices::DeviceError::None) why = devices::toString(e);
+        if (why.empty()) {
+            changed = true;
+            emit({{"event", "rateSynced"}, {"device", d.name}, {"rate", rate}});
+            continue;
+        }
+        const auto before = rateSyncErrors_.find(d.id);
+        if (before == rateSyncErrors_.end() || before->second != why)  // (once, not on every check)
+            emit({{"event", "rateSyncFailed"}, {"device", d.name}, {"error", why}});
+        errors[d.id] = why;
+    }
+    rateSyncErrors_ = std::move(errors);
+    if (changed) emit({{"event", "devices"}});
+    rateDirty_ = false;  // (its own change needs no second look)
+}
+
 void Controller::tick() {
+    if (rateDirty_) syncRates();
     glideStep();
     sendMeters();
     checkTriggers();
@@ -1727,6 +1797,10 @@ Json Controller::session() const {
     Json ducks = Json::array();
     for (const auto& d : ducks_) ducks.push_back(duckJson(d));
     s["ducks"] = ducks;
+    Json synced = Json::array();
+    for (const auto& k : rateSync_)
+        synced.push_back({{"id", k.id}, {"name", k.name}, {"flow", k.flow == devices::Flow::Render ? "playback" : "recording"}});
+    s["rateSync"] = {{"all", rateSyncAll_}, {"devices", synced}};
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -1803,6 +1877,14 @@ std::string Controller::loadSession(const Json& s) {
             } catch (const std::exception&) {
             }
         }
+        rateSync_.clear();
+        const Json rateSync = s.value("rateSync", Json::object());
+        rateSyncAll_ = rateSync.value("all", false);
+        for (const Json& j : rateSync.value("devices", Json::array()))
+            if (j.is_object() && (!j.value("id", "").empty() || !j.value("name", "").empty()))
+                rateSync_.push_back({j.value("id", ""), j.value("name", ""), j.value("flow", "") == "recording" ? devices::Flow::Capture : devices::Flow::Render});
+        rateSyncErrors_.clear();
+        rateDirty_ = true;
         triggers_.clear();
         triggerStates_.clear();
         for (const Json& j : s.value("triggers", Json::array())) {

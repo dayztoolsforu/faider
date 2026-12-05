@@ -219,7 +219,6 @@ countries: de at ch
 "sections" = "Sektionen"
 "source" = "Quelle"
 "strip order" = "Reihenfolge der Kanalzüge"
-"unplugged" = "abgezogen"
 "Add hotkey" = "Tastenkürzel hinzufügen"
 "Hold to mute" = "Halten zum Stummschalten"
 "Hold to talk" = "Halten zum Sprechen"
@@ -349,3 +348,5 @@ countries: de at ch
 "Node %1" = "Knoten %1"
 "This PC" = "Dieser PC"
 "Manual" = "Handbuch"
+"Sync" = "Sync"
+"Sync all" = "Alle sync"

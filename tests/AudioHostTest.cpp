@@ -10,12 +10,14 @@
 #include "faider/windows/AppCapture.h"
 #include "faider/windows/AsioDevice.h"
 #include "faider/windows/AudioHost.h"
+#include "faider/windows/Binder.h"
 
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <thread>
+#include <vector>
 
 #define NOMINMAX
 #include <windows.h>
@@ -172,9 +174,50 @@ void asio() {
 
 }  // namespace
 
+// A source whose device isn't there yet (here an app not started; a headset switched on later is the
+// same) opens on a later sync, and its failure is logged once, not on every try.
+void bindLater() {
+    if (windows::findAppProcess("PING.EXE")) {
+        std::printf("bind later: ping.exe already running: skipped\n");
+        return;
+    }
+    windows::AudioHost host;
+    std::string error;
+    CHECK(host.startBuiltIn(48000.0, 480, error));
+    auto& e = host.engine();
+    Node app = node(1, NodeKind::Source);
+    app.deviceKey = "app:PING.EXE";
+    CHECK(!e.apply({AddNode{app}, AddNode{node(2, NodeKind::Channel)}, Connect{NodeId{1}, NodeId{2}}}));
+    windows::Binder binder(host);
+    std::vector<std::string> lines;
+    binder.log = [&](const std::string& s) { lines.push_back(s); };
+
+    CHECK(binder.sync() == 0);
+    CHECK(binder.sync() == 0);
+    CHECK(lines.size() == 1 && lines[0].find("couldn't open") != std::string::npos);
+    CHECK(binder.streams().size() == 1 && !binder.streams()[0].open);
+
+    // Start it (no window), then sync again.
+    wchar_t command[] = L"ping.exe -n 30 127.0.0.1";
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        std::printf("bind later: couldn't start ping.exe: skipped\n");
+        return;
+    }
+    CHECK(binder.sync() == 1);
+    CHECK(lines.size() == 2 && lines[1].find("opened") != std::string::npos);
+    CHECK(binder.streams().size() == 1 && binder.streams()[0].open);
+    CHECK(binder.sync() == 0);  // open: left alone
+    TerminateProcess(pi.hProcess, 0);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
 int main() {
     builtInClock();
     deviceClock();
+    bindLater();
     asio();
     return finish("AudioHostTest");
 }

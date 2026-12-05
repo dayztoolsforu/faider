@@ -219,7 +219,6 @@ countries: ko
 "sections" = "섹션"
 "source" = "소스"
 "strip order" = "스트립 순서"
-"unplugged" = "연결 해제됨"
 "Add hotkey" = "단축키 추가"
 "Hold to mute" = "누르는 동안 음소거"
 "Hold to talk" = "누르는 동안 말하기"
@@ -349,3 +348,5 @@ countries: ko
 "Node %1" = "노드 %1"
 "This PC" = "이 PC"
 "Manual" = "설명서"
+"Sync" = "동기화"
+"Sync all" = "모두 동기화"

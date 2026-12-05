@@ -1,7 +1,8 @@
 #pragma once
 
 // Opens what each node's "device" names and attaches it to the engine, once per node (again if the
-// device changes). Shared by the faider program and the console.
+// device changes). One that couldn't be opened (a headset not switched on yet, an app not started)
+// is tried again on every sync until it opens. Shared by the faider program and the console.
 //   output: "master" (the device the engine runs on; under ASIO, the interface's first outputs),
 //           or a playback device's id
 //   source: "default" (the default microphone), "loopback:<playback id>" (what it plays),
@@ -20,8 +21,9 @@ namespace faider::windows {
 class Binder {
 public:
     explicit Binder(AudioHost& host) : host_(host) {}
-    // Binds what's new; reports each result through `log` (if set).
-    void sync();
+    // Binds what's new and retries what failed; reports each result through `log` (if set), a
+    // failure only when its reason changes. Returns how many it opened.
+    size_t sync();
     std::function<void(const std::string&)> log;
 
     // Every stream it opened (or tried to): how each is doing.

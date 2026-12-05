@@ -219,7 +219,6 @@ countries: nl be
 "sections" = "secties"
 "source" = "bron"
 "strip order" = "volgorde van de kanaalstrips"
-"unplugged" = "losgekoppeld"
 "Add hotkey" = "Sneltoets toevoegen"
 "Hold to mute" = "Vasthouden om te dempen"
 "Hold to talk" = "Vasthouden om te praten"
@@ -349,3 +348,5 @@ countries: nl be
 "Node %1" = "Knooppunt %1"
 "This PC" = "Deze pc"
 "Manual" = "Handleiding"
+"Sync" = "Sync"
+"Sync all" = "Alles syncen"

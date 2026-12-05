@@ -251,11 +251,13 @@ Tools > Settings: one window, a page each.
 
 ### Audio
 
-The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. Every other device is kept in step by drift correction. Changes apply at the next start; **Restart now** applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, the built-in clock takes over until it's back. **Streams** shows each open stream's drift correction, underruns, overruns, resyncs and losses.
+The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. Every other device is kept in step by drift correction. Changes apply at the next start; **Restart now** applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, the built-in clock takes over until it's back. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself as soon as it appears. Menus list connected devices only. **Streams** shows each open stream's drift correction, underruns, overruns, resyncs and losses.
 
 ### Devices
 
 For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.
+
+**Sync** keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. **Sync all** does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.
 
 ## Setup guides
 
@@ -403,7 +405,7 @@ That `apply` succeeds whole or changes nothing.
 | Strips | `setFader`, `setPan`, `setMute`, `setSolo`, `setActive`, `setSpacer`, `meters`, `loudnessReset` |
 | Sections | `modifiers`, `stack`, `setStack`, `setParam`, `setBypassed` |
 | History | `undo`, `redo`, `history` |
-| Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `apps` |
+| Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `rateSync`, `setRateSync`, `apps` |
 | Mix | `session`, `loadSession` |
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
 | Recording | `record`, `recordStop`, `recordings` |

@@ -219,7 +219,6 @@ countries: ja
 "sections" = "セクション"
 "source" = "ソース"
 "strip order" = "ストリップの順序"
-"unplugged" = "取り外し済み"
 "Add hotkey" = "ホットキーを追加"
 "Hold to mute" = "押している間ミュート"
 "Hold to talk" = "押している間話す"
@@ -349,3 +348,5 @@ countries: ja
 "Node %1" = "ノード %1"
 "This PC" = "この PC"
 "Manual" = "マニュアル"
+"Sync" = "同期"
+"Sync all" = "すべて同期"

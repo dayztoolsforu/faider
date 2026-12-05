@@ -155,6 +155,7 @@ int main(int argc, char** argv) {
         const bool changed = watcher.take();
         if (changed || ++ticks % 400 == 0) {
             if (host.maintain()) std::printf("devices: reopened or switched what came back\n");
+            binder.sync();  // anything that couldn't be opened before (it logs what opens)
             if (changed) controller.devicesChanged();
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));

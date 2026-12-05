@@ -35,6 +35,12 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   then read back.
 - Windows' device notifications. A device that goes and comes back is reopened, and the built-in
   clock takes over while the master device is gone.
+- A source or output whose device wasn't there when it was set up (a VR headset before SteamVR, an
+  app not yet running) opens as soon as it appears. A stream whose device came back at another
+  rate is opened again at that rate.
+- Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
+  reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
+- Menus and the Devices page list connected devices only.
 
 ### Plugins and extensions
 - CLAP, VST3 and LV2 plugins as sections, scanned out of process (a plugin that crashes is

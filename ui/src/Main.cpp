@@ -234,7 +234,10 @@ public:
                 const auto* n = e.contains("node") ? host_.engine().graph().find(graph::NodeId{e["node"].get<uint32_t>()}) : nullptr;
                 return n ? String::fromUTF8(n->name.c_str()) : String();
             };
+            auto text = [&](const char* key) { return String::fromUTF8(e.value(key, std::string()).c_str()); };
             if (kind == "devices") log_.add("Devices changed");
+            else if (kind == "rateSynced") log_.add(text("device") + " set to " + String(e.value("rate", 0)) + " Hz");
+            else if (kind == "rateSyncFailed") log_.add(text("device") + ": not synced (" + text("error") + ")", true);
             else if (kind == "scene") log_.add("Scene " + String::fromUTF8(e.value("name", std::string()).c_str()));
             else if (kind == "macro") log_.add("Macro " + String::fromUTF8(e.value("name", std::string()).c_str()));
             else if (kind == "recording") log_.add((e.value("recording", false) ? "Recording " : "Stopped recording ") + nameOf());
@@ -473,7 +476,8 @@ private:
         // Devices: at once when Windows says something changed; every 2 s anyway.
         const bool changed = watcher_.take();
         if (changed || ++ticks_ % 400 == 0) {
-            const bool reopened = host_.maintain() > 0;
+            // (and anything that couldn't be opened before, such as a headset switched on since)
+            const bool reopened = host_.maintain() + binder_->sync() > 0;
             if (changed) controller_->devicesChanged();
             if (changed || reopened) model_->devicesChanged();
         }

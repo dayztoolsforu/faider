@@ -13,6 +13,7 @@
 #include "faider/control/Osc.h"
 #include "faider/control/Plugins.h"
 #include "faider/control/WebSocket.h"
+#include "faider/windows/AudioBoost.h"
 #include "faider/windows/AppCapture.h"
 #include "faider/windows/AsioDevice.h"
 #include "faider/windows/Binder.h"
@@ -163,6 +164,8 @@ public:
         }
         ui::language::apply(ui::language::chosen());  // (before any text is made)
         LookAndFeel::setDefaultLookAndFeel(&look_);
+        ui::SettingsView::applyZoom();
+        startInTray_ = commandLine.contains("--tray");  // (started with Windows: the tray only)
         std::string info;
         if (!startAudio(info)) {
             quit();
@@ -306,7 +309,20 @@ public:
         main_ = content;
         content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("In use") : String(); };
         content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
-        window_ = std::make_unique<Window>(content);
+        content->preflight().moreChecks = [] {
+            // The boost asked for, gone (Windows restarted its audio).
+            control::Json checks = control::Json::array();
+            const auto s = windows::boost::read();
+            if (ui::settings::getInt("boostWanted", 0) != 0 && s.pid != 0 && s.priority != windows::boost::Priority::unknown) {
+                const bool on = windows::boost::isBoosted(s.priority);
+                checks.push_back({{"id", "boost"}, {"ok", on},
+                                  {"text", on ? "Windows audio is boosted" : "Windows audio is back at Normal priority: the boost is off"},
+                                  {"fix", on ? "" : "Boost"},
+                                  {"commands", on ? control::Json::array() : control::Json::array({{{"open", "general"}}})}});
+            }
+            return checks;
+        };
+        window_ = std::make_unique<Window>(content, !startInTray_);
         makeTray();
         if (ui::settings::getInt("overlay", 0) != 0) toggleOverlay();
         startTimer(5);
@@ -456,14 +472,14 @@ public:
 
 private:
     struct Window : DocumentWindow {
-        explicit Window(Component* content)
+        Window(Component* content, bool shown)
             : DocumentWindow("Faider Console", ui::colours::background, DocumentWindow::allButtons) {
             setUsingNativeTitleBar(true);
             setContentOwned(content, true);
             setResizable(true, true);
             setResizeLimits(900, 560, 4000, 3000);
             centreWithSize(getWidth(), getHeight());
-            setVisible(true);
+            setVisible(shown);
         }
         void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
@@ -488,7 +504,16 @@ private:
 
     void timerCallback() override {
         // A few seconds after start: Setup the first time; else pre-flight, shown only if something's wrong.
-        if (++startTicks_ == 800 && main_) {
+        // Every 5 s: the boost asked for, undone (Windows restarted its audio): said once.
+        if (++boostTicks_ == 1000) {
+            boostTicks_ = 0;
+            const auto news = boostWatch_.update(ui::settings::getInt("boostWanted", 0) != 0, windows::boost::read());
+            if (news != windows::boost::Watch::News::none) {
+                log_.add("Windows audio is back at Normal priority: the boost is off", true);
+                if (main_) main_->notices().add("devices", TRANS("Windows audio boost is off"), true);
+            }
+        }
+        if (startTicks_ <= 800 && ++startTicks_ == 800 && main_) {
             if (firstRun_) {
                 main_->openTool("setup");
             } else if (ui::PreflightView::atStart() && main_->preflight().run() > 0) {
@@ -546,8 +571,9 @@ private:
     std::set<size_t> hotkeysRefused_;
     std::string hotkeysShape_;
     ui::MainComponent* main_ = nullptr;
-    bool firstRun_ = false;
-    int startTicks_ = 0;
+    bool firstRun_ = false, startInTray_ = false;
+    int startTicks_ = 0, boostTicks_ = 0;
+    windows::boost::Watch boostWatch_;
     std::set<std::string> presentDevices_;  // (for the connected / gone notices)
     bool devicesKnown_ = false;
     std::unique_ptr<ui::Model> model_;

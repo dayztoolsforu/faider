@@ -2,8 +2,8 @@
 ; AppVersion (CMakeLists.txt's), Stage (the folder it laid the files out in) and Icon.
 ;
 ; What goes where:
-;   the console, faider and faider-scan     Program Files\Faider-next (or, for one user,
-;                                           %LOCALAPPDATA%\Programs\Faider-next)
+;   the console, faider, faider-scan and   Program Files\Faider-next (or, for one user,
+;   faider-boost                            %LOCALAPPDATA%\Programs\Faider-next)
 ;   Faider.clap / Faider.vst3 / Faider.lv2   the formats' own folders: Common Files\CLAP, VST3 and
 ;                                           LV2 for everyone; for one user, %LOCALAPPDATA%\Programs\
 ;                                           Common\CLAP and VST3, and %APPDATA%\LV2

@@ -12,6 +12,7 @@
 #include "../ui/src/Views.h"
 
 #include "faider/hosts/Extensions.h"
+#include "faider/windows/AudioBoost.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -444,6 +445,25 @@ void console() {
         main.setup().buildButton().onClick();
         CHECK(main.setup().resultLabel().getText() == "nothing chosen");
         CHECK(main.preflight().run() >= 0 && main.preflight().rows() >= 2);
+    }
+
+    // Zoom: kept and applied to every window. Start with Windows: a Run value (this test's own name).
+    // Windows audio: its priority shown (read only; the boost isn't started here).
+    {
+        auto& s = main.settings();
+        s.zoomBox().setSelectedId(125, sendNotificationSync);
+        CHECK(ui::settings::getInt("zoom", 0) == 125 && std::abs(Desktop::getInstance().getGlobalScaleFactor() - 1.25f) < 0.001f);
+        s.zoomBox().setSelectedId(100, sendNotificationSync);
+        CHECK(std::abs(Desktop::getInstance().getGlobalScaleFactor() - 1.0f) < 0.001f);
+        ui::SettingsView::startupName = L"Faider ConsoleTest";
+        s.startWithWindowsButton().setToggleState(true, dontSendNotification);
+        s.startWithWindowsButton().onClick();
+        CHECK(windows::startup::enabled(L"Faider ConsoleTest"));
+        s.startWithWindowsButton().setToggleState(false, dontSendNotification);
+        s.startWithWindowsButton().onClick();
+        CHECK(!windows::startup::enabled(L"Faider ConsoleTest"));
+        s.showBoost();
+        CHECK(s.boostLabel().getText().isNotEmpty());
     }
 
     // Notices: shown in the corner, at most four; a kind switched off isn't shown.

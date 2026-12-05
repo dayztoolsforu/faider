@@ -36,12 +36,12 @@ if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 Write-Host "Faider-next $version, ASIO $(if ($WithAsio) { 'in' } else { 'left out' })"
 & $cmake -S $root -B $build "-DFAIDER_WITH_ASIO=$(if ($WithAsio) { 'ON' } else { 'OFF' })" -DFAIDER_WARNINGS_AS_ERRORS=ON | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-& $cmake --build $build --config Release --target FaiderConsole faider faider-scan faider_clap faider_vst3 faider_lv2
+& $cmake --build $build --config Release --target FaiderConsole faider faider-scan faider-boost faider_clap faider_vst3 faider_lv2
 if ($LASTEXITCODE -ne 0) { throw 'The build failed' }
 
 $console = Join-Path $build 'FaiderConsole_artefacts\Release\Faider Console.exe'
 $files = @{
-    app = @($console, (Join-Path $build 'Release\faider.exe'), (Join-Path $build 'Release\faider-scan.exe'))
+    app = @($console, (Join-Path $build 'Release\faider.exe'), (Join-Path $build 'Release\faider-scan.exe'), (Join-Path $build 'Release\faider-boost.exe'))
     clap = Join-Path $build 'Release\Faider.clap'
     vst3 = Join-Path $build 'vst3\Release\Faider.vst3'
     lv2 = Join-Path $build 'lv2\Release\Faider.lv2'

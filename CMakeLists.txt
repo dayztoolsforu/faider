@@ -83,7 +83,8 @@ add_library(faider_windows STATIC
     platform/windows/src/Binder.cpp
     platform/windows/src/MidiInputs.cpp
     platform/windows/src/MediaFile.cpp
-    platform/windows/src/Cable.cpp)
+    platform/windows/src/Cable.cpp
+    platform/windows/src/AudioBoost.cpp)
 target_include_directories(faider_windows PUBLIC platform/windows/include)
 target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version setupapi shell32)
 
@@ -240,11 +241,18 @@ target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
 target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
-add_dependencies(FaiderConsole faider-scan)
-# The console scans plugins (and checks extensions) with faider-scan.exe from its own folder.
+# Windows audio boost: the part that runs as administrator (Windows asks first), and only that.
+add_executable(faider-boost WIN32 tools/faider-boost/main.cpp)
+target_link_libraries(faider-boost PRIVATE faider_windows shell32)
+faider_warnings(faider-boost)
+
+add_dependencies(FaiderConsole faider-scan faider-boost)
+# The console scans plugins (and checks extensions) with faider-scan.exe from its own folder, and
+# starts faider-boost.exe from there.
 add_custom_command(TARGET FaiderConsole POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:faider-scan>" "$<TARGET_FILE_DIR:FaiderConsole>"
-    COMMENT "faider-scan.exe beside the console")
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:faider-boost>" "$<TARGET_FILE_DIR:FaiderConsole>"
+    COMMENT "faider-scan.exe and faider-boost.exe beside the console")
 
 # The program: the engine on this machine's devices, answering the control protocol.
 add_executable(faider app/Main.cpp)
@@ -305,7 +313,7 @@ add_test(NAME MediaTest COMMAND MediaTest)
 juce_add_console_app(ConsoleTest)
 target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
 target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
-target_link_libraries(ConsoleTest PRIVATE faider_control FaiderTranslations juce::juce_gui_basics juce::juce_recommended_config_flags)
+target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows FaiderTranslations juce::juce_gui_basics juce::juce_recommended_config_flags)
 # (a plugin file dropped on a strip: Faider's own VST3, scanned with faider-scan)
 target_compile_definitions(ConsoleTest PRIVATE FAIDER_SCAN_TOOL="$<TARGET_FILE:faider-scan>"
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3")

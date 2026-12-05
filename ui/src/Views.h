@@ -797,6 +797,7 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     std::function<void(const juce::String& page)> openPage;  // a fix that's a settings page
+    std::function<Json()> moreChecks;                         // the console's own (an array, as preflight's)
     size_t rows() const { return rows_.size(); }
     juce::Button* fixButton(size_t i);
     juce::String rowText(size_t i) const;
@@ -818,8 +819,20 @@ public:
     void paint(juce::Graphics&) override;
     juce::ComboBox& languageBox() { return language_; }
     juce::ToggleButton& warnMutedButton() { return warnMuted_; }
+    juce::ComboBox& zoomBox() { return zoom_; }
+    juce::ToggleButton& startWithWindowsButton() { return startWithWindows_; }
+    juce::Label& boostLabel() { return boostState_; }
+    void showBoost();  // Windows audio's priority now
+    // Zoom (percent, from the settings), applied to every window.
+    static void applyZoom();
+    // The Run value's name (a test uses its own).
+    static inline std::wstring startupName = L"Faider Console";
 
 private:
+    juce::Label zoomLabel_, startLabel_, boostLabel_, boostState_;
+    juce::ComboBox zoom_;
+    juce::ToggleButton startWithWindows_;
+    juce::TextButton boost_, unboost_;
     juce::ToggleButton warnMuted_;  // talking into a muted mic: a notice
     juce::Label noticesLabel_;
     juce::OwnedArray<juce::ToggleButton> notices_;  // a switch per kind of corner notice

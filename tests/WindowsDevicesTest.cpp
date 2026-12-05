@@ -5,6 +5,7 @@
 
 #include "Check.h"
 #include "faider/devices/DeviceControl.h"
+#include "faider/windows/AudioBoost.h"
 #include "faider/windows/Cable.h"
 #include "faider/windows/MidiInputs.h"
 #include "faider/windows/WindowsDevices.h"
@@ -103,5 +104,45 @@ int main() {
 
     CHECK(!backend.state("{no such device}").has_value());
     CHECK(control.setVolume("{no such device}", 0.5f) == DeviceError::NotFound);
+
+    // Windows audio boost: the helper's command line, where it may be started from, which audiodg is
+    // Windows' own, and the watch. Reading audiodg changes nothing; the helper isn't started here.
+    {
+        namespace b = faider::windows::boost;
+        CHECK(b::parseArgs({"--boost-audiodg"}, 8).valid && !b::parseArgs({"--boost-audiodg"}, 8).back);
+        CHECK(b::parseArgs({"--unboost-audiodg"}, 8).back);
+        CHECK(b::parseArgs({"--boost-audiodg", "--pin-core", "7"}, 8).pinCore == 7);
+        CHECK(!b::parseArgs({"--boost-audiodg", "--pin-core", "8"}, 8).valid);
+        CHECK(!b::parseArgs({"--boost-audiodg", "--unboost-audiodg"}, 8).valid);
+        CHECK(!b::parseArgs({"--unboost-audiodg", "--pin-core", "1"}, 8).valid);
+        CHECK(!b::parseArgs({"--boost-audiodg", "--pin-core", "-1"}, 8).valid);
+        CHECK(!b::parseArgs({"--boost-audiodg", "x"}, 8).valid);
+        CHECK(!b::parseArgs({}, 8).valid);
+        const std::vector<std::string> pf{"C:\\Program Files", "C:\\Program Files (x86)"};
+        CHECK(b::canElevateFrom("C:\\Program Files\\Faider-next", pf));
+        CHECK(b::canElevateFrom("c:/program files/Faider-next/", pf));
+        CHECK(!b::canElevateFrom("C:\\Program Files Evil\\Faider", pf));
+        CHECK(!b::canElevateFrom("C:\\Program Files\\..\\Users\\x", pf));
+        CHECK(!b::canElevateFrom("C:\\Users\\x\\AppData\\Local\\Programs\\Faider-next", pf));
+        CHECK(b::isWindowsAudiodg("C:\\Windows\\System32\\AUDIODG.EXE", "C:\\Windows\\System32\\"));
+        CHECK(!b::isWindowsAudiodg("C:\\Temp\\audiodg.exe", "C:\\Windows\\System32"));
+        b::Watch w;
+        CHECK(w.update(true, {10, b::Priority::high, -1}) == b::Watch::News::none);
+        CHECK(w.update(true, {10, b::Priority::normal, -1}) == b::Watch::News::droppedBack);
+        CHECK(w.update(true, {10, b::Priority::normal, -1}) == b::Watch::News::none);  // (said once)
+        CHECK(w.update(true, {11, b::Priority::normal, -1}) == b::Watch::News::restarted);
+        CHECK(w.update(false, {11, b::Priority::normal, -1}) == b::Watch::News::none);
+        CHECK(b::describe(b::ok, false) != b::describe(b::ok, true));
+        const auto now = b::read();
+        std::printf("audiodg: pid %u, %s priority\n", now.pid, b::priorityName(now.priority));
+        CHECK(b::coreCount() >= 1);
+        std::printf("boost may ask Windows from here: %s\n", b::canElevate() ? "yes" : "no");
+
+        // Start with Windows: a value of this test's own, set and removed.
+        const std::wstring name = L"Faider WindowsDevicesTest";
+        CHECK(faider::windows::startup::set(name, L"\"C:\\x.exe\" --tray", true) && faider::windows::startup::enabled(name));
+        CHECK(faider::windows::startup::set(name, L"", false) && !faider::windows::startup::enabled(name));
+        CHECK(faider::windows::startup::set(name, L"", false));  // (already gone: fine)
+    }
     return finish("WindowsDevicesTest");
 }

@@ -4,6 +4,7 @@
 #include "Language.h"
 #include "SessionStore.h"
 #include "Settings.h"
+#include "faider/windows/AudioBoost.h"
 
 #include <cmath>
 #include <optional>
@@ -4362,7 +4363,10 @@ PreflightView::PreflightView(Model& model) : model_(model) {
 int PreflightView::run() {
     rows_.clear();
     int failed = 0;
-    for (const Json& k : model_.controller().handle(Json{{"cmd", "preflight"}}).value("checks", Json::array())) {
+    Json checks = model_.controller().handle(Json{{"cmd", "preflight"}}).value("checks", Json::array());
+    if (moreChecks)
+        for (const Json& k : moreChecks()) checks.push_back(k);
+    for (const Json& k : checks) {
         auto r = std::make_unique<Row>();
         r->ok = k.value("ok", true);
         failed += r->ok ? 0 : 1;
@@ -4547,6 +4551,58 @@ SettingsView::SettingsView() {
         t->onClick = [t, k = String(kind)] { Notices::enable(k, t->getToggleState()); };
         addAndMakeVisible(t);
     }
+
+    zoomLabel_.setText(TRANS("Zoom"), dontSendNotification);
+    for (int z : {75, 90, 100, 110, 125, 150, 175, 200}) zoom_.addItem(String(z) + "%", z);
+    zoom_.setSelectedId(settings::getInt("zoom", 100), dontSendNotification);
+    zoom_.onChange = [this] {
+        settings::set("zoom", zoom_.getSelectedId());
+        applyZoom();
+    };
+    startLabel_.setText(TRANS("Start with Windows"), dontSendNotification);
+    startWithWindows_.setButtonText(TRANS("In the tray"));
+    startWithWindows_.setToggleState(windows::startup::enabled(startupName), dontSendNotification);
+    startWithWindows_.onClick = [this] {
+        const String exe = File::getSpecialLocation(File::currentExecutableFile).getFullPathName();
+        const String command = "\"" + exe + "\" --tray";
+        if (!windows::startup::set(startupName, command.toWideCharPointer(), startWithWindows_.getToggleState()))
+            startWithWindows_.setToggleState(windows::startup::enabled(startupName), dontSendNotification);
+    };
+    boostLabel_.setText(TRANS("Windows audio"), dontSendNotification);
+    boostState_.setColour(Label::textColourId, colours::dim);
+    boost_.setButtonText(TRANS("Boost"));
+    unboost_.setButtonText(TRANS("Back to normal"));
+    for (auto* b : {&boost_, &unboost_}) {
+        const bool back = b == &unboost_;
+        b->onClick = [this, back] {
+            settings::set("boostWanted", back ? 0 : 1);
+            boostState_.setText(TRANS("Waiting for Windows..."), dontSendNotification);
+            void* owner = getPeer() ? getPeer()->getNativeHandle() : nullptr;
+            windows::boost::start(back, false, owner, [safe = SafePointer<SettingsView>(this), back](int code) {
+                MessageManager::callAsync([safe, back, code] {
+                    if (!safe) return;
+                    safe->showBoost();
+                    if (code != windows::boost::ok)
+                        safe->boostState_.setText(TRANS(windows::boost::describe(code, back)), dontSendNotification);
+                });
+            });
+        };
+    }
+    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &boostLabel_, &boostState_, &boost_, &unboost_})
+        addAndMakeVisible(c);
+    showBoost();
+}
+
+void SettingsView::showBoost() {
+    const auto s = windows::boost::read();
+    const String state = s.pid == 0 ? TRANS("Not running") : TRANS("Priority: %1").replace("%1", TRANS(windows::boost::priorityName(s.priority)));
+    boostState_.setText(state, dontSendNotification);
+    boost_.setEnabled(!windows::boost::isBoosted(s.priority));
+    unboost_.setEnabled(s.priority != windows::boost::Priority::normal || s.pinnedCore >= 0);
+}
+
+void SettingsView::applyZoom() {
+    Desktop::getInstance().setGlobalScaleFactor(static_cast<float>(jlimit(75, 200, settings::getInt("zoom", 100))) / 100.0f);
 }
 
 void SettingsView::resized() {
@@ -4566,6 +4622,22 @@ void SettingsView::resized() {
     row = b.removeFromTop(30);
     noticesLabel_.setBounds(row.removeFromLeft(160));
     for (auto* t : notices_) t->setBounds(row.removeFromLeft(130));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    zoomLabel_.setBounds(row.removeFromLeft(160));
+    zoom_.setBounds(row.removeFromLeft(120));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    startLabel_.setBounds(row.removeFromLeft(160));
+    startWithWindows_.setBounds(row.removeFromLeft(200));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    boostLabel_.setBounds(row.removeFromLeft(160));
+    boost_.setBounds(row.removeFromLeft(110));
+    row.removeFromLeft(8);
+    unboost_.setBounds(row.removeFromLeft(140));
+    row.removeFromLeft(12);
+    boostState_.setBounds(row);
 }
 
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }

@@ -10,6 +10,10 @@ The website's manual page is built from this file (`tools/manual-page/build.py`)
 
 1. Run the installer. It installs Faider Console and `faider.exe`, Faider's sections as CLAP, VST3 and LV2 plugins, and the Stream Deck plugin if Stream Deck is installed.
 2. Start **Faider Console**. The audio runs on Windows' default playback device; change it in Settings > Audio.
+3. The first time, **Setup** opens. Tick where you listen, your microphones, the cable apps hear you on (VB-CABLE's **CABLE Input**, or **Not now**) and any programs you want on the desk, then **Build**. Your microphones go to the cable, not to your own ears, so you don't hear a delayed echo of yourself. Each program gets a channel to where you listen and an app rule. Setup is in Settings any time after; **Undo** takes a build back.
+
+To build it by hand instead:
+
 3. **+ Source** > Microphone.
 4. **+ Channel**, named "Voice", and **+ Output** on your headset.
 5. Click the source, then the channel. Click the channel's output jack, then the output. Each pair of clicks makes a route; the same two clicks again take it away.
@@ -245,6 +249,8 @@ Tools > Settings: one window, a page each.
 
 | Page | What |
 |---|---|
+| Setup | The four questions from the first start, any time: where you listen, microphones, the cable apps hear you on, programs. **Build** adds that mix |
+| Check | Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (**Unmute**, **Set my defaults**, **Clear solos**...). It runs a few seconds after each start and opens only if something's wrong (**At start** switches that off) |
 | General | Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way |
 | Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
 | Devices | Volume, mute, default roles, format and on/off for every device |
@@ -413,7 +419,7 @@ That `apply` succeeds whole or changes nothing.
 | Sections | `modifiers`, `stack`, `setStack`, `setParam`, `setBypassed` |
 | History | `undo`, `redo`, `history` |
 | Devices | `devices`, `setVolume`, `setMuted`, `setDefault`, `deviceFormats`, `setFormat`, `setEnabled`, `rateSync`, `setRateSync`, `apps` |
-| Mix | `session`, `loadSession` |
+| Mix | `session`, `loadSession`, `setup`, `preflight` |
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
 | Recording | `record`, `recordStop`, `recordings` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |

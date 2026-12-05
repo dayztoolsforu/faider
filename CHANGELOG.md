@@ -67,6 +67,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
+- Setup (first start, and Settings > Setup): where you listen, microphones, the cable apps hear
+  you on, programs; Build adds that mix. Check (pre-flight): VB-CABLE, the mic output, muted on the
+  way, Windows' defaults on the cable, solos, outputs off; each with a fix; run after each start.
 - Notices in the window's corner: a device connected or gone, a strip clipping (`clip` event), a
   scene, a macro, undo and redo (`undo`, `redo` events); each kind switchable.
 - Find (Ctrl+K, Tools > Find): settings pages by what's on them, scenes, macros, strips (mute,

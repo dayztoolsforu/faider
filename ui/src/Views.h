@@ -762,6 +762,54 @@ private:
     std::string shape_;
 };
 
+// Settings > Setup: four answers (where you listen, your microphones, the cable apps hear you on,
+// programs), then Build adds that mix.
+class SetupView : public juce::Component {
+public:
+    explicit SetupView(Model& model);
+    void refresh();  // what's connected and playing now
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    juce::Button& buildButton() { return build_; }
+    juce::Label& resultLabel() { return result_; }
+    // For checks: column 0..3, its choices.
+    size_t choices(int column) const { return columns_[column].size(); }
+    juce::ToggleButton& choice(int column, size_t i) { return *columns_[column][i].button; }
+
+private:
+    struct Choice {
+        std::unique_ptr<juce::ToggleButton> button;
+        std::string id, name;  // a device's id, or an app's exe; its name
+    };
+    Model& model_;
+    juce::Label titles_[4], result_;
+    std::vector<Choice> columns_[4];
+    juce::TextButton build_;
+};
+
+// Settings > Check (pre-flight): what could stop the mix working, each with a fix. Also run a few
+// seconds after start (shown then only if something's wrong).
+class PreflightView : public juce::Component {
+public:
+    explicit PreflightView(Model& model);
+    // Runs the checks; how many failed.
+    int run();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    std::function<void(const juce::String& page)> openPage;  // a fix that's a settings page
+    size_t rows() const { return rows_.size(); }
+    juce::Button* fixButton(size_t i);
+    juce::String rowText(size_t i) const;
+    static bool atStart();
+
+private:
+    struct Row;
+    Model& model_;
+    juce::TextButton run_;
+    juce::ToggleButton atStart_;
+    std::vector<std::unique_ptr<Row>> rows_;
+};
+
 // Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
@@ -889,6 +937,8 @@ public:
     AutomationView& automation() { return automation_; }
     MacrosView& macros() { return macros_; }
     AppsView& apps() { return apps_; }
+    SetupView& setup() { return setup_; }
+    PreflightView& preflight() { return preflight_; }
     MixView& mix() { return mix_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
@@ -920,6 +970,8 @@ private:
     AutomationView automation_;
     MacrosView macros_;
     AppsView apps_;
+    SetupView setup_;
+    PreflightView preflight_;
     MixView mix_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;

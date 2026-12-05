@@ -1301,6 +1301,85 @@ void mutedTalk() {
     CHECK(count("undo") == 1 && events.back().value("label", "") != "");
 }
 
+// Setup builds a mix from four answers; pre-flight finds what's wrong, and its fixes fix it.
+struct CableDevices : devices::DeviceBackend {
+    std::vector<devices::DeviceInfo> devices{{"{spk}", "Speakers", devices::Flow::Render, true, true},
+                                             {"{cin}", "CABLE Input (VB-Audio Virtual Cable)", devices::Flow::Render, true, true},
+                                             {"{mic}", "Headset Mic", devices::Flow::Capture, true, true},
+                                             {"{cout}", "CABLE Output (VB-Audio Virtual Cable)", devices::Flow::Capture, true, true}};
+    std::map<std::string, devices::DeviceState> states;
+    CableDevices() {
+        for (const auto& d : devices) states[d.id] = {};
+        states["{cin}"].defaultFor = {true, true, true};  // (Windows plays into the cable: wrong)
+        states["{mic}"].defaultFor = {true, true, true};
+    }
+    std::vector<devices::DeviceInfo> list() const override { return devices; }
+    std::optional<devices::DeviceState> state(const std::string& id) const override { return states.at(id); }
+    bool setVolume(const std::string&, float) override { return true; }
+    bool setMuted(const std::string&, bool) override { return true; }
+    bool setDefault(const std::string& id, devices::Role role) override {
+        devices::Flow flow{};
+        for (const auto& d : devices)
+            if (d.id == id) flow = d.flow;
+        for (const auto& d : devices)
+            if (d.flow == flow) states[d.id].defaultFor[static_cast<size_t>(role)] = d.id == id;
+        return true;
+    }
+};
+
+void setupAndPreflight() {
+    engine::Engine e(48000.0, 256);
+    CableDevices backend;
+    devices::DeviceControl dc(backend);
+    control::Controller c(e, &dc);
+    auto checkOf = [&](const char* id) {
+        const Json reply = ok(c, {{"cmd", "preflight"}});  // (kept: a loop over a temporary's member dangles)
+        for (const Json& k : reply["checks"])
+            if (k["id"] == id) return k;
+        return Json();
+    };
+    CHECK(checkOf("cable")["ok"] == true);
+    CHECK(checkOf("micOutput")["ok"] == false);  // (an empty mix)
+    CHECK(c.handle(Json{{"cmd", "setup"}})["ok"] == false);  // (nothing chosen)
+
+    Json r = ok(c, {{"cmd", "setup"},
+                    {"listen", {"{spk}"}},
+                    {"mics", {"{mic}"}},
+                    {"cable", "{cin}"},
+                    {"apps", {{{"exe", "Game.exe"}, {"name", "Game"}}}}});
+    std::map<std::string, const graph::Node*> byName;
+    for (const auto& n : e.graph().nodes()) byName[n.name] = &n;
+    CHECK(byName.count("Headphones") && byName["Headphones"]->deviceKey == "{spk}");
+    CHECK(byName.count("Mic for apps") && byName["Mic for apps"]->deviceKey == "{cin}");
+    CHECK(byName.count("Microphone") && byName.count("Game"));
+    auto connected = [&](const char* from, const char* to) {
+        for (const auto& edge : e.graph().edges())
+            if (edge.from == byName[from]->id && edge.to == byName[to]->id) return true;
+        return false;
+    };
+    CHECK(connected("Microphone", "Mic for apps") && !connected("Microphone", "Headphones"));
+    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].size() == 1);
+
+    // Windows plays into the cable: found, and the fix sets the real speakers.
+    Json defaults = checkOf("defaults");
+    CHECK(defaults["ok"] == false && defaults["commands"].size() == 3);
+    for (const Json& cmd : defaults["commands"]) ok(c, cmd);
+    CHECK(checkOf("defaults")["ok"] == true && backend.states["{spk}"].defaultFor[0]);
+    CHECK(checkOf("micOutput")["ok"] == true && checkOf("micChannels")["ok"] == true);
+
+    // The mic's channel muted on the way to the cable; a solo; an output off.
+    const uint32_t mic = byName["Microphone"]->id.value, head = byName["Headphones"]->id.value;
+    ok(c, {{"cmd", "setMute"}, {"node", mic}, {"muted", true}});
+    ok(c, {{"cmd", "setSolo"}, {"node", mic}, {"solo", true}});
+    ok(c, {{"cmd", "setActive"}, {"node", head}, {"active", false}});
+    for (const char* id : {"micChannels", "solo", "outputs"}) {
+        const Json k = checkOf(id);
+        CHECK(k["ok"] == false && !k["fix"].get<std::string>().empty());
+        for (const Json& cmd : k["commands"]) ok(c, cmd);
+        CHECK(checkOf(id)["ok"] == true);
+    }
+}
+
 // App rules: a program that plays gets a channel routed where its rule says, once; removing its
 // source removes the rule; kept in the session.
 void appRules() {
@@ -1411,6 +1490,7 @@ int main() {
     rateSync();
     mutedTalk();
     appRules();
+    setupAndPreflight();
     crypto();
     commands();
     stripsAndUndo();

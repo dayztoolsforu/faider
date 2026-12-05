@@ -642,6 +642,10 @@ Json Controller::handleOne(const Json& request) {
             ducks_.erase(ducks_.begin() + static_cast<std::ptrdiff_t>(index));
             runDucks();
             emit({{"event", "ducks"}});
+        } else if (cmd == "preflight") {
+            reply["checks"] = preflight();
+        } else if (cmd == "setup") {
+            return setup(request);
         } else if (cmd == "appRules") {
             Json list = Json::array();
             for (const auto& r : appRules_) list.push_back({{"exe", r.exe}, {"to", r.to}});
@@ -1488,6 +1492,188 @@ void Controller::runMacros() {
 void Controller::fire(const std::string& on, const std::function<bool(const Json&)>& matches) {
     for (const Json& t : triggers_)
         if (t.value("on", "") == on && matches(t)) startMacro(t.value("macro", ""));
+}
+
+namespace {
+// A source that's a microphone (a recording device, or Windows' default one).
+bool isMicNode(const graph::Node& n) {
+    const auto& k = n.deviceKey;
+    return n.kind == NodeKind::Source && !k.empty() && k != "pads" && k != "tape" && k.rfind("loopback:", 0) != 0 && k.rfind("app:", 0) != 0;
+}
+bool isCable(const std::string& name, bool playback) {
+    return lower(name).rfind(playback ? "cable input" : "cable output", 0) == 0;
+}
+}  // namespace
+
+// What could stop the mix from working, each with what fixes it (commands this protocol runs).
+Json Controller::preflight() const {
+    Json checks = Json::array();
+    auto check = [&](const char* id, bool ok, const std::string& text, const std::string& fix = {}, Json commands = Json::array()) {
+        checks.push_back({{"id", id}, {"ok", ok}, {"text", text}, {"fix", ok ? std::string() : fix}, {"commands", ok ? Json::array() : commands}});
+    };
+    const auto& g = engine_.graph();
+    std::optional<devices::DeviceInfo> cable, cableOut;
+    std::vector<devices::DeviceInfo> present;
+    if (devices_)
+        for (const auto& d : devices_->backend().list()) {
+            if (!d.present) continue;
+            present.push_back(d);
+            if (!cable && d.flow == devices::Flow::Render && isCable(d.name, true)) cable = d;
+            if (!cableOut && d.flow == devices::Flow::Capture && isCable(d.name, false)) cableOut = d;
+        }
+
+    // The mic cable, and an output playing into it.
+    if (devices_)
+        check("cable", cable.has_value(), cable ? "VB-CABLE is installed" : "No VB-CABLE: apps can't hear your mix as a microphone", "Get VB-CABLE",
+              Json::array({{{"open", "https://vb-audio.com/Cable/"}}}));
+    const graph::Node* micOutput = nullptr;
+    if (cable)
+        for (const auto& n : g.nodes())
+            if (n.kind == NodeKind::Output && n.deviceKey == cable->id) micOutput = &n;
+    if (cable) check("micOutput", micOutput != nullptr, micOutput ? "An output plays into the mic cable" : "No output plays into the mic cable", "Setup", Json::array({{{"open", "setup"}}}));
+
+    // Something muted or switched off between a microphone and the mic cable.
+    if (micOutput) {
+        std::set<uint32_t> fromMics, toOutput;
+        std::vector<uint32_t> stack;
+        for (const auto& n : g.nodes())
+            if (isMicNode(n)) stack.push_back(n.id.value);
+        while (!stack.empty()) {
+            const uint32_t at = stack.back();
+            stack.pop_back();
+            if (!fromMics.insert(at).second) continue;
+            for (const auto& e : g.edges())
+                if (!e.key && e.from.value == at) stack.push_back(e.to.value);
+        }
+        stack = {micOutput->id.value};
+        while (!stack.empty()) {
+            const uint32_t at = stack.back();
+            stack.pop_back();
+            if (!toOutput.insert(at).second) continue;
+            for (const auto& e : g.edges())
+                if (!e.key && e.to.value == at) stack.push_back(e.from.value);
+        }
+        Json fixes = Json::array();
+        std::string names;
+        for (const auto& n : g.nodes()) {
+            if (n.kind == NodeKind::Source || !fromMics.count(n.id.value) || !toOutput.count(n.id.value)) continue;
+            if (engine_.muted(n.id)) fixes.push_back({{"cmd", "setMute"}, {"node", n.id.value}, {"muted", false}});
+            if (!engine_.active(n.id)) fixes.push_back({{"cmd", "setActive"}, {"node", n.id.value}, {"active", true}});
+            if (engine_.muted(n.id) || !engine_.active(n.id)) names += (names.empty() ? "" : ", ") + n.name;
+        }
+        check("micChannels", fixes.empty(), fixes.empty() ? "Nothing on the way to the mic cable is muted" : "Muted or off on the way to the mic cable: " + names,
+              "Unmute", fixes);
+    }
+
+    // Windows' defaults on the cable (everything would play into the mic, or hear the mix as the mic).
+    if (devices_) {
+        std::vector<std::string> wrong;
+        Json fixes = Json::array();
+        auto realOne = [&](devices::Flow flow) -> std::string {
+            if (flow == devices::Flow::Render)  // (where the mix plays: an output that isn't the cable)
+                for (const auto& n : g.nodes())
+                    if (n.kind == NodeKind::Output)
+                        for (const auto& d : present)
+                            if (d.id == n.deviceKey && d.flow == flow && !isCable(d.name, true)) return d.id;
+            if (flow == devices::Flow::Capture)
+                for (const auto& n : g.nodes())
+                    if (isMicNode(n))
+                        for (const auto& d : present)
+                            if (d.id == n.deviceKey && d.flow == flow && !isCable(d.name, false)) return d.id;
+            for (const auto& d : present)
+                if (d.flow == flow && !isCable(d.name, flow == devices::Flow::Render) && lower(d.name).find("cable") == std::string::npos) return d.id;
+            return {};
+        };
+        for (const auto& d : present) {
+            if (!isCable(d.name, d.flow == devices::Flow::Render)) continue;
+            const auto s = devices_->backend().state(d.id);
+            if (!s || !(s->defaultFor[0] || s->defaultFor[2])) continue;
+            wrong.push_back(d.name);
+            const std::string to = realOne(d.flow);
+            if (!to.empty())
+                for (const char* role : {"console", "multimedia", "communications"}) fixes.push_back({{"cmd", "setDefault"}, {"device", to}, {"role", role}});
+        }
+        std::string list;
+        for (const auto& w : wrong) list += (list.empty() ? "" : ", ") + w;
+        check("defaults", wrong.empty(), wrong.empty() ? "Windows' defaults aren't the cable" : "Windows' default is the virtual cable: " + list, "Set my defaults", fixes);
+    }
+
+    // What a last session can leave set: solos, muted outputs.
+    {
+        Json fixes = Json::array();
+        for (uint32_t id : solo_) fixes.push_back({{"cmd", "setSolo"}, {"node", id}, {"solo", false}});
+        check("solo", fixes.empty(), fixes.empty() ? "Nothing is soloed" : "Something is soloed: everything else is silent", "Clear solos", fixes);
+    }
+    {
+        Json fixes = Json::array();
+        std::string names;
+        for (const auto& n : g.nodes())
+            if (n.kind == NodeKind::Output && (engine_.muted(n.id) || !engine_.active(n.id))) {
+                fixes.push_back({{"cmd", "setMute"}, {"node", n.id.value}, {"muted", false}});
+                fixes.push_back({{"cmd", "setActive"}, {"node", n.id.value}, {"active", true}});
+                names += (names.empty() ? "" : ", ") + n.name;
+            }
+        check("outputs", fixes.empty(), fixes.empty() ? "Every output is on" : "Muted or off: " + names, "Turn on", fixes);
+    }
+    return checks;
+}
+
+// A mix from four answers: where you listen (playback ids), your microphones (recording ids), the
+// cable apps hear you on (a playback id, or none), and programs (exe, name). Added to the mix as
+// one step (undo takes it back).
+Json Controller::setup(const Json& request) {
+    const auto& g = engine_.graph();
+    uint32_t next = 1;
+    for (const auto& n : g.nodes()) next = std::max(next, n.id.value + 1);
+    auto deviceName = [&](const std::string& id) {
+        if (devices_)
+            for (const auto& d : devices_->backend().list())
+                if (d.id == id) return d.name;
+        return id;
+    };
+    Json edits = Json::array();
+    std::vector<uint32_t> listen;
+    for (const Json& id : request.value("listen", Json::array())) {
+        const std::string name = listen.empty() ? "Headphones" : deviceName(id.get<std::string>());
+        edits.push_back({{"op", "addNode"}, {"id", next}, {"kind", "output"}, {"name", name}, {"device", id}});
+        listen.push_back(next++);
+    }
+    std::optional<uint32_t> cable;
+    if (const std::string id = request.value("cable", ""); !id.empty()) {
+        edits.push_back({{"op", "addNode"}, {"id", next}, {"kind", "output"}, {"name", "Mic for apps"}, {"device", id}});
+        cable = next++;
+    }
+    int mics = 0;
+    for (const Json& id : request.value("mics", Json::array())) {
+        ++mics;
+        const uint32_t source = next++, channel = next++;
+        edits.push_back({{"op", "addNode"}, {"id", source}, {"kind", "source"}, {"name", deviceName(id.get<std::string>())}, {"device", id}});
+        edits.push_back({{"op", "addNode"}, {"id", channel}, {"kind", "channel"}, {"name", mics == 1 ? std::string("Microphone") : "Microphone " + std::to_string(mics)}});
+        edits.push_back({{"op", "connect"}, {"from", source}, {"to", channel}});
+        if (cable) edits.push_back({{"op", "connect"}, {"from", channel}, {"to", *cable}});  // (not to your own ears: no delayed echo)
+    }
+    std::vector<AppRule> rules;
+    for (const Json& a : request.value("apps", Json::array())) {
+        const std::string exe = lower(a.value("exe", ""));
+        if (exe.empty()) continue;
+        const std::string name = a.value("name", "").empty() ? exe : a.value("name", "");
+        const uint32_t source = next++, channel = next++;
+        edits.push_back({{"op", "addNode"}, {"id", source}, {"kind", "source"}, {"name", name}, {"device", "app:" + exe}});
+        edits.push_back({{"op", "addNode"}, {"id", channel}, {"kind", "channel"}, {"name", name}});
+        edits.push_back({{"op", "connect"}, {"from", source}, {"to", channel}});
+        for (uint32_t out : listen) edits.push_back({{"op", "connect"}, {"from", channel}, {"to", out}});
+        if (!listen.empty()) rules.push_back({exe, listen.front()});
+    }
+    if (edits.empty()) return {{"ok", false}, {"error", "nothing chosen"}};
+    Json reply = handle(Json{{"cmd", "apply"}, {"edits", edits}});
+    if (!reply.value("ok", false)) return reply;
+    for (const auto& r : rules) {
+        std::erase_if(appRules_, [&](const AppRule& o) { return o.exe == r.exe; });
+        appRules_.push_back(r);
+    }
+    if (!rules.empty()) emit({{"event", "appRules"}});
+    reply["made"] = edits.size();
+    return reply;
 }
 
 Controller::AppRule Controller::appRuleOf(const Json& j) const {

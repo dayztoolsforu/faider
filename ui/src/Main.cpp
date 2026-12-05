@@ -194,7 +194,9 @@ public:
         if (gone) info += "  |  " + TRANS("%1 plugins removed").replace("%1", String(static_cast<int>(gone))).toStdString();
         // The last mix. One that won't load is set aside (never written over), and Faider starts empty.
         std::string unread;
-        if (auto json = store_.load(unread)) {
+        auto json = store_.load(unread);
+        firstRun_ = !json && unread.empty();  // (no mix yet: Setup opens once the window's up)
+        if (json) {
             if (const std::string why = controller_->loadSession(*json); !why.empty()) {
                 const File aside = store_.setAside();
                 unread = why + " (" + aside.getFileName().toStdString() + ")";
@@ -485,6 +487,15 @@ private:
     };
 
     void timerCallback() override {
+        // A few seconds after start: Setup the first time; else pre-flight, shown only if something's wrong.
+        if (++startTicks_ == 800 && main_) {
+            if (firstRun_) {
+                main_->openTool("setup");
+            } else if (ui::PreflightView::atStart() && main_->preflight().run() > 0) {
+                main_->openTool("preflight");
+                log_.add("Pre-flight found something", true);
+            }
+        }
         const auto messages = midi_.take();
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
@@ -535,6 +546,8 @@ private:
     std::set<size_t> hotkeysRefused_;
     std::string hotkeysShape_;
     ui::MainComponent* main_ = nullptr;
+    bool firstRun_ = false;
+    int startTicks_ = 0;
     std::set<std::string> presentDevices_;  // (for the connected / gone notices)
     bool devicesKnown_ = false;
     std::unique_ptr<ui::Model> model_;

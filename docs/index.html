@@ -424,6 +424,10 @@
 <ol>
 <li>Run the installer. It installs Faider Console and <code>faider.exe</code>, Faider's sections as CLAP, VST3 and LV2 plugins, and the Stream Deck plugin if Stream Deck is installed.</li>
 <li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device; change it in Settings &gt; Audio.</li>
+<li>The first time, <strong>Setup</strong> opens. Tick where you listen, your microphones, the cable apps hear you on (VB-CABLE's <strong>CABLE Input</strong>, or <strong>Not now</strong>) and any programs you want on the desk, then <strong>Build</strong>. Your microphones go to the cable, not to your own ears, so you don't hear a delayed echo of yourself. Each program gets a channel to where you listen and an app rule. Setup is in Settings any time after; <strong>Undo</strong> takes a build back.</li>
+</ol>
+<p>To build it by hand instead:</p>
+<ol start="3">
 <li><strong>+ Source</strong> &gt; Microphone.</li>
 <li><strong>+ Channel</strong>, named "Voice", and <strong>+ Output</strong> on your headset.</li>
 <li>Click the source, then the channel. Click the channel's output jack, then the output. Each pair of clicks makes a route; the same two clicks again take it away.</li>
@@ -886,6 +890,14 @@
 </thead>
 <tbody>
 <tr>
+<td>Setup</td>
+<td>The four questions from the first start, any time: where you listen, microphones, the cable apps hear you on, programs. <strong>Build</strong> adds that mix</td>
+</tr>
+<tr>
+<td>Check</td>
+<td>Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (<strong>Unmute</strong>, <strong>Set my defaults</strong>, <strong>Clear solos</strong>...). It runs a few seconds after each start and opens only if something's wrong (<strong>At start</strong> switches that off)</td>
+</tr>
+<tr>
 <td>General</td>
 <td>Language (English and 12 others), where the settings file is, the talking-while-muted warning, and which <strong>Notices</strong> show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way</td>
 </tr>
@@ -1176,7 +1188,7 @@ asyncio.run(main())
 </tr>
 <tr>
 <td>Mix</td>
-<td><code>session</code>, <code>loadSession</code></td>
+<td><code>session</code>, <code>loadSession</code>, <code>setup</code>, <code>preflight</code></td>
 </tr>
 <tr>
 <td>Scenes</td>

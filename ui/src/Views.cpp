@@ -4254,6 +4254,159 @@ void Overlay::mouseUp(const MouseEvent&) {
 
 // ---------------------------------------------------------------- SettingsView (General)
 
+// ---------------------------------------------------------------- SetupView
+
+SetupView::SetupView(Model& model) : model_(model) {
+    const String titles[4] = {TRANS("Where you listen"), TRANS("Microphones"), TRANS("Apps hear you"), TRANS("Programs")};
+    for (int i = 0; i < 4; ++i) {
+        titles_[i].setText(titles[i], dontSendNotification);
+        titles_[i].setFont(FontOptions(13.0f, Font::bold));
+        addAndMakeVisible(titles_[i]);
+    }
+    result_.setColour(Label::textColourId, colours::dim);
+    addAndMakeVisible(result_);
+    build_.setButtonText(TRANS("Build"));
+    build_.onClick = [this] {
+        Json listen = Json::array(), mics = Json::array(), apps = Json::array();
+        std::string cable;
+        for (const auto& c : columns_[0]) if (c.button->getToggleState()) listen.push_back(c.id);
+        for (const auto& c : columns_[1]) if (c.button->getToggleState()) mics.push_back(c.id);
+        for (const auto& c : columns_[2]) if (c.button->getToggleState()) cable = c.id;
+        for (const auto& c : columns_[3]) if (c.button->getToggleState()) apps.push_back({{"exe", c.id}, {"name", c.name}});
+        const std::string error = model_.run(Json{{"cmd", "setup"}, {"listen", listen}, {"mics", mics}, {"cable", cable}, {"apps", apps}});
+        result_.setText(error.empty() ? TRANS("Built") : String::fromUTF8(error.c_str()), dontSendNotification);
+    };
+    addAndMakeVisible(build_);
+    refresh();
+}
+
+void SetupView::refresh() {
+    for (auto& column : columns_) {
+        for (auto& c : column) removeChildComponent(c.button.get());
+        column.clear();
+    }
+    auto add = [this](int column, const std::string& id, const std::string& name, bool on) {
+        Choice c{std::make_unique<ToggleButton>(String::fromUTF8(name.c_str())), id, name};
+        c.button->setToggleState(on, dontSendNotification);
+        if (column == 2) c.button->setRadioGroupId(42);  // (one cable)
+        addAndMakeVisible(*c.button);
+        columns_[column].push_back(std::move(c));
+    };
+    auto isCable = [](const std::string& name) { return String(name).startsWithIgnoreCase("CABLE"); };
+    for (const Json& d : model_.devices()) {
+        if (!d.value("present", false)) continue;
+        const std::string id = d["id"], name = d["name"];
+        const bool isDefault = d.contains("default") && d["default"].value("console", false);
+        if (d["flow"] == "playback") {
+            if (isCable(name)) add(2, id, name, columns_[2].empty() && String(name).startsWithIgnoreCase("CABLE Input"));
+            else add(0, id, name, isDefault);
+        } else if (!isCable(name)) {
+            add(1, id, name, isDefault);
+        }
+    }
+    add(2, "", TRANS("Not now").toStdString(), std::none_of(columns_[2].begin(), columns_[2].end(), [](const Choice& c) { return c.button->getToggleState(); }));
+    for (const Json& a : model_.controller().handle(Json{{"cmd", "apps"}}).value("apps", Json::array()))
+        if (std::none_of(columns_[3].begin(), columns_[3].end(), [&](const Choice& c) { return c.id == a.value("exe", ""); }))
+            add(3, a.value("exe", ""), a.value("name", "").empty() ? a.value("exe", "") : a.value("name", ""), false);
+    result_.setText({}, dontSendNotification);
+    resized();
+}
+
+void SetupView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    auto bottom = b.removeFromBottom(30);
+    build_.setBounds(bottom.removeFromLeft(140));
+    result_.setBounds(bottom.withTrimmedLeft(12));
+    b.removeFromBottom(8);
+    const int w = b.getWidth() / 4;
+    for (int i = 0; i < 4; ++i) {
+        auto col = b.removeFromLeft(w).reduced(4, 0);
+        titles_[i].setBounds(col.removeFromTop(24));
+        for (auto& c : columns_[i]) c.button->setBounds(col.removeFromTop(26));
+    }
+}
+
+void SetupView::paint(Graphics& g) { g.fillAll(colours::background); }
+
+// ---------------------------------------------------------------- PreflightView
+
+struct PreflightView::Row : Component {
+    bool ok = true;
+    Label text;
+    TextButton fix;
+    Json commands;
+    void resized() override {
+        auto b = getLocalBounds().reduced(4);
+        b.removeFromLeft(22);
+        fix.setBounds(b.removeFromRight(150));
+        text.setBounds(b);
+    }
+    void paint(Graphics& g) override {
+        g.setColour(ok ? colours::good : colours::hot);
+        g.fillEllipse(Rectangle<float>(8.0f, getHeight() / 2.0f - 5.0f, 10.0f, 10.0f));
+    }
+};
+
+bool PreflightView::atStart() { return settings::getInt("preflightAtStart", 1) != 0; }
+
+PreflightView::PreflightView(Model& model) : model_(model) {
+    run_.setButtonText(TRANS("Run"));
+    run_.onClick = [this] { run(); };
+    atStart_.setButtonText(TRANS("At start"));
+    atStart_.setToggleState(atStart(), dontSendNotification);
+    atStart_.onClick = [this] { settings::set("preflightAtStart", atStart_.getToggleState() ? 1 : 0); };
+    addAndMakeVisible(run_);
+    addAndMakeVisible(atStart_);
+}
+
+int PreflightView::run() {
+    rows_.clear();
+    int failed = 0;
+    for (const Json& k : model_.controller().handle(Json{{"cmd", "preflight"}}).value("checks", Json::array())) {
+        auto r = std::make_unique<Row>();
+        r->ok = k.value("ok", true);
+        failed += r->ok ? 0 : 1;
+        r->text.setText(String::fromUTF8(k.value("text", "").c_str()), dontSendNotification);
+        r->commands = k.value("commands", Json::array());
+        r->fix.setButtonText(String::fromUTF8(k.value("fix", "").c_str()));
+        r->fix.setVisible(!r->ok && !r->commands.empty());
+        r->fix.onClick = [this, commands = r->commands] {
+            for (const Json& c : commands) {
+                if (c.contains("open")) {
+                    const String where = String::fromUTF8(c["open"].get<std::string>().c_str());
+                    if (where.startsWith("http")) URL(where).launchInDefaultBrowser();
+                    else if (openPage) openPage(where);
+                } else {
+                    model_.run(c);
+                }
+            }
+            run();
+        };
+        r->addAndMakeVisible(r->text);
+        r->addChildComponent(r->fix);
+        addAndMakeVisible(*r);
+        rows_.push_back(std::move(r));
+    }
+    resized();
+    repaint();
+    return failed;
+}
+
+Button* PreflightView::fixButton(size_t i) { return i < rows_.size() && rows_[i]->fix.isVisible() ? &rows_[i]->fix : nullptr; }
+String PreflightView::rowText(size_t i) const { return i < rows_.size() ? rows_[i]->text.getText() : String(); }
+
+void PreflightView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    auto top = b.removeFromTop(28);
+    run_.setBounds(top.removeFromLeft(110));
+    top.removeFromLeft(12);
+    atStart_.setBounds(top.removeFromLeft(140));
+    b.removeFromTop(8);
+    for (auto& r : rows_) r->setBounds(b.removeFromTop(34));
+}
+
+void PreflightView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 // ---------------------------------------------------------------- AppsView
 
 struct AppsView::Row : Component {
@@ -4519,9 +4672,12 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), mix_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), setup_(model), preflight_(model), mix_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
+    settingsPanel_.addPage("setup", TRANS("Setup"), &setup_);
+    settingsPanel_.addPage("preflight", TRANS("Check"), &preflight_);
+    preflight_.openPage = [this](const String& page) { openTool(page); };
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
     settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
     settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
@@ -4576,6 +4732,8 @@ void MainComponent::openTool(const String& tool) {
     if (page == "macros") macros_.refresh();
     if (page == "mix") mix_.refresh();
     if (page == "apps") apps_.refresh();
+    if (page == "setup") setup_.refresh();
+    if (page == "preflight") preflight_.run();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {
@@ -4750,7 +4908,9 @@ void MainComponent::openPalette() {
         String title;
         const char* words;
     };
-    for (const Page& p : {Page{"general", TRANS("General"), "language settings file warn muted talking"},
+    for (const Page& p : {Page{"general", TRANS("General"), "language settings file warn muted talking notices"},
+                          Page{"setup", TRANS("Setup"), "first time build mix microphone headphones cable programs wizard"},
+                          Page{"preflight", TRANS("Check"), "pre-flight preflight problems fix defaults cable solo"},
                           Page{"audio", TRANS("Audio"), "clock asio buffer rate sample built-in streams drift vb-cable cable restart"},
                           Page{"devices", TRANS("Devices"), "volume mute default format sync rate sample windows"},
                           Page{"plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders"},

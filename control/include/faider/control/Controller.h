@@ -299,6 +299,10 @@ private:
         uint32_t to = 0;
     };
     std::vector<AppRule> appRules_;
+    // Pre-flight: each check {id, ok, text, fix, commands}: commands are this protocol's, or
+    // {"open": a web address or a settings page} for the console. Setup: a mix from four answers.
+    Json preflight() const;
+    Json setup(const Json& request);
     AppRule appRuleOf(const Json& j) const;  // checked: throws saying what's wrong
     void applyAppRules(const std::map<std::string, std::string>& playing);  // exe (lower case) -> its name
     bool rateSyncAll_ = false;

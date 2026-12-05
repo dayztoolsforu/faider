@@ -157,11 +157,15 @@ A strip's **FX** button slides its sections out beside it. Drag a section from t
 | Limiter | A ceiling the signal never goes past |
 | Bus compressor | Glue for a mix |
 | Width | Stereo width: 0% mono, 100% as it is, 200% twice as wide |
+| Headphone EQ | A preamp and ten bands that correct a pair of headphones; filled in from an AutoEq file |
+| Test tone | A sine or pink noise at a set level in place of the sound, on both sides or one |
 | Robot, Echo, Radio, Pitch | Voice effects |
 | Echo cancel | Takes what your speakers play out of a microphone, so the other end of a call doesn't hear itself. Its reference is the strip's **Sidechain**: added to a strip with none, it takes your speakers' output (not the mic cable, and not an output the strip feeds). It finds the delay by itself; **Removed** shows how much echo it takes out. Adds 10 ms. On the desk only (Faider's plugins have no sidechain input) |
 | Gain | Plain gain |
 
 A new output starts with **Bus compressor** and **EQ** (out until you switch them in), **Width** and a **Limiter** at -1 dB.
+
+**Headphone EQ...** on an output's menu takes a `ParametricEQ.txt` for your headphones from [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT licence; files at autoeq.app) and puts its preamp and filters into the output's **Headphone EQ**, before the limiter. Choosing another file replaces them.
 
 ### Presets, keys and latency
 

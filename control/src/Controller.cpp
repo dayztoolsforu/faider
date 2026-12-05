@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <ctime>
+#include <sstream>
 #include <string_view>
 #include <algorithm>
 #include <cctype>
@@ -115,8 +116,52 @@ Json paramsOf(const modifiers::Modifier& m) {
     return params;
 }
 
-}  // namespace
+// AutoEq's ParametricEQ.txt ("Preamp: -6.2 dB", "Filter 1: ON PK Fc 105 Hz Gain 3.5 dB Q 0.70") as
+// the Headphone EQ section's parameters (by id), clamped to its ranges; or why not.
+std::string headphoneParams(const std::string& text, Json& params) {
+    params = Json::object();
+    params["0"] = 0.0f;
+    for (uint32_t b = 0; b < 10; ++b) params[std::to_string(1 + 4 * b)] = 0.0f;  // (every band off first)
+    std::istringstream lines(text);
+    std::string line;
+    uint32_t band = 0;
+    bool any = false;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string first;
+        words >> first;
+        if (first == "Preamp:") {
+            float db = 0.0f;
+            if (!(words >> db)) return "the preamp line can't be read";
+            params["0"] = std::clamp(db, -30.0f, 0.0f);
+            any = true;
+            continue;
+        }
+        if (first != "Filter") continue;
+        std::string number, state, type, word;
+        words >> number >> state >> type;
+        if (state != "ON") continue;
+        int kind = type == "PK" || type == "PEQ" ? 1 : type == "LSC" || type == "LS" || type == "LSQ" ? 2
+                 : type == "HSC" || type == "HS" || type == "HSQ" ? 3 : 0;
+        if (kind == 0) return "filter " + number + " is " + type + " (bell and shelves only)";
+        float fc = 1000.0f, gain = 0.0f, q = 0.7f;
+        while (words >> word) {
+            if (word == "Fc") words >> fc;
+            else if (word == "Gain") words >> gain;
+            else if (word == "Q") words >> q;
+        }
+        if (band == 10) return "more than 10 filters";
+        const uint32_t at = 1 + 4 * band++;
+        params[std::to_string(at)] = static_cast<float>(kind);
+        params[std::to_string(at + 1)] = std::clamp(fc, 20.0f, 20000.0f);
+        params[std::to_string(at + 2)] = std::clamp(gain, -20.0f, 20.0f);
+        params[std::to_string(at + 3)] = std::clamp(q, 0.1f, 10.0f);
+        any = true;
+    }
+    return any ? std::string() : "no preamp or filters in it (AutoEq's ParametricEQ.txt)";
+}
 
+}  // namespace
 Controller::Controller(engine::Engine& engine, devices::DeviceControl* devices, hosts::Catalog* catalog,
                        hosts::Extensions* extensions)
     : engine_(engine), devices_(devices), catalog_(catalog), extensions_(extensions), obs_(std::make_unique<ObsClient>()),
@@ -226,7 +271,8 @@ void Controller::sendMeters() {
     }
 }
 
-void Controller::emit(Json event) {    // OSC targets at once (UDP: nothing to wait for).
+void Controller::emit(Json event) {
+    // OSC targets at once (UDP: nothing to wait for).
     std::optional<OscMessage> osc;
     const std::string kind = event.value("event", "");
     if (kind == "fader") osc = OscMessage{"/faider/fader", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["db"].get<float>()}};
@@ -704,7 +750,30 @@ Json Controller::handleOne(const Json& request) {
             Json r = handle(Json{{"cmd", "apply"}, {"edits", edits}});
             if (!r.value("ok", false)) return r;
             reply["made"] = made;
-        } else if (cmd == "combinators") {            Json list = Json::array();
+        } else if (cmd == "headphoneEq") {
+            // AutoEq's ParametricEQ.txt into the node's Headphone EQ (added at the end if it has none). One step.
+            const uint32_t node = nodeIdField(request, "node");
+            if (!engine_.graph().find(NodeId{node})) return fail("no such node");
+            Json params;
+            if (auto why = headphoneParams(field<std::string>(request, "text"), params); !why.empty()) return fail(why);
+            auto stack = engine_.stack(NodeId{node});
+            Json slots = stack ? slotsJson(*stack) : Json::array();
+            bool found = false;
+            for (Json& s : slots)
+                if (s.value("modifier", "") == "dev.faider.headphone") {
+                    s["params"] = params;
+                    s["bypassed"] = false;
+                    found = true;
+                }
+            if (!found) {
+                // Before a limiter at the end, if there is one; otherwise last.
+                const bool limiterLast = !slots.empty() && slots.back().value("modifier", "") == "dev.faider.limiter";
+                slots.insert(limiterLast ? slots.end() - 1 : slots.end(), Json{{"modifier", "dev.faider.headphone"}, {"bypassed", false}, {"params", params}});
+            }
+            Json r = handle(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+            if (!r.value("ok", false)) return r;
+        } else if (cmd == "combinators") {
+            Json list = Json::array();
             for (const auto& [sum, paths] : combinators_) {
                 const graph::Node* n = engine_.graph().find(NodeId{sum});
                 if (!n) continue;
@@ -752,7 +821,8 @@ Json Controller::handleOne(const Json& request) {
             reply["node"] = sum;
             reply["paths"] = paths;
             emit({{"event", "combinators"}});
-        } else if (cmd == "macros") {            Json list = Json::array();
+        } else if (cmd == "macros") {
+            Json list = Json::array();
             for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
             reply["macros"] = list;
         } else if (cmd == "macroSet") {
@@ -1937,7 +2007,8 @@ void Controller::serveOsc(const OscMessage& m) {
     while (oscLog_.size() > 50) oscLog_.pop_front();
 }
 
-void Controller::serve(WebSocketServer* ws, OscServer* osc) {    if (ws)
+void Controller::serve(WebSocketServer* ws, OscServer* osc) {
+    if (ws)
         for (const auto& m : ws->take()) ws->send(m.client, handle(m.text));
     if (osc)
         for (const auto& m : osc->take())

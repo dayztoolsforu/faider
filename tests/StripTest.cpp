@@ -4,6 +4,7 @@
 #include "faider/modifiers/Builtins.h"
 #include "faider/modifiers/Stack.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -174,7 +175,7 @@ void echoCancel() {
 void everyBuiltinLoadsAndBehaves() {
     std::set<std::string> ids;
     const auto list = builtin::all();
-    CHECK(list.size() == 18);
+    CHECK(list.size() == 20);
     for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
     CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
 
@@ -205,6 +206,7 @@ void everyBuiltinLoadsAndBehaves() {
                 for (auto& ch : b.data)
                     for (float v : ch) sane = sane && std::isfinite(v) && std::fabs(v) < 100.0f;
             }
+            silent = silent || d == builtin::testTone();  // (a tone in place of the sound)
             if (!silent || !sane) std::printf("  %s with %u channels: silent %d, sane %d\n", d->id, channels, silent, sane);
             CHECK(silent);
             CHECK(sane);
@@ -534,6 +536,53 @@ void width() {
     CHECK(std::string(stack.at(2).id()) == "dev.faider.width" && !stack.at(2).bypassed);
     CHECK(std::string(stack.at(3).id()) == "dev.faider.limiter" && !stack.at(3).bypassed);
 }
+// Headphone EQ: the preamp turns everything down; a bell at 1 kHz lifts 1 kHz by its gain and
+// leaves 100 Hz alone; a band that's off does nothing. Test tone: a sine at its level, on one side
+// if asked; pink noise of about the same loudness.
+void headphoneAndTone() {
+    auto eq = make(builtin::headphoneEq(), 2);
+    CHECK(within(runSine(*eq, 1000.0, -12.0f, 0.5), -12.0f, 0.1f));
+    set(*eq, "Preamp", -6.0f);
+    CHECK(within(runSine(*eq, 1000.0, -12.0f, 0.5), -18.0f, 0.1f));
+    set(*eq, "Band 1", 6.0f);  // (still off)
+    set(*eq, "Band 1 frequency", 1000.0f);
+    set(*eq, "Band 1 Q", 1.0f);
+    CHECK(within(runSine(*eq, 1000.0, -12.0f, 0.5), -18.0f, 0.1f));
+    set(*eq, "Band 1 type", 1.0f);  // bell
+    CHECK(within(runSine(*eq, 1000.0, -12.0f, 0.5), -12.0f, 0.2f));
+    CHECK(within(runSine(*eq, 100.0, -12.0f, 0.5), -18.0f, 0.5f));
+    set(*eq, "Band 1 type", 2.0f);  // low shelf at 1 kHz: 100 Hz up by 6
+    CHECK(within(runSine(*eq, 100.0, -12.0f, 0.5), -12.0f, 0.3f));
+
+    auto tone = make(builtin::testTone(), 2);
+    Buffer b(2, kBlock);
+    float most[2] = {0.0f, 0.0f};
+    for (int block = 0; block < 40; ++block) {
+        tone->process(b.channels(), 2, kBlock);
+        for (int c = 0; c < 2; ++c)
+            for (uint32_t i = 0; i < kBlock; ++i) most[c] = std::max(most[c], std::fabs(b.data[c][i]));
+    }
+    CHECK(within(toDb(most[0]), -20.0f, 0.1f) && within(toDb(most[1]), -20.0f, 0.1f));
+    set(*tone, "Side", 1.0f);  // left
+    tone->process(b.channels(), 2, kBlock);
+    CHECK(std::fabs(b.data[0][10]) + std::fabs(b.data[0][20]) > 0.0f);
+    CHECK(std::all_of(b.data[1].begin(), b.data[1].begin() + kBlock, [](float x) { return x == 0.0f; }));
+    set(*tone, "Side", 0.0f);
+    set(*tone, "Signal", 1.0f);  // pink noise
+    double sum = 0.0;
+    uint64_t n = 0;
+    bool finite = true;
+    for (int block = 0; block < 400; ++block) {
+        tone->process(b.channels(), 2, kBlock);
+        for (uint32_t i = 0; i < kBlock; ++i) {
+            finite = finite && std::isfinite(b.data[0][i]);
+            sum += static_cast<double>(b.data[0][i]) * b.data[0][i];
+            ++n;
+        }
+    }
+    const float rmsDb = toDb(static_cast<float>(std::sqrt(sum / static_cast<double>(n))));
+    CHECK(finite && rmsDb > -32.0f && rmsDb < -16.0f);
+}
 void defaultStrip() {
     Stack stack(kRate, kBlock, 2);
     const auto slots = builtin::defaultStrip();
@@ -748,6 +797,7 @@ int main() {
     voiceFx();
     defaultStrip();
     width();
+    headphoneAndTone();
     drive();
     denoise();
     echoCancel();

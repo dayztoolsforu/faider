@@ -168,7 +168,7 @@ void commands() {
     }
 
     Json m = ok(c, {{"cmd", "modifiers"}});
-    CHECK(m["modifiers"].size() == 18);
+    CHECK(m["modifiers"].size() == 20);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
     CHECK(c.handle(Json{{"cmd", "devices"}})["error"] == "device control isn't available");
 
@@ -1360,6 +1360,39 @@ void mixMinus() {
     CHECK(!e.graph().find(graph::NodeId{id["Minus Guest"]}));
 }
 
+// Headphone EQ from AutoEq's ParametricEQ.txt: added before an output's limiter, its preamp and
+// bands set; a second file replaces it (still one); a file that isn't one is refused; undo.
+void headphoneEq() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 1}, {"kind", "output"}, {"name", "Headphones"}, {"channels", 2}}}}});
+    ok(c, {{"cmd", "setStack"}, {"node", 1}, {"slots", "output"}});
+    const std::string text = "Preamp: -6.4 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\r\nFilter 2: ON PK Fc 2400 Hz Gain -3.2 dB Q 1.41\r\n"
+                             "Filter 3: OFF PK Fc 0 Hz Gain 0.0 dB Q 0.00\r\nFilter 4: ON HSC Fc 10000 Hz Gain 40 dB Q 0.70\r\n";
+    ok(c, {{"cmd", "headphoneEq"}, {"node", 1}, {"text", text}});
+    Json slots = ok(c, {{"cmd", "stack"}, {"node", 1}})["slots"];
+    CHECK(slots.size() == 5 && slots[3]["modifier"] == "dev.faider.headphone" && slots[4]["modifier"] == "dev.faider.limiter");
+    auto within = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    auto param = [&](const Json& slot, uint32_t id) {
+        for (const Json& p : slot["params"])
+            if (p["id"] == id) return p["value"].get<float>();
+        return -999.0f;
+    };
+    const Json& h = slots[3];
+    CHECK(within(param(h, 0), -6.4f) && param(h, 1) == 2.0f && within(param(h, 2), 105.0f) && within(param(h, 3), 5.5f));
+    CHECK(param(h, 5) == 1.0f && within(param(h, 6), 2400.0f) && within(param(h, 8), 1.41f));
+    CHECK(param(h, 9) == 3.0f && within(param(h, 11), 20.0f));  // (the OFF filter skipped; 40 dB held to 20)
+    CHECK(param(h, 13) == 0.0f);
+    ok(c, {{"cmd", "headphoneEq"}, {"node", 1}, {"text", "Preamp: -2 dB\nFilter 1: ON PK Fc 300 Hz Gain 1 dB Q 1\n"}});
+    slots = ok(c, {{"cmd", "stack"}, {"node", 1}})["slots"];
+    CHECK(slots.size() == 5 && within(param(slots[3], 0), -2.0f) && param(slots[3], 5) == 0.0f);
+    CHECK(c.handle(Json{{"cmd", "headphoneEq"}, {"node", 1}, {"text", "hello"}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "headphoneEq"}, {"node", 1}, {"text", "Filter 1: ON LPQ Fc 300 Hz Q 0.7"}})["ok"] == false);
+    ok(c, {{"cmd", "undo"}});
+    ok(c, {{"cmd", "undo"}});
+    CHECK(ok(c, {{"cmd", "stack"}, {"node", 1}})["slots"].size() == 4);
+}
+
 // Combinators: a bus fed by parallel path buses (each its own sections), summed; a path more;
 // kept in a session; undo takes one back.
 void combinators() {
@@ -1582,6 +1615,7 @@ int main() {
     echoCancelKey();
     combinators();
     mixMinus();
+    headphoneEq();
     crypto();
     commands();
     stripsAndUndo();

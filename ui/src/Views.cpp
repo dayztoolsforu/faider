@@ -1057,6 +1057,7 @@ void MixerView::showStripMenu(uint32_t node) {
         menu.addSubMenu(TRANS("Duck by"), duckBy, duckDb < 0.0f);
         if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
         if (kind == "output") menu.addItem(12, TRANS("Mix-minus and stems..."));
+        if (kind == "output") menu.addItem(13, TRANS("Headphone EQ..."));
         menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
         menu.addItem(9, n->value("active", true) ? TRANS("Switch off") : TRANS("Switch on"));
         menu.addItem(10, TRANS("Space after"), true, n->value("spacer", false));
@@ -1091,6 +1092,14 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.run(Json{{"cmd", "combinatorPath"}, {"node", node}});
         } else if (r == 12) {
             if (onTool) onTool("mixminus:" + String(node));
+        } else if (r == 13) {  // AutoEq's ParametricEQ.txt for these headphones
+            chooser_ = std::make_unique<FileChooser>(TRANS("Headphone EQ"), File(), "*.txt");
+            chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, node](const FileChooser& fc) {
+                const File f = fc.getResult();
+                if (!f.existsAsFile()) return;
+                const std::string error = model_.run(Json{{"cmd", "headphoneEq"}, {"node", node}, {"text", f.loadFileAsString().toStdString()}});
+                if (!error.empty()) AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, TRANS("Headphone EQ"), String::fromUTF8(error.c_str()));
+            });
         } else if (r == 6) {
             openPlayer(node);
         } else if (r == 9) {

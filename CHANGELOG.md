@@ -45,6 +45,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Menus and the Devices page list connected devices only.
 
 ### Plugins and extensions
+- Headphone EQ (dev.faider.headphone): preamp and ten bands; Headphone EQ... on an output's menu fills it
+  from an AutoEq ParametricEQ.txt (`headphoneEq`). Test tone (dev.faider.tone): sine or pink noise.
 - Width (dev.faider.width): stereo width, 0-200%. A new output starts with bus compressor and EQ
   (out), width and a limiter at -1 dB (`setStack` with `"slots":"output"`).
 - Echo cancel (dev.faider.aec): WebRTC's echo canceller (AEC3) on a strip, with what the speakers

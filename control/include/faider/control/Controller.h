@@ -46,6 +46,7 @@
 //       a bus fed by parallel path buses (each its own sections), summed at its fader; one more path
 //   {"cmd":"mixMinus","main":N,"minus":[N...],"stems":{"voice":[N...],"music":[...],"game":[...]}}: an output
 //       per guest (what feeds main but the guest and what it feeds) and per stem; on no device yet
+//   {"cmd":"headphoneEq","node":N,"text":S}: AutoEq's ParametricEQ.txt into the node's Headphone EQ
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)

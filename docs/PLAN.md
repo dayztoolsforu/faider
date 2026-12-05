@@ -204,7 +204,7 @@ the rest in order.
 2. **Mixing**
    - 15a. Output strip default: bus compressor, mix EQ, width (new section), limiter. *(done)*
    - 15b. Combinators (parallel plugin paths). *(done)* 15c. Mix-minus and stems. *(done)* 15d. Test tone; headphone
-     correction (AutoEq).
+     correction (AutoEq). *(done)*
 3. **Tools**
    - 16a. Pad editor: trim, fades, choke groups, hotkeys. 16b. Recorder formats (FLAC, AIFF, OGG;
      MP3/AAC/Opus/ALAC via ffmpeg); record all. 16c. Instant replay.

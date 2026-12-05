@@ -239,6 +239,7 @@ private:
     std::string activity_;               // what was lit (wires drawn again when it changes)
     void applyMode();                    // shows and hides what the mode has
     void styleMute(Strip& s);
+    std::unique_ptr<juce::FileChooser> chooser_;  // (an AutoEq file for Headphone EQ)
 };
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:

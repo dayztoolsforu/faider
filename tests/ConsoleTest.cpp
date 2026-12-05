@@ -247,7 +247,7 @@ void console() {
     // Its sections: add one, apply a preset, turn a knob, switch a section out.
     model.dispatchPendingMessages();
     sections->rebuild();
-    CHECK(sections->addBox().getNumItems() == 19);  // (18 built-ins and the test extension's)
+    CHECK(sections->addBox().getNumItems() == 21);  // (20 built-ins and the test extension's)
     sections->addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
     model.dispatchPendingMessages();
     CHECK(engine.stack(graph::NodeId{voice})->size() == 1);
@@ -1135,7 +1135,7 @@ void console() {
         auto& desk = main.mixer();
         model.dispatchPendingMessages();
         desk.rebuild();
-        CHECK(desk.listedSections().size() == 19);  // the built-ins and the extension's
+        CHECK(desk.listedSections().size() == 21);  // the built-ins and the extension's
         desk.searchBox().setText("gate", false);
         desk.searchBox().onTextChange();
         const auto listed = desk.listedSections();
@@ -1169,7 +1169,7 @@ void console() {
         CHECK(catalog.size() > 1 && engine.stack(graph::NodeId{voice})->size() == before + 1);
         CHECK(model.lastNote().find("plugins added") != std::string::npos);
         model.dispatchPendingMessages();
-        CHECK(desk.listedSections().size() == 19 + catalog.size());
+        CHECK(desk.listedSections().size() == 21 + catalog.size());
         // Not a plugin at all: said so.
         const File broken = File::getSpecialLocation(File::tempDirectory).getChildFile("Broken.vst3");
         broken.replaceWithText("not a plugin");

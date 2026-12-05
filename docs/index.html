@@ -738,6 +738,14 @@
 <td>Stereo width: 0% mono, 100% as it is, 200% twice as wide</td>
 </tr>
 <tr>
+<td>Headphone EQ</td>
+<td>A preamp and ten bands that correct a pair of headphones; filled in from an AutoEq file</td>
+</tr>
+<tr>
+<td>Test tone</td>
+<td>A sine or pink noise at a set level in place of the sound, on both sides or one</td>
+</tr>
+<tr>
 <td>Robot, Echo, Radio, Pitch</td>
 <td>Voice effects</td>
 </tr>
@@ -752,6 +760,7 @@
 </tbody>
 </table></div>
 <p>A new output starts with <strong>Bus compressor</strong> and <span class="key">EQ</span> (out until you switch them in), <strong>Width</strong> and a <strong>Limiter</strong> at -1 dB.</p>
+<p><strong>Headphone EQ...</strong> on an output's menu takes a <code>ParametricEQ.txt</code> for your headphones from <a href="https://github.com/jaakkopasanen/AutoEq">AutoEq</a> (MIT licence; files at autoeq.app) and puts its preamp and filters into the output's <strong>Headphone EQ</strong>, before the limiter. Choosing another file replaces them.</p>
 <h3 id="presets-keys-and-latency">Presets, keys and latency</h3>
 <p><strong>Presets.</strong> The sections' Preset menu sets one of three starting chains: <span class="key">BROADCAST</span>, <span class="key">CALLS</span> or <span class="key">CLEAN</span>.</p>
 <p><strong>Keys.</strong> A gate or compressor can listen to another node through its key (strip menu &gt; Sidechain). For music that simply dips while you talk, use strip menu &gt; Duck under instead.</p>

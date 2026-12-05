@@ -68,6 +68,7 @@ add_library(faider_core STATIC
     core/src/modifiers/Denoise.cpp
     core/src/modifiers/EchoCancel.cpp
     core/src/modifiers/Width.cpp
+    core/src/modifiers/Monitor.cpp
     core/src/modifiers/Strip.cpp
     core/src/engine/Engine.cpp
     core/src/engine/Loudness.cpp

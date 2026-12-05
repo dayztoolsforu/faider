@@ -352,3 +352,6 @@ countries: pl
 "Sync all" = "Synchronizuj wszystkie"
 "Warn when talking while muted" = "Ostrzegaj, gdy mówię wyciszony"
 "Your mic is muted" = "Mikrofon jest wyciszony"
+"Apps" = "Aplikacje"
+"Add rule" = "Dodaj regułę"
+"No apps playing" = "Żadna aplikacja nie gra"

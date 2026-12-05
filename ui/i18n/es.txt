@@ -352,3 +352,6 @@ countries: es mx ar co cl pe
 "Sync all" = "Sincronizar todo"
 "Warn when talking while muted" = "Avisar si hablo silenciado"
 "Your mic is muted" = "Tu micrófono está silenciado"
+"Apps" = "Apps"
+"Add rule" = "Añadir regla"
+"No apps playing" = "Ninguna app suena"

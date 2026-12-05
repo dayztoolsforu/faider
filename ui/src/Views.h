@@ -739,6 +739,29 @@ private:
     juce::ComponentDragger dragger_;
 };
 
+// Settings > Apps: app rules. A program that plays without a channel gets one, routed to the bus or
+// output its rule names.
+class AppsView : public juce::Component, private juce::Timer {
+public:
+    explicit AppsView(Model& model);
+    void refresh();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    size_t rows() const { return rows_.size(); }
+    juce::Button& addButton() { return add_; }
+    juce::Button* removeButton(size_t i);
+    juce::String rowText(size_t i) const;
+
+private:
+    struct Row;
+    void timerCallback() override { refresh(); }
+    void showAddMenu();
+    Model& model_;
+    juce::TextButton add_;
+    std::vector<std::unique_ptr<Row>> rows_;
+    std::string shape_;
+};
+
 // Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
@@ -798,6 +821,7 @@ public:
     HotkeysView& hotkeys() { return hotkeys_; }
     AutomationView& automation() { return automation_; }
     MacrosView& macros() { return macros_; }
+    AppsView& apps() { return apps_; }
     MixView& mix() { return mix_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
@@ -828,6 +852,7 @@ private:
     HotkeysView hotkeys_;
     AutomationView automation_;
     MacrosView macros_;
+    AppsView apps_;
     MixView mix_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;

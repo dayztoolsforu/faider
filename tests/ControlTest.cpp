@@ -1290,6 +1290,53 @@ void mutedTalk() {
     CHECK(warned.size() == 1);  // (not again so soon)
 }
 
+// App rules: a program that plays gets a channel routed where its rule says, once; removing its
+// source removes the rule; kept in the session.
+void appRules() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "Mic"}},
+             {{"op", "addNode"}, {"id", 30}, {"kind", "output"}, {"name", "Stream"}}}}});
+    std::vector<Json> playing;
+    c.setAppLister([&] { return Json(playing); });
+    CHECK(c.handle(Json{{"cmd", "appRuleAdd"}, {"rule", {{"exe", "game.exe"}, {"to", 1}}}})["ok"] == false);  // (a source)
+    CHECK(c.handle(Json{{"cmd", "appRuleAdd"}, {"rule", {{"exe", ""}, {"to", 30}}}})["ok"] == false);
+    const Json rule = {{"cmd", "appRuleAdd"}, {"rule", {{"exe", "Game.exe"}, {"to", 30}}}};
+    ok(c, rule);
+    c.tick();
+    CHECK(e.graph().nodes().size() == 2);  // not playing: nothing yet
+    playing = {Json{{"exe", "game.exe"}, {"name", "The Game"}, {"pid", 42}}};
+    ok(c, rule);  // (the same rule again: replaces it, and looks at once)
+    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].size() == 1);
+    c.tick();
+    const graph::Node* source = nullptr;
+    for (const auto& n : e.graph().nodes())
+        if (n.deviceKey == "app:game.exe") source = &n;
+    CHECK(source && source->name == "The Game" && e.graph().nodes().size() == 4);
+    if (!source) return;
+    const graph::NodeId src = source->id, channel{src.value + 1};
+    CHECK(e.graph().find(channel) && e.graph().find(channel)->kind == graph::NodeKind::Channel);
+    bool routed = false;
+    for (const auto& edge : e.graph().edges()) routed |= edge.from == channel && edge.to == graph::NodeId{30};
+    CHECK(routed);
+    ok(c, rule);
+    c.tick();
+    CHECK(e.graph().nodes().size() == 4);  // (has its channel: not again)
+
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    CHECK(s["appRules"].size() == 1 && s["appRules"][0]["exe"] == "game.exe");
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(s).empty() && ok(c2, {{"cmd", "appRules"}})["rules"].size() == 1);
+    }
+    // Its source removed: the rule goes, so the channel doesn't come back by itself.
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", src.value}}, {{"op", "removeNode"}, {"id", channel.value}}}}});
+    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].empty());
+}
+
 void rateSync() {
     engine::Engine e(48000.0, 256);
     RateDevices backend;
@@ -1352,6 +1399,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     rateSync();
     mutedTalk();
+    appRules();
     crypto();
     commands();
     stripsAndUndo();

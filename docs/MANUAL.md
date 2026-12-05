@@ -249,6 +249,7 @@ Tools > Settings: one window, a page each.
 | Hotkeys | System-wide keys |
 | Automation | OSC (port, other devices, targets, what came in) and OBS (connection, rules) |
 | Macros | Macros and what runs them |
+| Apps | App rules: a program that plays without a channel gets one, routed to the bus or output you chose. **Add rule** lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself |
 | Mix | Save as, saved mixes, history |
 
 ### Audio
@@ -415,11 +416,12 @@ That `apply` succeeds whole or changes nothing.
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
 | Ducking | `ducks`, `duckAdd`, `duckRemove` |
+| App rules | `appRules`, `appRuleAdd`, `appRuleRemove` |
 | MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
 | OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove`, `oscSync`, `oscLog` |
 | OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |
 
-Every change is sent to all clients as an event: `fader`, `pan`, `mute`, `solo`, `param`, `bypass`, `deviceMuted`, `devices`, `graph`, `scene`, `macro`, `recording` and more. The full form of each command is in `control/include/faider/control/Controller.h`.
+Every change is sent to all clients as an event: `fader`, `pan`, `mute`, `solo`, `param`, `bypass`, `deviceMuted`, `devices`, `graph`, `scene`, `macro`, `recording`, `talkingMuted`, `appRule`, `rateSynced` and more. The full form of each command is in `control/include/faider/control/Controller.h`.
 
 ## Extensions
 

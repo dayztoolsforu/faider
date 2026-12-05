@@ -352,3 +352,6 @@ countries: fr be ca ch
 "Sync all" = "Tout synchroniser"
 "Warn when talking while muted" = "Avertir si je parle en sourdine"
 "Your mic is muted" = "Votre micro est coupé"
+"Apps" = "Applis"
+"Add rule" = "Ajouter une règle"
+"No apps playing" = "Aucune appli ne joue"

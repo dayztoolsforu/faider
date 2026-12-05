@@ -352,3 +352,6 @@ countries: ja
 "Sync all" = "すべて同期"
 "Warn when talking while muted" = "ミュート中に話したら警告"
 "Your mic is muted" = "マイクがミュートです"
+"Apps" = "アプリ"
+"Add rule" = "ルールを追加"
+"No apps playing" = "再生中のアプリなし"

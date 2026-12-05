@@ -352,3 +352,6 @@ countries: it ch
 "Sync all" = "Sincronizza tutto"
 "Warn when talking while muted" = "Avvisa se parlo da silenziato"
 "Your mic is muted" = "Il microfono è silenziato"
+"Apps" = "App"
+"Add rule" = "Aggiungi regola"
+"No apps playing" = "Nessuna app in riproduzione"

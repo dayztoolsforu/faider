@@ -916,6 +916,10 @@
 <td>Macros and what runs them</td>
 </tr>
 <tr>
+<td>Apps</td>
+<td>App rules: a program that plays without a channel gets one, routed to the bus or output you chose. <strong>Add rule</strong> lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself</td>
+</tr>
+<tr>
 <td>Mix</td>
 <td>Save as, saved mixes, history</td>
 </tr>
@@ -1197,6 +1201,10 @@ asyncio.run(main())
 <td><code>ducks</code>, <code>duckAdd</code>, <code>duckRemove</code></td>
 </tr>
 <tr>
+<td>App rules</td>
+<td><code>appRules</code>, <code>appRuleAdd</code>, <code>appRuleRemove</code></td>
+</tr>
+<tr>
 <td>MIDI</td>
 <td><code>midiMappings</code>, <code>midiMap</code>, <code>midiUnmap</code>, <code>midiLearn</code>, <code>midiCancelLearn</code>, <code>midiDevices</code></td>
 </tr>
@@ -1210,7 +1218,7 @@ asyncio.run(main())
 </tr>
 </tbody>
 </table></div>
-<p>Every change is sent to all clients as an event: <code>fader</code>, <code>pan</code>, <code>mute</code>, <code>solo</code>, <code>param</code>, <code>bypass</code>, <code>deviceMuted</code>, <code>devices</code>, <code>graph</code>, <code>scene</code>, <code>macro</code>, <code>recording</code> and more. The full form of each command is in <code>control/include/faider/control/Controller.h</code>.</p>
+<p>Every change is sent to all clients as an event: <code>fader</code>, <code>pan</code>, <code>mute</code>, <code>solo</code>, <code>param</code>, <code>bypass</code>, <code>deviceMuted</code>, <code>devices</code>, <code>graph</code>, <code>scene</code>, <code>macro</code>, <code>recording</code>, <code>talkingMuted</code>, <code>appRule</code>, <code>rateSynced</code> and more. The full form of each command is in <code>control/include/faider/control/Controller.h</code>.</p>
 </section>
 <section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">16</span><h2>Extensions</h2></header>
 <p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: <a href="https://github.com/dayztoolsforu/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>

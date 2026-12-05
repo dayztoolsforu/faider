@@ -352,3 +352,6 @@ countries: ko
 "Sync all" = "모두 동기화"
 "Warn when talking while muted" = "음소거 중 말하면 경고"
 "Your mic is muted" = "마이크가 음소거됨"
+"Apps" = "앱"
+"Add rule" = "규칙 추가"
+"No apps playing" = "재생 중인 앱 없음"

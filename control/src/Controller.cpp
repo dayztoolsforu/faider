@@ -384,6 +384,10 @@ Json Controller::handle(const Json& request) {
 
 namespace {
 double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
 }  // namespace
 
 std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) {
@@ -638,6 +642,21 @@ Json Controller::handleOne(const Json& request) {
             ducks_.erase(ducks_.begin() + static_cast<std::ptrdiff_t>(index));
             runDucks();
             emit({{"event", "ducks"}});
+        } else if (cmd == "appRules") {
+            Json list = Json::array();
+            for (const auto& r : appRules_) list.push_back({{"exe", r.exe}, {"to", r.to}});
+            reply["rules"] = list;
+        } else if (cmd == "appRuleAdd") {
+            const AppRule r = appRuleOf(request.at("rule"));
+            std::erase_if(appRules_, [&](const AppRule& o) { return o.exe == r.exe; });  // (one per program)
+            appRules_.push_back(r);
+            nextAppCheck_ = {};  // (looked at straight away)
+            emit({{"event", "appRules"}});
+        } else if (cmd == "appRuleRemove") {
+            const auto index = field<size_t>(request, "index");
+            if (index >= appRules_.size()) return fail("no such app rule");
+            appRules_.erase(appRules_.begin() + static_cast<std::ptrdiff_t>(index));
+            emit({{"event", "appRules"}});
         } else if (cmd == "macros") {
             Json list = Json::array();
             for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
@@ -700,8 +719,22 @@ Json Controller::handleOne(const Json& request) {
             if (!list.is_array()) throw std::runtime_error("\"edits\" isn't a list");
             std::vector<graph::Edit> edits;
             for (const Json& e : list) edits.push_back(editOf(e));
+            auto appSources = [this] {
+                std::set<std::string> exes;
+                for (const auto& n : engine_.graph().nodes())
+                    if (n.kind == NodeKind::Source && n.deviceKey.rfind("app:", 0) == 0) exes.insert(lower(n.deviceKey.substr(4)));
+                return exes;
+            };
+            const auto appsBefore = appSources();
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            // A program's source removed: its app rule goes too (else it would come straight back).
+            const auto appsNow = appSources();
+            const size_t rulesBefore = appRules_.size();
+            std::erase_if(appRules_, [&](const AppRule& r) {
+                return (appsBefore.count(r.exe) && !appsNow.count(r.exe)) || !engine_.graph().find(NodeId{r.to});
+            });
+            if (appRules_.size() != rulesBefore) emit({{"event", "appRules"}});
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
             std::erase_if(solo_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             std::erase_if(spacers_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
@@ -1456,18 +1489,41 @@ void Controller::fire(const std::string& on, const std::function<bool(const Json
         if (t.value("on", "") == on && matches(t)) startMacro(t.value("macro", ""));
 }
 
-namespace {
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
+Controller::AppRule Controller::appRuleOf(const Json& j) const {
+    AppRule r{lower(field<std::string>(j, "exe")), field<uint32_t>(j, "to")};
+    if (r.exe.empty() || r.exe.size() > 260) throw std::runtime_error("an app rule needs the program (\"exe\")");
+    const graph::Node* to = engine_.graph().find(NodeId{r.to});
+    if (!to || to->kind == NodeKind::Source) throw std::runtime_error("an app rule goes to a channel, bus or output");
+    return r;
 }
-}  // namespace
 
-// What triggers watch over time: levels held, the clock, apps, devices.
+void Controller::applyAppRules(const std::map<std::string, std::string>& playing) {
+    const auto& g = engine_.graph();
+    for (const auto& rule : appRules_) {
+        const auto it = playing.find(rule.exe);
+        if (it == playing.end() || !g.find(NodeId{rule.to})) continue;
+        bool has = false;
+        for (const auto& n : g.nodes()) has |= n.kind == NodeKind::Source && lower(n.deviceKey) == "app:" + rule.exe;
+        if (has) continue;
+        uint32_t id = 1;
+        for (const auto& n : g.nodes()) id = std::max(id, n.id.value + 1);
+        const std::string name = it->second.empty() ? rule.exe : it->second;
+        const Json reply = handle(Json{{"cmd", "apply"},
+                                       {"edits",
+                                        {{{"op", "addNode"}, {"id", id}, {"kind", "source"}, {"name", name}, {"device", "app:" + rule.exe}},
+                                         {{"op", "addNode"}, {"id", id + 1}, {"kind", "channel"}, {"name", name}},
+                                         {{"op", "connect"}, {"from", id}, {"to", id + 1}},
+                                         {{"op", "connect"}, {"from", id + 1}, {"to", rule.to}}}}});
+        if (reply.value("ok", false)) emit({{"event", "appRule"}, {"exe", rule.exe}, {"name", name}, {"node", id + 1}});
+        return;  // (one at a time: the graph has changed)
+    }
+}
+
+// What triggers (and app rules) watch over time: levels held, the clock, apps, devices.
 void Controller::checkTriggers() {
-    if (triggers_.empty()) return;
+    if (triggers_.empty() && appRules_.empty()) return;
     const auto now = std::chrono::steady_clock::now();
-    bool apps = false, devices = false;
+    bool apps = !appRules_.empty(), devices = false;
     for (size_t i = 0; i < triggers_.size(); ++i) {
         const Json& t = triggers_[i];
         const std::string on = t.value("on", "");
@@ -1501,7 +1557,12 @@ void Controller::checkTriggers() {
     if (apps && appLister_ && now >= nextAppCheck_) {
         nextAppCheck_ = now + std::chrono::seconds(2);
         std::set<std::string> running;
-        for (const Json& a : appLister_()) running.insert(lower(a.value("exe", "")));
+        std::map<std::string, std::string> names;
+        for (const Json& a : appLister_()) {
+            running.insert(lower(a.value("exe", "")));
+            names[lower(a.value("exe", ""))] = a.value("name", "");
+        }
+        applyAppRules(names);
         if (appsKnown_) {
             for (const auto& exe : running)
                 if (!appsSeen_.count(exe)) fire("appStart", [&](const Json& t) { return lower(t.value("exe", "")) == exe; });
@@ -1836,6 +1897,9 @@ Json Controller::session() const {
     for (const auto& k : rateSync_)
         synced.push_back({{"id", k.id}, {"name", k.name}, {"flow", k.flow == devices::Flow::Render ? "playback" : "recording"}});
     s["rateSync"] = {{"all", rateSyncAll_}, {"devices", synced}};
+    Json appRules = Json::array();
+    for (const auto& r : appRules_) appRules.push_back({{"exe", r.exe}, {"to", r.to}});
+    s["appRules"] = appRules;
     Json players = Json::object();
     for (const auto& [node, p] : pads_) {
         Json list = Json::object();
@@ -1920,6 +1984,13 @@ std::string Controller::loadSession(const Json& s) {
                 rateSync_.push_back({j.value("id", ""), j.value("name", ""), j.value("flow", "") == "recording" ? devices::Flow::Capture : devices::Flow::Render});
         rateSyncErrors_.clear();
         rateDirty_ = true;
+        appRules_.clear();
+        for (const Json& j : s.value("appRules", Json::array())) {
+            try {
+                appRules_.push_back(appRuleOf(j));
+            } catch (const std::exception&) {
+            }
+        }
         triggers_.clear();
         triggerStates_.clear();
         for (const Json& j : s.value("triggers", Json::array())) {

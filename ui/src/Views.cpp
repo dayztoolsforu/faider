@@ -869,6 +869,7 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(6, TRANS("Hotkeys"));
         menu.addItem(9, TRANS("Automation"));
         menu.addItem(10, TRANS("Macros"));
+        menu.addItem(13, TRANS("Apps"));
         menu.addItem(11, TRANS("Mix"));
         menu.addSeparator();
         menu.addItem(12, TRANS("Manual"));
@@ -876,8 +877,8 @@ MixerView::MixerView(Model& model, Editors* editors)
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual"};
-            if (r > 0 && r < 13 && onTool) onTool(names[r]);
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual", "apps"};
+            if (r > 0 && r < 14 && onTool) onTool(names[r]);
         });
     };
     simpleKey_.setButtonText(TRANS("Simple"));
@@ -4249,6 +4250,107 @@ void Overlay::mouseUp(const MouseEvent&) {
 
 // ---------------------------------------------------------------- SettingsView (General)
 
+// ---------------------------------------------------------------- AppsView
+
+struct AppsView::Row : Component {
+    Label text;
+    TextButton remove;
+    void resized() override {
+        auto b = getLocalBounds().reduced(4);
+        remove.setBounds(b.removeFromRight(90));
+        text.setBounds(b);
+    }
+};
+
+AppsView::AppsView(Model& model) : model_(model) {
+    add_.setButtonText(TRANS("Add rule"));
+    add_.onClick = [this] { showAddMenu(); };
+    addAndMakeVisible(add_);
+    refresh();
+    startTimer(2000);
+}
+
+void AppsView::refresh() {
+    const Json rules = model_.controller().handle(Json{{"cmd", "appRules"}}).value("rules", Json::array());
+    const Json apps = model_.controller().handle(Json{{"cmd", "apps"}}).value("apps", Json::array());
+    std::vector<String> texts;
+    for (const Json& r : rules) {
+        const std::string exe = r.value("exe", "");
+        String app = String::fromUTF8(exe.c_str());
+        for (const Json& a : apps)
+            if (String(a.value("exe", std::string())).equalsIgnoreCase(app) && !a.value("name", std::string()).empty())
+                app = String::fromUTF8(a["name"].get<std::string>().c_str()) + "  (" + app + ")";
+        String to = "?";
+        for (const Json& n : model_.graph()["nodes"])
+            if (n["id"] == r["to"]) to = String::fromUTF8(n["name"].get<std::string>().c_str());
+        texts.push_back(app + String::fromUTF8("  \xe2\x86\x92  ") + to);
+    }
+    std::string shape;
+    for (const auto& t : texts) shape += t.toStdString() + "\n";
+    if (shape == shape_) return;
+    shape_ = shape;
+    rows_.clear();
+    for (size_t i = 0; i < texts.size(); ++i) {
+        auto r = std::make_unique<Row>();
+        r->text.setText(texts[i], dontSendNotification);
+        r->remove.setButtonText(TRANS("Remove"));
+        r->remove.onClick = [this, i] {
+            model_.run(Json{{"cmd", "appRuleRemove"}, {"index", i}});
+            refresh();
+        };
+        r->addAndMakeVisible(r->text);
+        r->addAndMakeVisible(r->remove);
+        addAndMakeVisible(*r);
+        rows_.push_back(std::move(r));
+    }
+    resized();
+}
+
+void AppsView::showAddMenu() {
+    // A program playing now (or one with a source already), then where its channel goes.
+    std::vector<std::pair<std::string, std::string>> apps;  // exe, name
+    for (const Json& a : model_.controller().handle(Json{{"cmd", "apps"}}).value("apps", Json::array()))
+        apps.emplace_back(a.value("exe", ""), a.value("name", ""));
+    for (const Json& n : model_.graph()["nodes"]) {
+        const std::string device = n.value("device", "");
+        if (device.rfind("app:", 0) == 0 && device.size() > 4) apps.emplace_back(device.substr(4), n.value("name", ""));
+    }
+    std::sort(apps.begin(), apps.end(), [](const auto& a, const auto& b) { return String(a.first).compareIgnoreCase(String(b.first)) < 0; });
+    apps.erase(std::unique(apps.begin(), apps.end(), [](const auto& a, const auto& b) { return String(a.first).equalsIgnoreCase(String(b.first)); }), apps.end());
+    std::vector<std::pair<uint32_t, String>> targets;
+    for (const char* kind : {"bus", "output"})
+        for (const Json& n : model_.nodes(kind)) targets.emplace_back(n["id"].get<uint32_t>(), String::fromUTF8(n["name"].get<std::string>().c_str()));
+    PopupMenu menu;
+    std::vector<std::pair<std::string, uint32_t>> choices;
+    for (const auto& [exe, name] : apps) {
+        PopupMenu to;
+        for (const auto& [id, label] : targets) {
+            choices.emplace_back(exe, id);
+            to.addItem(static_cast<int>(choices.size()), label);
+        }
+        menu.addSubMenu(String::fromUTF8((name.empty() ? exe : name + "  (" + exe + ")").c_str()), to, !targets.empty());
+    }
+    if (apps.empty()) menu.addItem(-1, TRANS("No apps playing"), false);
+    menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&add_), [this, choices](int chosen) {
+        if (chosen <= 0 || static_cast<size_t>(chosen) > choices.size()) return;
+        const auto& [exe, to] = choices[static_cast<size_t>(chosen) - 1];
+        model_.run(Json{{"cmd", "appRuleAdd"}, {"rule", {{"exe", exe}, {"to", to}}}});
+        refresh();
+    });
+}
+
+Button* AppsView::removeButton(size_t i) { return i < rows_.size() ? &rows_[i]->remove : nullptr; }
+String AppsView::rowText(size_t i) const { return i < rows_.size() ? rows_[i]->text.getText() : String(); }
+
+void AppsView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    add_.setBounds(b.removeFromTop(28).removeFromLeft(120));
+    b.removeFromTop(8);
+    for (auto& r : rows_) r->setBounds(b.removeFromTop(34));
+}
+
+void AppsView::paint(Graphics& g) { g.fillAll(colours::background); }
+
 SettingsView::SettingsView() {
     languageLabel_.setText(TRANS("Language"), dontSendNotification);
     keptLabel_.setText(TRANS("Settings file"), dontSendNotification);
@@ -4400,7 +4502,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), mix_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), mix_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
@@ -4410,6 +4512,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
     settingsPanel_.addPage("macros", TRANS("Macros"), &macros_);
+    settingsPanel_.addPage("apps", TRANS("Apps"), &apps_);
     settingsPanel_.addPage("mix", TRANS("Mix"), &mix_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
@@ -4452,6 +4555,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "automation") automation_.refresh();
     if (page == "macros") macros_.refresh();
     if (page == "mix") mix_.refresh();
+    if (page == "apps") apps_.refresh();
     const String title = TRANS("Settings");
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {

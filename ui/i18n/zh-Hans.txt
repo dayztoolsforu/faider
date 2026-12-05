@@ -352,3 +352,6 @@ countries: cn sg
 "Sync all" = "全部同步"
 "Warn when talking while muted" = "静音时说话发出警告"
 "Your mic is muted" = "麦克风已静音"
+"Apps" = "应用"
+"Add rule" = "添加规则"
+"No apps playing" = "没有正在播放的应用"

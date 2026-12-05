@@ -352,3 +352,6 @@ countries: se fi
 "Sync all" = "Synka alla"
 "Warn when talking while muted" = "Varna när jag pratar tystad"
 "Your mic is muted" = "Din mikrofon är tystad"
+"Apps" = "Appar"
+"Add rule" = "Lägg till regel"
+"No apps playing" = "Inga appar spelar"

@@ -352,3 +352,6 @@ countries: nl be
 "Sync all" = "Alles syncen"
 "Warn when talking while muted" = "Waarschuwen als ik gedempt praat"
 "Your mic is muted" = "Je microfoon is gedempt"
+"Apps" = "Apps"
+"Add rule" = "Regel toevoegen"
+"No apps playing" = "Geen apps spelen"

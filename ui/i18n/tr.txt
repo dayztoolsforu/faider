@@ -352,3 +352,6 @@ countries: tr
 "Sync all" = "Tümünü eşitle"
 "Warn when talking while muted" = "Sessizdeyken konuşursam uyar"
 "Your mic is muted" = "Mikrofonunuz sessizde"
+"Apps" = "Uygulamalar"
+"Add rule" = "Kural ekle"
+"No apps playing" = "Çalan uygulama yok"

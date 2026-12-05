@@ -291,6 +291,15 @@ private:
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
     void watchMutedTalk();
+    // App rules: a program that plays without a channel gets one, routed to `to` (a channel, bus or
+    // output). Removing that program's source removes its rule.
+    struct AppRule {
+        std::string exe;  // as the app lister names it ("discord.exe")
+        uint32_t to = 0;
+    };
+    std::vector<AppRule> appRules_;
+    AppRule appRuleOf(const Json& j) const;  // checked: throws saying what's wrong
+    void applyAppRules(const std::map<std::string, std::string>& playing);  // exe (lower case) -> its name
     bool rateSyncAll_ = false;
     std::vector<devices::DeviceKey> rateSync_;
     bool rateDirty_ = true;

@@ -352,3 +352,6 @@ countries: de at ch
 "Sync all" = "Alle sync"
 "Warn when talking while muted" = "Warnen, wenn ich stumm geschaltet spreche"
 "Your mic is muted" = "Dein Mikrofon ist stumm"
+"Apps" = "Apps"
+"Add rule" = "Regel hinzufügen"
+"No apps playing" = "Keine Apps spielen"

@@ -209,7 +209,7 @@ the rest in order.
    - 16a. Pad editor: trim, fades, choke groups, hotkeys. 16b. Recorder formats (FLAC, AIFF, OGG;
      MP3/AAC/Opus/ALAC via ffmpeg); record all. 16c. Instant replay.
 4. **Automation**
-   - 17a. Macros and triggers. 17b. Global hotkeys and push-to-talk. *(first)* 17c. App rules.
+   - 17a. Macros and triggers. 17b. Global hotkeys and push-to-talk. *(first)* 17c. App rules. *(done)*
      17d. Talking-while-muted warning. *(done)*
    - Automation (added 2026-11-29, user: "osc controlling or otherwise"; first, before 14a):
      17e. OSC by name for everything (strips, routes, scenes, pads, tape, recording, sections,

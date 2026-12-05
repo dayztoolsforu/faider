@@ -63,6 +63,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Sessions keep all of it. They never keep the OBS password.
 - Talking while muted: a muted channel fed by a microphone that hears you says so (the event log,
   a tray notice; `talkingMuted` event), at most every 15 s. Settings > General switches it off.
+- App rules (Settings > Apps): a program that plays without a channel gets one, routed to the bus
+  or output its rule names. Removing that program's channel removes its rule.
 
 ### The console
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the

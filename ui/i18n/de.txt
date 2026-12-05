@@ -389,3 +389,4 @@ countries: de at ch
 "SteamVR overlay on" = "SteamVR-Overlay an"
 "SteamVR starts" = "SteamVR startet"
 "SteamVR stops" = "SteamVR endet"
+"Width" = "Breite"

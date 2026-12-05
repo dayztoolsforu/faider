@@ -389,3 +389,4 @@ countries: pl
 "SteamVR overlay on" = "Nakładka SteamVR włączona"
 "SteamVR starts" = "SteamVR uruchamia się"
 "SteamVR stops" = "SteamVR zamyka się"
+"Width" = "Szerokość"

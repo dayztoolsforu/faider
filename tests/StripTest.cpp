@@ -174,7 +174,7 @@ void echoCancel() {
 void everyBuiltinLoadsAndBehaves() {
     std::set<std::string> ids;
     const auto list = builtin::all();
-    CHECK(list.size() == 17);
+    CHECK(list.size() == 18);
     for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
     CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
 
@@ -498,6 +498,42 @@ void voiceFx() {
     CHECK(down > 0.4 && down < 0.6);
 }
 
+// Width: 0% is mono (both sides the middle), 100% changes nothing, 200% doubles the side; a mono
+// strip is left alone. A new output's sections: bus compressor and EQ out, width and limiter in.
+void width() {
+    auto m = make(builtin::width(), 2);
+    Buffer b(2, kBlock);
+    auto run = [&](float percent) {
+        set(*m, "Width", percent);
+        for (int pass = 0; pass < 2; ++pass) {  // (the second block is at the new setting throughout)
+            for (uint32_t i = 0; i < kBlock; ++i) {
+                b.data[0][i] = 0.8f;
+                b.data[1][i] = 0.2f;
+            }
+            m->process(b.channels(), 2, kBlock);
+        }
+    };
+    run(100.0f);
+    CHECK(within(b.data[0][100], 0.8f, 1e-5f) && within(b.data[1][100], 0.2f, 1e-5f));
+    run(0.0f);
+    CHECK(within(b.data[0][100], 0.5f, 1e-5f) && within(b.data[1][100], 0.5f, 1e-5f));
+    run(200.0f);
+    CHECK(within(b.data[0][100], 1.1f, 1e-5f) && within(b.data[1][100], -0.1f, 1e-5f));
+    auto mono = make(builtin::width(), 1);
+    Buffer one(1, kBlock);
+    one.data[0].assign(kBlock, 0.3f);
+    set(*mono, "Width", 0.0f);
+    mono->process(one.channels(), 1, kBlock);
+    CHECK(within(one.data[0][10], 0.3f, 1e-6f));
+
+    Stack stack(kRate, kBlock, 2);
+    const auto slots = builtin::outputStrip();
+    CHECK(builtin::buildStrip(stack, slots) == LoadError::None && stack.size() == 4);
+    CHECK(std::string(stack.at(0).id()) == "dev.faider.buscomp" && stack.at(0).bypassed);
+    CHECK(std::string(stack.at(1).id()) == "dev.faider.eq" && stack.at(1).bypassed);
+    CHECK(std::string(stack.at(2).id()) == "dev.faider.width" && !stack.at(2).bypassed);
+    CHECK(std::string(stack.at(3).id()) == "dev.faider.limiter" && !stack.at(3).bypassed);
+}
 void defaultStrip() {
     Stack stack(kRate, kBlock, 2);
     const auto slots = builtin::defaultStrip();
@@ -711,6 +747,7 @@ int main() {
     busCompressor();
     voiceFx();
     defaultStrip();
+    width();
     drive();
     denoise();
     echoCancel();

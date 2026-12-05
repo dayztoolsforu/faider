@@ -389,3 +389,4 @@ countries: es mx ar co cl pe
 "SteamVR overlay on" = "Superposición de SteamVR activada"
 "SteamVR starts" = "SteamVR se inicia"
 "SteamVR stops" = "SteamVR se cierra"
+"Width" = "Anchura"

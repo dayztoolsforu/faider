@@ -41,6 +41,7 @@
 //       session loaded starts the history again.
 //   {"cmd":"stack","node":N}                           slots, parameters, levels
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
+//       ("slots":"output": a new output's sections, builtin::outputStrip)
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)

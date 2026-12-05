@@ -389,3 +389,4 @@ countries: cn sg
 "SteamVR overlay on" = "SteamVR 叠加层已开启"
 "SteamVR starts" = "SteamVR 启动时"
 "SteamVR stops" = "SteamVR 关闭时"
+"Width" = "宽度"

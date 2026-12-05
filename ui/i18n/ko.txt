@@ -389,3 +389,4 @@ countries: ko
 "SteamVR overlay on" = "SteamVR 오버레이 켜짐"
 "SteamVR starts" = "SteamVR 시작 시"
 "SteamVR stops" = "SteamVR 종료 시"
+"Width" = "폭"

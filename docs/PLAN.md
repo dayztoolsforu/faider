@@ -202,7 +202,7 @@ the rest in order.
    - 14e. Meter standards (peak, true peak, RMS, VU, PPMs, K-system, momentary LUFS) and meter point.
    - 14f. Clock hand-over to the next playback device before the built-in clock. *(done)*
 2. **Mixing**
-   - 15a. Output strip default: bus compressor, mix EQ, width (new section), limiter.
+   - 15a. Output strip default: bus compressor, mix EQ, width (new section), limiter. *(done)*
    - 15b. Combinators (parallel plugin paths). 15c. Mix-minus and stems. 15d. Test tone; headphone
      correction (AutoEq).
 3. **Tools**

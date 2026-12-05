@@ -45,6 +45,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Menus and the Devices page list connected devices only.
 
 ### Plugins and extensions
+- Width (dev.faider.width): stereo width, 0-200%. A new output starts with bus compressor and EQ
+  (out), width and a limiter at -1 dB (`setStack` with `"slots":"output"`).
 - Echo cancel (dev.faider.aec): WebRTC's echo canceller (AEC3) on a strip, with what the speakers
   play as its sidechain (an output may now key a strip; set by itself when added). 10 ms latency.
   Not in Faider's own plugins (no sidechain input there).

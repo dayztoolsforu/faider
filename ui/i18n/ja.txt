@@ -389,3 +389,4 @@ countries: ja
 "SteamVR overlay on" = "SteamVR オーバーレイ オン"
 "SteamVR starts" = "SteamVR 起動時"
 "SteamVR stops" = "SteamVR 終了時"
+"Width" = "ステレオ幅"

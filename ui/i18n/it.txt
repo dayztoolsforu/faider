@@ -389,3 +389,4 @@ countries: it ch
 "SteamVR overlay on" = "Overlay SteamVR attivo"
 "SteamVR starts" = "SteamVR si avvia"
 "SteamVR stops" = "SteamVR si chiude"
+"Width" = "Ampiezza"

@@ -168,7 +168,7 @@ void commands() {
     }
 
     Json m = ok(c, {{"cmd", "modifiers"}});
-    CHECK(m["modifiers"].size() == 17);
+    CHECK(m["modifiers"].size() == 18);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
     CHECK(c.handle(Json{{"cmd", "devices"}})["error"] == "device control isn't available");
 
@@ -1381,6 +1381,8 @@ void setupAndPreflight() {
     CHECK(byName.count("Headphones") && byName["Headphones"]->deviceKey == "{spk}");
     CHECK(byName.count("Mic for apps") && byName["Mic for apps"]->deviceKey == "{cin}");
     CHECK(byName.count("Microphone") && byName.count("Game"));
+    for (const char* out : {"Headphones", "Mic for apps"})  // (an output's sections: bus comp, EQ, width, limiter)
+        CHECK(ok(c, {{"cmd", "stack"}, {"node", byName[out]->id.value}})["slots"].size() == 4);
     auto connected = [&](const char* from, const char* to) {
         for (const auto& edge : e.graph().edges())
             if (edge.from == byName[from]->id && edge.to == byName[to]->id) return true;

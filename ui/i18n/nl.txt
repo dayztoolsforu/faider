@@ -389,3 +389,4 @@ countries: nl be
 "SteamVR overlay on" = "SteamVR-overlay aan"
 "SteamVR starts" = "SteamVR start"
 "SteamVR stops" = "SteamVR stopt"
+"Width" = "Breedte"

@@ -389,3 +389,4 @@ countries: se fi
 "SteamVR overlay on" = "SteamVR-överlägg på"
 "SteamVR starts" = "SteamVR startar"
 "SteamVR stops" = "SteamVR stängs"
+"Width" = "Bredd"

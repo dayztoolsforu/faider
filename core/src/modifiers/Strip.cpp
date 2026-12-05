@@ -7,7 +7,7 @@ namespace faider::builtin {
 std::vector<const faider_modifier_descriptor*> all() {
     return {faider_builtin_gain(), trim(),  drive(),   filters(),       denoise(), gate(),  compressor(), eq(),
             deEsser(),             autoLevel(), busCompressor(), limiter(), robot(), echo(), radio(),      pitch(),
-            echoCancel()};
+            echoCancel(),          width()};
 }
 
 std::vector<const faider_modifier_descriptor*> forPlugins() {
@@ -27,6 +27,11 @@ std::vector<StripSlot> defaultStrip() {
     // As the old channel strip: in the old order, every section out but the input stage.
     return {{trim(), false},    {drive(), true},   {filters(), true}, {denoise(), true},   {gate(), true},
             {compressor(), true}, {eq(), true},    {deEsser(), true}, {autoLevel(), true}, {limiter(), true}};
+}
+
+std::vector<StripSlot> outputStrip() {
+    // As the old output strip: bus compressor and mix EQ ready but out, width as it is, the limiter in.
+    return {{busCompressor(), true}, {eq(), true}, {width(), false}, {limiter(), false}};
 }
 
 const char* toString(Preset preset) {

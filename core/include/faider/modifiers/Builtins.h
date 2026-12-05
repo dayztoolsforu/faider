@@ -40,6 +40,7 @@ const faider_modifier_descriptor* robot();          // dev.faider.robot
 const faider_modifier_descriptor* echo();           // dev.faider.echo
 const faider_modifier_descriptor* radio();          // dev.faider.radio
 const faider_modifier_descriptor* pitch();          // dev.faider.pitch
+const faider_modifier_descriptor* width();          // dev.faider.width       (stereo width, 0..200%)
 const faider_modifier_descriptor* echoCancel();     // dev.faider.aec         (takes a key: what the speakers play; 10 ms latency)
 
 std::vector<const faider_modifier_descriptor*> all();
@@ -58,6 +59,8 @@ struct StripSlot {
     std::vector<Setting> settings = {};
 };
 std::vector<StripSlot> defaultStrip();
+// A new output's: bus compressor and EQ (out), width, limiter (in, -1 dB).
+std::vector<StripSlot> outputStrip();
 
 enum class Preset { Broadcast, Calls, Clean };
 const char* toString(Preset preset);

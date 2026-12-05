@@ -807,7 +807,12 @@ Json Controller::handleOne(const Json& request) {
             if (!n) return fail("no such node");
             if (n->kind == NodeKind::Source) return fail("a source has no stack");
             std::shared_ptr<modifiers::Stack> stack;
-            if (auto why = buildStack(*n, request.at("slots"), stack); !why.empty()) return fail(why);
+            Json slots = request.at("slots");
+            if (slots == "output") {  // (a new output's sections: builtin::outputStrip)
+                slots = Json::array();
+                for (const auto& slot : builtin::outputStrip()) slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}});
+            }
+            if (auto why = buildStack(*n, slots, stack); !why.empty()) return fail(why);
             if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
             emit({{"event", "stack"}, {"node", node}});
             // Echo cancel with no key: what the speakers play (the first output that isn't the mic
@@ -1699,6 +1704,8 @@ Json Controller::setup(const Json& request) {
         appRules_.push_back(r);
     }
     if (!rules.empty()) emit({{"event", "appRules"}});
+    for (uint32_t out : listen) handle(Json{{"cmd", "setStack"}, {"node", out}, {"slots", "output"}});
+    if (cable) handle(Json{{"cmd", "setStack"}, {"node", *cable}, {"slots", "output"}});
     reply["made"] = edits.size();
     return reply;
 }

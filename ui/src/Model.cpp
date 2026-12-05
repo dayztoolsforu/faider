@@ -101,6 +101,7 @@ std::string Model::addNode(const std::string& kind, const std::string& name, uin
     Json add = {{"op", "addNode"}, {"id", nextId()}, {"kind", kind}, {"name", name}, {"channels", channels}};
     if (!device.empty()) add["device"] = device;
     const std::string why = run(Json{{"cmd", "apply"}, {"edits", {add}}});
+    if (why.empty() && kind == "output") run(Json{{"cmd", "setStack"}, {"node", add["id"]}, {"slots", "output"}});  // (its default sections)
     if (why.empty()) select(add["id"]);
     return why;
 }

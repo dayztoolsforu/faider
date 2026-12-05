@@ -389,3 +389,4 @@ countries: tr
 "SteamVR overlay on" = "SteamVR katmanı açık"
 "SteamVR starts" = "SteamVR başlar"
 "SteamVR stops" = "SteamVR kapanır"
+"Width" = "Genişlik"

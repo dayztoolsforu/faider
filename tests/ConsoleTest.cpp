@@ -648,6 +648,35 @@ void console() {
             CHECK(engine.fader(graph::NodeId{voice}) < high - 3.0f);
             model.setFader(voice, 0.0f);
         }
+        // The mic badge's place, from the panel's Badge row.
+        {
+            ui::VrBadge::defaults(ui::VrBadge::Head).save();
+            ui::VrPanel badgePanel(model);
+            int placed = 0;
+            badgePanel.onBadge = [&] { ++placed; };
+            auto press = [&](int i) {
+                Button& b = badgePanel.badgeButton(i);
+                const auto at = badgePanel.getLocalPoint(&b, b.getLocalBounds().getCentre()).toFloat();
+                badgePanel.pointerDown(at);
+                badgePanel.pointerUp(at);
+            };
+            CHECK(badgePanel.badge().anchor == ui::VrBadge::Head && badgePanel.badge().y == -12);
+            press(3);  // up
+            press(5);  // nearer
+            CHECK(placed == 2 && badgePanel.badge().y == -10 && badgePanel.badge().dist == 45);
+            CHECK(ui::VrBadge::load().y == -10 && ui::VrBadge::load().dist == 45);  // kept
+            const auto m = badgePanel.badge().matrix();
+            CHECK(std::abs(m[3] + 0.12f) < 1e-5f && std::abs(m[7] + 0.10f) < 1e-5f && std::abs(m[11] + 0.45f) < 1e-5f);
+            press(0);  // on the left hand
+            CHECK(badgePanel.badge().anchor == ui::VrBadge::LeftHand && badgePanel.badge().size == 10);
+            press(0);
+            press(0);  // right hand, then off
+            CHECK(badgePanel.badge().anchor == ui::VrBadge::Off && !badgePanel.badgeButton(1).isEnabled());
+            press(0);  // back on the head
+            for (int i = 0; i < 60; ++i) press(5);  // never behind you
+            CHECK(badgePanel.badge().anchor == ui::VrBadge::Head && badgePanel.badge().dist == 20);
+            ui::VrBadge::defaults(ui::VrBadge::Head).save();
+        }
         ui::MiniMixer::choose(voice, false);
         ui::settings::set("mini", "");
     }

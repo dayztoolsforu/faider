@@ -239,7 +239,7 @@ The overlay stays on top of games without taking the keyboard. Faider runs with 
 
 ### SteamVR
 
-While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's **LIVE** or **MUTED** stays in view, small, below and left of where you look. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings > General > **SteamVR overlay** switches it off.
+While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's **LIVE** or **MUTED** stays in view, small, below and left of where you look. To move it, use the **Mic badge** row at the bottom of Faider's dashboard panel: the first button puts it on your **Head**, **Left hand** or **Right hand**, or switches it **Off**; the arrows nudge it, **Nearer**/**Farther** and **Smaller**/**Larger** set its distance and size, and **Reset** puts it back. Faider remembers where you put it. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings > General > **SteamVR overlay** switches it off.
 
 **Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
 

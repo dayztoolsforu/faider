@@ -56,25 +56,119 @@ void renderRgba(Component& c, std::vector<uint8_t>& out) {
         }
 }
 
+// ---------------------------------------------------------------- VrBadge
+
+VrBadge VrBadge::defaults(int anchor) {
+    VrBadge b;
+    b.anchor = jlimit(0, static_cast<int>(Off), anchor);
+    if (b.anchor == LeftHand || b.anchor == RightHand) {  // just above the controller, facing you
+        b.x = 0;
+        b.y = 6;
+        b.dist = -6;
+        b.size = 10;
+    }
+    return b;
+}
+
+VrBadge VrBadge::load() {
+    VrBadge b = defaults(settings::getInt("vrBadge", Head));
+    b.x = settings::getInt("vrBadgeX", b.x);
+    b.y = settings::getInt("vrBadgeY", b.y);
+    b.dist = settings::getInt("vrBadgeDist", b.dist);
+    b.size = settings::getInt("vrBadgeSize", b.size);
+    b.clamp();
+    return b;
+}
+
+void VrBadge::save() const {
+    settings::set("vrBadge", anchor);
+    settings::set("vrBadgeX", x);
+    settings::set("vrBadgeY", y);
+    settings::set("vrBadgeDist", dist);
+    settings::set("vrBadgeSize", size);
+}
+
+void VrBadge::clamp() {
+    anchor = jlimit(0, static_cast<int>(Off), anchor);
+    x = jlimit(-100, 100, x);
+    y = jlimit(-100, 100, y);
+    dist = anchor == Head ? jlimit(20, 300, dist) : jlimit(-40, 40, dist);  // (on the head: never behind you)
+    size = jlimit(4, 60, size);
+}
+
+std::array<float, 12> VrBadge::matrix() const {
+    return {1, 0, 0, x / 100.0f, 0, 1, 0, y / 100.0f, 0, 0, 1, -dist / 100.0f};
+}
+
+String VrBadge::anchorName(int anchor) {
+    switch (anchor) {
+        case LeftHand: return TRANS("Left hand");
+        case RightHand: return TRANS("Right hand");
+        case Off: return TRANS("Off");
+        default: return TRANS("Head");
+    }
+}
+
 // ---------------------------------------------------------------- VrPanel
 
-VrPanel::VrPanel(Model& model) : mixer_(model), mic_(model) {
+VrPanel::VrPanel(Model& model) : mixer_(model), mic_(model), badge_(VrBadge::load()) {
     mixer_.openButton().setVisible(false);
     mixer_.pinButton().setVisible(false);
     addAndMakeVisible(mixer_);
     addAndMakeVisible(mic_);
+    badgeLabel_.setText(TRANS("Mic badge"), dontSendNotification);
+    badgeLabel_.setJustificationType(Justification::centredRight);
+    addAndMakeVisible(badgeLabel_);
+    const String texts[] = {{}, String::fromUTF8("\xe2\x86\x90"), String::fromUTF8("\xe2\x86\x92"), String::fromUTF8("\xe2\x86\x91"),
+                            String::fromUTF8("\xe2\x86\x93"), TRANS("Nearer"), TRANS("Farther"), TRANS("Smaller"), TRANS("Larger"), TRANS("Reset")};
+    const std::function<void(VrBadge&)> changes[] = {
+        [](VrBadge& b) { b = VrBadge::defaults((b.anchor + 1) % (VrBadge::Off + 1)); },
+        [](VrBadge& b) { b.x -= 2; },
+        [](VrBadge& b) { b.x += 2; },
+        [](VrBadge& b) { b.y += 2; },
+        [](VrBadge& b) { b.y -= 2; },
+        [](VrBadge& b) { b.dist -= b.anchor == VrBadge::Head ? 5 : 2; },
+        [](VrBadge& b) { b.dist += b.anchor == VrBadge::Head ? 5 : 2; },
+        [](VrBadge& b) { b.size -= 2; },
+        [](VrBadge& b) { b.size += 2; },
+        [](VrBadge& b) { b = VrBadge::defaults(b.anchor); },
+    };
+    for (size_t i = 0; i < badgeButtons_.size(); ++i) {
+        badgeButtons_[i] = std::make_unique<TextButton>(texts[i]);
+        badgeButtons_[i]->onClick = [this, change = changes[i]] { changeBadge(change); };
+        addAndMakeVisible(*badgeButtons_[i]);
+    }
+    badgeButtons_[0]->setButtonText(VrBadge::anchorName(badge_.anchor));
     setSize(kPanelW, kPanelH);
     setVisible(true);  // (off screen, but pointed at: hit tests skip what isn't visible)
+}
+
+void VrPanel::changeBadge(const std::function<void(VrBadge&)>& change) {
+    change(badge_);
+    badge_.clamp();
+    badge_.save();
+    badgeButtons_[0]->setButtonText(VrBadge::anchorName(badge_.anchor));
+    for (size_t i = 1; i < badgeButtons_.size(); ++i) badgeButtons_[i]->setEnabled(badge_.anchor != VrBadge::Off);
+    if (onBadge) onBadge();
 }
 
 void VrPanel::refresh() {
     mixer_.refresh();
     mic_.refresh();
+    for (size_t i = 1; i < badgeButtons_.size(); ++i) badgeButtons_[i]->setEnabled(badge_.anchor != VrBadge::Off);
     resized();
 }
 
 void VrPanel::resized() {
     auto b = getLocalBounds();
+    auto row = b.removeFromBottom(40).reduced(8, 4);
+    badgeLabel_.setBounds(row.removeFromLeft(110));
+    row.removeFromLeft(6);
+    const int widths[] = {110, 40, 40, 40, 40, 80, 80, 80, 80, 80};
+    for (size_t i = 0; i < badgeButtons_.size(); ++i) {
+        badgeButtons_[i]->setBounds(row.removeFromLeft(widths[i]));
+        row.removeFromLeft(i == 0 || i == 4 || i == 6 || i == 8 ? 10 : 2);
+    }
     const int micH = mic_.getHeight();
     mic_.setTopLeftPosition((getWidth() - mic_.getWidth()) / 2, b.getBottom() - micH - 8);
     mixer_.setBounds(b.withTrimmedBottom(micH + 16));
@@ -127,7 +221,12 @@ void VrPanel::pointerUp(Point<float> at) {
 bool SteamVr::enabled() { return settings::getInt("steamvr", 1) != 0; }
 void SteamVr::enable(bool on) { settings::set("steamvr", on ? 1 : 0); }
 
-SteamVr::SteamVr(Model& model) : model_(model), panel_(model), micView_(model) { startTimerHz(10); }
+SteamVr::SteamVr(Model& model) : model_(model), panel_(model), micView_(model) {
+    panel_.onBadge = [this] {
+        if (connected_) placeBadge();
+    };
+    startTimerHz(10);
+}
 
 SteamVr::~SteamVr() {
     stopTimer();
@@ -172,19 +271,39 @@ bool SteamVr::connect() {
             }
         overlay->SetOverlayRaw(thumb, rgba.data(), 64, 64, 4);
     }
-    // The mic, small, below and left of where you look; always there.
-    if (overlay->CreateOverlay("dev.faider.mic", "Faider mic", &mic) == vr::VROverlayError_None) {
-        overlay->SetOverlayWidthInMeters(mic, 0.14f);
-        vr::HmdMatrix34_t at = {{{1, 0, 0, -0.12f}, {0, 1, 0, -0.12f}, {0, 0, 1, -0.5f}}};
-        overlay->SetOverlayTransformTrackedDeviceRelative(mic, vr::k_unTrackedDeviceIndex_Hmd, &at);
-        overlay->ShowOverlay(mic);
-    }
+    // The mic, small, always there: where the dashboard panel's Badge row put it.
+    overlay->CreateOverlay("dev.faider.mic", "Faider mic", &mic);
     dash_ = dash;
     thumb_ = thumb;
     mic_ = mic;
+    badgeOn_ = vr::k_unTrackedDeviceIndexInvalid;
+    placeBadge();
     panel_.refresh();
     micView_.refresh();
     return true;
+}
+
+void SteamVr::placeBadge() {
+    auto* overlay = vr::VROverlay();
+    if (!overlay || mic_ == vr::k_ulOverlayHandleInvalid) return;
+    const VrBadge& badge = panel_.badge();
+    vr::TrackedDeviceIndex_t on = vr::k_unTrackedDeviceIndexInvalid;
+    if (badge.anchor == VrBadge::Head) on = vr::k_unTrackedDeviceIndex_Hmd;
+    else if (badge.anchor != VrBadge::Off && vr::VRSystem())
+        on = vr::VRSystem()->GetTrackedDeviceIndexForControllerRole(badge.anchor == VrBadge::LeftHand ? vr::TrackedControllerRole_LeftHand
+                                                                                                      : vr::TrackedControllerRole_RightHand);
+    badgeOn_ = on;
+    if (on == vr::k_unTrackedDeviceIndexInvalid) {  // off, or that hand's controller isn't on (looked for again)
+        overlay->HideOverlay(mic_);
+        return;
+    }
+    const auto m = badge.matrix();
+    vr::HmdMatrix34_t at{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c) at.m[r][c] = m[static_cast<size_t>(r * 4 + c)];
+    overlay->SetOverlayWidthInMeters(mic_, badge.size / 100.0f);
+    overlay->SetOverlayTransformTrackedDeviceRelative(mic_, on, &at);
+    overlay->ShowOverlay(mic_);
 }
 
 void SteamVr::disconnect() {
@@ -221,7 +340,13 @@ void SteamVr::pump() {
         overlay->SetOverlayRaw(dash_, const_cast<uint8_t*>(rgba.data()), static_cast<uint32_t>(panel_.getWidth()),
                                static_cast<uint32_t>(panel_.getHeight()), 4);
     }
-    if (mic_ != vr::k_ulOverlayHandleInvalid) {
+    const int anchor = panel_.badge().anchor;
+    if (mic_ != vr::k_ulOverlayHandleInvalid && (anchor == VrBadge::LeftHand || anchor == VrBadge::RightHand) && vr::VRSystem()) {
+        const auto hand = vr::VRSystem()->GetTrackedDeviceIndexForControllerRole(anchor == VrBadge::LeftHand ? vr::TrackedControllerRole_LeftHand
+                                                                                                            : vr::TrackedControllerRole_RightHand);
+        if (hand != badgeOn_) placeBadge();  // (the controller came, went or swapped hands)
+    }
+    if (mic_ != vr::k_ulOverlayHandleInvalid && badgeOn_ != vr::k_unTrackedDeviceIndexInvalid) {
         micView_.refresh();
         micView_.tick();
         renderRgba(micView_, micRgba_);

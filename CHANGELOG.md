@@ -89,7 +89,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Combinators: + Bus > Combinator, a bus fed by parallel path buses (each with its own sections),
   summed at its fader; Add path on its menu (`combinators`, `combinatorAdd`, `combinatorPath`).
 - SteamVR overlay (OpenVR, delay-loaded): the mini mixer, mic channels and scene keys on SteamVR's
-  dashboard, pointed at with a controller; the mic's LIVE / MUTED always in view. Only while
+  dashboard, pointed at with a controller; the mic's LIVE / MUTED always in view, on the head or either hand, moved and sized from the
+  dashboard panel's Mic badge row. Only while
   SteamVR runs (never started from here). Triggers: SteamVR starts / stops (`steamvr` event).
 - Runs with user rights: started as administrator, the console starts itself again through the
   desktop's shell (the overlay can't reach an elevated program); `--allow-admin` keeps it.

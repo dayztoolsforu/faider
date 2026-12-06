@@ -299,7 +299,12 @@ public:
 
 private:
     struct Row;
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void showSync();  // the Sync toggles, from the controller
     Model& model_;
@@ -359,7 +364,12 @@ public:
     size_t rows() const { return rows_.size(); }
 
 private:
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void changeListenerCallback(juce::ChangeBroadcaster*) override { fillTargets(); }
     void fillTargets();
     void fillSlots();
@@ -403,7 +413,12 @@ public:
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void sendOptions();
     void showHotkey();
     Model& model_;
@@ -435,7 +450,12 @@ public:
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     Model& model_;
     uint32_t node_;
     juce::Label title_;
@@ -593,7 +613,12 @@ public:
 
 private:
     struct Row;
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     Model& model_;
     juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_, address_;
     juce::ToggleButton network_;
@@ -638,7 +663,12 @@ public:
 
 private:
     struct Row;
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void fillStepTargets();
     void fillTriggerTargets();
     Json stepsOf(const std::string& name);
@@ -681,7 +711,12 @@ public:
 
 private:
     struct Row;
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void open(const Json& session);
     Model& model_;
     SessionStore* store_ = nullptr;
@@ -779,7 +814,12 @@ public:
 
 private:
     struct Row;
-    void timerCallback() override { refresh(); }
+    void timerCallback() override {
+        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+    }
+    void visibilityChanged() override {
+        if (isShowing()) refresh();
+    }
     void showAddMenu();
     Model& model_;
     juce::TextButton add_;

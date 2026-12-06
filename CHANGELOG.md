@@ -41,7 +41,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   app not yet running) opens as soon as it appears. A stream whose device came back at another
   rate is opened again at that rate. One that keeps failing is tried less often (2, 4, 8, 16, then
   every 30 s; at once when Windows says devices changed): each try ran on the console's UI thread
-  and, every 2 s, froze it for about 250 ms. Failures and slow tries go to the event log.
+  and could freeze it. Failures and slow tries go to the event log.
+- The apps playing sound are listed on a thread of their own every 2 s (a listing waits on Windows
+  for about 300 ms; done on the UI thread, by the app rules and the Apps page, it froze the console
+  and every window it owns every 2 s). Settings pages are only read again while they're on screen.
 - Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
   reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
 - Menus and the Devices page list connected devices only.

@@ -3120,6 +3120,7 @@ void AudioView::updateCable() {
 }
 
 void AudioView::timerCallback() {
+    if (!isShowing()) return;  // (the streams are read only while the page is on screen)
     if (cableChecks_ > 0) {  // an Apply: has it landed?
         const auto now = system_.cable();
         if ((now.sampleRate == cableRate_.getSelectedId() && now.latency == cableLatency_.getSelectedId()) || --cableChecks_ == 0) {

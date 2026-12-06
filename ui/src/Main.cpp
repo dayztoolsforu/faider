@@ -35,7 +35,11 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <atomic>
 #include <climits>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -201,10 +205,21 @@ public:
         if (extensions) info += "  |  " + std::to_string(extensions) + " extensions";
         controller_ = std::make_unique<control::Controller>(host_.engine(), devices_.get(), &catalog_, &extensions_);
         controller_->setAudioOpener(windows::openAudioFile);
-        controller_->setAppLister([] {
-            control::Json list = control::Json::array();
-            for (const auto& a : windows::listAudioApps()) list.push_back({{"exe", a.exe}, {"name", a.name}, {"pid", a.processId}});
-            return list;
+        // The apps playing sound: listed on a thread of their own every 2 s (a listing waits on
+        // Windows' audio service for about a third of a second, which froze this thread); the
+        // controller and the Apps page read the latest list.
+        appsThread_ = std::thread([this] {
+            while (!appsStop_) {
+                control::Json list = control::Json::array();
+                for (const auto& a : windows::listAudioApps()) list.push_back({{"exe", a.exe}, {"name", a.name}, {"pid", a.processId}});
+                std::unique_lock lock(appsMutex_);
+                appsNow_ = std::move(list);
+                appsWake_.wait_for(lock, std::chrono::seconds(2), [this] { return appsStop_.load(); });
+            }
+        });
+        controller_->setAppLister([this] {
+            const std::lock_guard lock(appsMutex_);
+            return appsNow_;
         });
         // OSC recordings: where the record buttons put theirs.
         const File recordings = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
@@ -373,6 +388,12 @@ public:
 
     void shutdown() override {
         stopTimer();
+        {
+            const std::lock_guard lock(appsMutex_);
+            appsStop_ = true;
+        }
+        appsWake_.notify_all();
+        if (appsThread_.joinable()) appsThread_.join();
         if (controller_) {
             const control::Json last = controller_->session();
             store_.save(last);
@@ -643,6 +664,11 @@ private:
     ui::SessionStore store_{sessionFile().getParentDirectory()};
     ui::EventLog log_{sessionFile().getParentDirectory().getChildFile("logs")};
     int oscPort_ = 7291;
+    std::thread appsThread_;  // (the apps playing sound, listed off this thread)
+    std::mutex appsMutex_;
+    std::condition_variable appsWake_;
+    std::atomic<bool> appsStop_{false};
+    control::Json appsNow_ = control::Json::array();
     bool oscNetwork_ = false;
 };
 

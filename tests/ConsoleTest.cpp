@@ -14,7 +14,9 @@
 #include "../ui/src/Views.h"
 
 #include "faider/hosts/Extensions.h"
+#include "faider/windows/AppCapture.h"
 #include "faider/windows/AudioBoost.h"
+#include "faider/windows/WindowsDevices.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -1407,6 +1409,18 @@ void perf(const String& sessionPath) {
         for (int i = 0; i < 20; ++i) { Graphics g(image); g.setFont(Font(FontOptions(13.0f))); g.drawText("Voice", image.getBounds(), Justification::centred); }
         std::printf("perf: text: %.1f ms CPU of %.1f ms\n", threadMs() - c0, Time::getMillisecondCounterHiRes() - w0);
         std::printf("perf: default typeface: %s\n", Font(FontOptions(13.0f)).getTypefacePtr()->getName().toRawUTF8());
+    }
+    {
+        // The Devices page's read, on this machine's real devices (read only).
+        windows::WindowsDevices backend;
+        devices::DeviceControl control(backend);
+        control::Controller withDevices(engine, &control);
+        timeIt("devices (Devices page)", 5, [&] { withDevices.handle(control::Json{{"cmd", "devices"}}); });
+        size_t apps = 0;
+        timeIt("audio apps (Apps page)", 5, [&] { apps = windows::listAudioApps().size(); });
+        const double c0 = threadMs(), w0 = Time::getMillisecondCounterHiRes();
+        windows::listAudioApps();
+        std::printf("perf: (%zu apps playing; one listing: %.0f ms CPU of %.0f ms)\n", apps, threadMs() - c0, Time::getMillisecondCounterHiRes() - w0);
     }
     timeIt("meters", 300, [&] { model.meters(); });
     timeIt("scenes", 300, [&] { controller.handle(control::Json{{"cmd", "scenes"}}); });

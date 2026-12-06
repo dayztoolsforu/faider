@@ -123,7 +123,7 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   move, remove) with an Open window button, rather than a list of its parameters. Plugins without
   a window, and Faider's own sections, show their controls. The plugin's window sits in a native
   window of its own inside the editor window (as JUCE's own hosts do), and the editor window draws in
-  software: moving it no longer holds up the mouse.
+  software (moving it was holding up the mouse).
 - Adding an app as a source: the apps using audio now are listed by their own names ("Spotify",
   "Discord"), one each; typing a name is still there for an app that isn't running yet. The same
   list is {"cmd":"apps"} in the control protocol.

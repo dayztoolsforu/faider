@@ -39,7 +39,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   plugged in later takes over from the built-in clock.
 - A source or output whose device wasn't there when it was set up (a VR headset before SteamVR, an
   app not yet running) opens as soon as it appears. A stream whose device came back at another
-  rate is opened again at that rate.
+  rate is opened again at that rate. One that keeps failing is tried less often (2, 4, 8, 16, then
+  every 30 s; at once when Windows says devices changed): each try ran on the console's UI thread
+  and, every 2 s, froze it for about 250 ms. Failures and slow tries go to the event log.
 - Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
   reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
 - Menus and the Devices page list connected devices only.

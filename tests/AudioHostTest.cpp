@@ -205,7 +205,9 @@ void bindLater() {
     CHECK(!e.apply({AddNode{app}, AddNode{node(2, NodeKind::Channel)}, Connect{NodeId{1}, NodeId{2}}}));
     windows::Binder binder(host);
     std::vector<std::string> lines;
-    binder.log = [&](const std::string& s) { lines.push_back(s); };
+    binder.log = [&](const std::string& s) {
+        if (s.find(" took ") == std::string::npos) lines.push_back(s);  // (a slow attempt is said too)
+    };
 
     CHECK(binder.sync() == 0);
     CHECK(binder.sync() == 0);
@@ -220,7 +222,8 @@ void bindLater() {
         std::printf("bind later: couldn't start ping.exe: skipped\n");
         return;
     }
-    CHECK(binder.sync() == 1);
+    CHECK(binder.sync() == 0);  // failed twice: not tried again for a while...
+    CHECK(binder.sync(true) == 1);  // ...unless asked (devices changed)
     CHECK(lines.size() == 2 && lines[1].find("opened") != std::string::npos);
     CHECK(binder.streams().size() == 1 && binder.streams()[0].open);
     CHECK(binder.sync() == 0);  // open: left alone

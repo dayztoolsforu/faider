@@ -211,6 +211,7 @@ public:
         recordings.createDirectory();
         controller_->setRecordFolder(recordings.getFullPathName().toStdString());
         binder_ = std::make_unique<windows::Binder>(host_);
+        binder_->log = [this](const std::string& text) { log_.add(String::fromUTF8(text.c_str()), text.find("couldn't") != std::string::npos || text.find(" took ") != std::string::npos); };
         for (const auto& d : backend_.list())
             if (d.present) presentDevices_.insert(d.name);
         devicesKnown_ = true;
@@ -581,7 +582,12 @@ private:
         if (changed || ++ticks_ % 400 == 0) {
             // (and anything that couldn't be opened before, such as a headset switched on since)
             const auto clockBefore = std::make_pair(host_.clock(), host_.masterId());
-            const bool reopened = host_.maintain() + binder_->sync() > 0;
+            // (on this thread: a device that's slow to open holds up the mouse, so each is timed)
+            const double t0 = Time::getMillisecondCounterHiRes();
+            const size_t maintained = host_.maintain();
+            const double t1 = Time::getMillisecondCounterHiRes();
+            const bool reopened = maintained + binder_->sync(changed) > 0;
+            if (t1 - t0 > 50.0) log_.add("Device check took " + String(roundToInt(t1 - t0)) + " ms (streams lost and reopened)", true);
             if (std::make_pair(host_.clock(), host_.masterId()) != clockBefore)
                 log_.add("Clock: " + String::fromUTF8(audio_.clockNow().c_str()), host_.handedOver() || host_.clock() == windows::AudioHost::Clock::BuiltIn);
             if (changed) {

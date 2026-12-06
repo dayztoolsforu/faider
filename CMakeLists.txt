@@ -16,6 +16,15 @@ option(FAIDER_WITH_ASIO "Build ASIO in when the Steinberg SDK is in third_party 
 # machine without the Visual C++ runtime installed, and nothing has to be installed beside them.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Source paths in __FILE__ (WebRTC's checks keep them) cut down to the part inside the source and
+# build folders, so no folder of the machine that built it is written into what ships.
+if(MSVC)
+    foreach(_dir "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+        file(TO_NATIVE_PATH "${_dir}" _native)
+        add_compile_options("/d1trimfile:${_native}")
+    endforeach()
+endif()
+
 function(faider_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)

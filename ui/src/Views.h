@@ -758,6 +758,7 @@ private:
     Model& model_;
     std::vector<uint32_t> mics_;
     std::vector<float> levels_;
+    std::vector<int> shown_;  // (what each row's meter and dot show: repainted only when it changes)
     std::vector<std::unique_ptr<juce::TextButton>> scenes_;
     std::string shape_;
     juce::ComponentDragger dragger_;

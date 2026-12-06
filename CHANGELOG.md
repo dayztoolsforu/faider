@@ -141,7 +141,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - A tray icon (click: the mini mixer; menu: Open, Mini mixer, Overlay, Quit), a mini mixer (fader,
   meter and mute for the strips ticked In mini mixer, or the outputs) and an in-game overlay (mic
   channels live or muted, a talk light and level, the first four scenes) that stays on top without
-  taking the keyboard.
+  taking the keyboard. The overlay draws in software and repaints only when what it shows changes;
+  meters stop while their window is minimised or hidden (a see-through window drawn by the GPU was
+  read back on every repaint and held up the mouse). FAIDER_PERF_SESSION=<session> runs ConsoleTest
+  as a timing run instead.
 - Simple and Pro modes on the desk. Simple: each strip On/Off, its volume in %, and Playing, Silent
   or Off; wires lit while they carry sound. Pro: the whole desk. Sources now have a level
   (`meters` reports it).

@@ -1807,6 +1807,7 @@ void MixerView::timerCallback() {
     // A scene gliding moves faders the model hasn't seen: read them again while it does.
     if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
     pollScans();
+    if (getPeer() != nullptr && !isShowing()) return;  // (minimised or in the tray: no meters to draw)
     stepDrawer(0.25f);  // (a slide in progress: about 150 ms open or shut)
     updateMeters();
 }
@@ -2148,7 +2149,7 @@ void StackView::paint(Graphics& g) { g.fillAll(colours::panel); }
 void StackView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
 
 void StackView::timerCallback() {
-    if (!target() || slots_.empty()) return;
+    if (!target() || slots_.empty() || (getPeer() != nullptr && !isShowing())) return;
     const Json stack = model_.stack(target());
     const Json slots = stack.value("slots", Json::array());
     for (auto& s : slots_) {
@@ -4291,6 +4292,7 @@ void MiniMixer::refresh() {
 }
 
 void MiniMixer::timerCallback() {
+    if (getPeer() != nullptr && !isShowing()) return;  // (its window hidden)
     const Json meters = model_.meters();
     for (auto& c : columns_) {
         const auto it = meters.find(std::to_string(c->id));
@@ -4355,10 +4357,14 @@ void Overlay::refresh() {
                 }
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
     const std::string shape = Json(mics).dump() + scenes.dump();
-    if (shape == shape_ && getWidth() > 0) return;
+    if (shape == shape_ && getWidth() > 0) {
+        repaint();  // (a mute or a name)
+        return;
+    }
     shape_ = shape;
     mics_ = mics;
     levels_.assign(mics_.size(), 0.0f);
+    shown_.assign(mics_.size(), -1);
     scenes_.clear();
     for (size_t i = 0; i < scenes.size() && i < 4; ++i) {
         auto k = std::make_unique<TextButton>(String::fromUTF8(scenes[i].get<std::string>().c_str()));
@@ -4380,11 +4386,19 @@ void Overlay::timerCallback() {
 
 void Overlay::readLevels() {
     const Json meters = model_.meters();
+    bool changed = false;
     for (size_t i = 0; i < mics_.size(); ++i) {
         const auto it = meters.find(std::to_string(mics_[i]));
         levels_[i] = it != meters.end() ? it->value("input", 0.0f) : 0.0f;  // (before the fader and mute: seen while muted)
+        const float db = toDb(levels_[i]);
+        const int shown = roundToInt(jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f) * 200.0f) + (db > -40.0f ? 1000 : 0);
+        if (i < shown_.size() && shown_[i] != shown) {
+            shown_[i] = shown;
+            changed = true;
+        }
     }
-    repaint();
+    // (a layered window on top: each repaint is copied to the screen whole, so only when it shows something new)
+    if (changed) repaint();
 }
 
 void Overlay::paint(Graphics& g) {

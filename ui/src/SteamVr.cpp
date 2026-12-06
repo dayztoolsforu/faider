@@ -39,7 +39,7 @@ void renderRgba(Component& c, std::vector<uint8_t>& out) {
     const int w = c.getWidth(), h = c.getHeight();
     out.assign(static_cast<size_t>(std::max(0, w * h * 4)), 0);
     if (w <= 0 || h <= 0) return;
-    Image image(Image::ARGB, w, h, true);
+    Image image(Image::ARGB, w, h, true, SoftwareImageType());  // (a GPU image is read back slowly, on every frame)
     {
         Graphics g(image);
         c.paintEntireComponent(g, true);
@@ -252,7 +252,7 @@ bool SteamVr::connect() {
     overlay->SetOverlayMouseScale(dash, &scale);
     // Its icon on the dashboard: an F.
     {
-        Image icon(Image::ARGB, 64, 64, true);
+        Image icon(Image::ARGB, 64, 64, true, SoftwareImageType());
         Graphics g(icon);
         g.fillAll(colours::accent);
         g.setColour(Colours::white);

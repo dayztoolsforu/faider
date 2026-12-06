@@ -502,6 +502,10 @@ public:
         overlay_->setVisible(true);
         overlay_->addToDesktop(ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresKeyPresses | ComponentPeer::windowIsSemiTransparent);
         if (auto* peer = overlay_->getPeer()) {
+            // Drawn in software: a see-through window drawn by the GPU is read back and copied on
+            // every repaint, on this thread, which held up the mouse.
+            if (const int software = peer->getAvailableRenderingEngines().indexOf("Software Renderer"); software >= 0)
+                peer->setCurrentRenderingEngine(software);
             const auto hwnd = static_cast<HWND>(peer->getNativeHandle());
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

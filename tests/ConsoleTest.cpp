@@ -20,6 +20,11 @@
 
 #include <cmath>
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 using namespace faider;
 using namespace juce;
 
@@ -230,7 +235,7 @@ void console() {
     // The strip's features: FX slides its sections out beside it, in the desk (nothing floats: no
     // popout is asked for); the strips to its right move over to make room.
     std::unique_ptr<Component> popout;
-    main.mixer().showPopout = [&](std::unique_ptr<Component> c, Rectangle<int>) { popout = std::move(c); };
+    main.mixer().showPopout = [&](std::unique_ptr<Component> c, juce::Rectangle<int>) { popout = std::move(c); };
     CHECK(main.mixer().fxButton(voice) != nullptr && main.mixer().fxButton(voice)->getButtonText() == "FX");
     const int speakersWas = main.mixer().nodeBounds(speakers).getX();
     main.mixer().fxButton(voice)->onClick();
@@ -1355,10 +1360,97 @@ void encodeFormats() {
     folder.deleteRecursively();
 }
 
+// Opt-in (FAIDER_PERF_SESSION=<a session file>): what the console's UI thread spends on a mix, idle.
+// The session is loaded on an engine with no devices; nothing is shown. Times are printed, not checked.
+double threadMs() {
+    FILETIME created, ended, kernel, user;
+    GetThreadTimes(GetCurrentThread(), &created, &ended, &kernel, &user);
+    auto ms = [](FILETIME f) { return static_cast<double>((static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000.0; };
+    return ms(kernel) + ms(user);
+}
+
+void pumpFor(int ms) {
+    const auto until = Time::getMillisecondCounter() + static_cast<uint32>(ms);
+    while (Time::getMillisecondCounter() < until) {
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 5, QS_ALLINPUT);
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+void perf(const String& sessionPath) {
+    const File settingsFile = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-perf-settings.json");
+    settingsFile.deleteFile();
+    ui::settings::setFile(settingsFile);
+    engine::Engine engine(48000.0, 256);
+    hosts::Catalog catalog;
+    control::Controller controller(engine);
+    const auto json = control::Json::parse(File(sessionPath).loadFileAsString().toStdString(), nullptr, false);
+    std::printf("perf: load: %s\n", json.is_discarded() ? "not JSON" : controller.loadSession(json).c_str());
+    ui::Model model(controller, &catalog);
+    auto timeIt = [](const char* what, int n, const std::function<void()>& f) {
+        const double t0 = Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < n; ++i) f();
+        std::printf("perf: %-28s %8.3f ms each\n", what, (Time::getMillisecondCounterHiRes() - t0) / n);
+    };
+    {
+        Image image(Image::ARGB, 240, 100, true);
+        timeIt("fill", 50, [&] { Graphics g(image); g.fillAll(Colours::grey); });
+        timeIt("rounded rect", 50, [&] { Graphics g(image); g.fillRoundedRectangle(image.getBounds().toFloat(), 6.0f); });
+        timeIt("text, default font", 20, [&] { Graphics g(image); g.setFont(Font(FontOptions(13.0f))); g.drawText("Voice", image.getBounds(), Justification::centred); });
+        timeIt("text, bold", 20, [&] { Graphics g(image); g.setFont(Font(FontOptions(11.0f, Font::bold))); g.drawText("LIVE", image.getBounds(), Justification::centred); });
+        timeIt("fitted text", 20, [&] { Graphics g(image); g.drawFittedText("Voice", image.getBounds(), Justification::centredLeft, 1, 0.8f); });
+        const double c0 = threadMs(), w0 = Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 20; ++i) { Graphics g(image); g.setFont(Font(FontOptions(13.0f))); g.drawText("Voice", image.getBounds(), Justification::centred); }
+        std::printf("perf: text: %.1f ms CPU of %.1f ms\n", threadMs() - c0, Time::getMillisecondCounterHiRes() - w0);
+        std::printf("perf: default typeface: %s\n", Font(FontOptions(13.0f)).getTypefacePtr()->getName().toRawUTF8());
+    }
+    timeIt("meters", 300, [&] { model.meters(); });
+    timeIt("scenes", 300, [&] { controller.handle(control::Json{{"cmd", "scenes"}}); });
+    timeIt("session (autosave check)", 50, [&] { controller.session(); });
+    auto idle = [&](const char* what) {
+        model.dispatchPendingMessages();
+        const double c0 = threadMs();
+        pumpFor(3000);
+        std::printf("perf: idle, %-22s %6.1f%% of a core\n", what, (threadMs() - c0) / 30.0);
+    };
+    idle("nothing");
+    {
+        ui::MainComponent main(model, "faider-scan.exe", "perf");
+        main.setSize(1920, 1040);
+        main.resized();
+        model.dispatchPendingMessages();
+        timeIt("desk paint (1920x1040)", 20, [&] { main.createComponentSnapshot(main.getLocalBounds()); });
+        idle("desk");
+        ui::MiniMixer mini(model);
+        mini.refresh();
+        timeIt("mini mixer paint", 50, [&] { mini.createComponentSnapshot(mini.getLocalBounds()); });
+        idle("desk + mini mixer");
+        ui::Overlay overlay(model);
+        overlay.refresh();
+        timeIt("overlay paint", 200, [&] { overlay.createComponentSnapshot(overlay.getLocalBounds()); });
+        timeIt("overlay levels", 200, [&] { overlay.tick(); });
+        Image soft(Image::ARGB, overlay.getWidth(), overlay.getHeight(), true, SoftwareImageType());
+        timeIt("overlay paint, software", 200, [&] { Graphics g(soft); overlay.paintEntireComponent(g, true); });
+        Image gpu(Image::ARGB, overlay.getWidth(), overlay.getHeight(), true);
+        timeIt("overlay paint, GPU image", 50, [&] { Graphics g(gpu); overlay.paintEntireComponent(g, true); });
+        std::vector<uint8_t> rgba;
+        timeIt("SteamVR badge render", 20, [&] { ui::renderRgba(overlay, rgba); });
+    }
+}
+
 int main() {    std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     ScopedJuceInitialiser_GUI juce;
     ui::Look look;
     LookAndFeel::setDefaultLookAndFeel(&look);
+    if (const char* session = std::getenv("FAIDER_PERF_SESSION")) {
+        perf(String::fromUTF8(session));
+        LookAndFeel::setDefaultLookAndFeel(nullptr);
+        return 0;
+    }
     console();
     encodeFormats();
     LookAndFeel::setDefaultLookAndFeel(nullptr);

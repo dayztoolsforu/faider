@@ -30,6 +30,7 @@ Faider was rebuilt from scratch. The earlier version is [faider-legacy](https://
 | Routing | Fixed paths, on a Routing page | A graph on the desk itself: any source into any channel, bus or output, as many inputs as wanted. Every edit is checked first; a batch applies whole or not at all. |
 | Processing | A fixed strip | A stack of sections per strip, in any order. Built-ins, plugins and extensions are the same kind of thing. |
 | Plugins | VST3 | CLAP, VST3 and LV2, each checked in a separate process. |
+| Echo cancel | — | WebRTC's echo canceller on a strip, keyed from your speakers, so a call doesn't hear itself. |
 | Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin. |
 | Control | OSC, MIDI | One command set over WebSocket and OSC, with an event for every change. OBS rules both ways, Stream Deck, MIDI learn, macros and triggers. |
 | Undo | — | Undo and redo for routing, sections, parameters, faders, pans, mutes, names, colours and order. |

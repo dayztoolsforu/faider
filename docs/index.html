@@ -273,7 +273,7 @@
     <article class="feature reveal">
       <div class="copy">
         <h2>A stack of sections on every strip</h2>
-        <p>Noise reduction, gate, compressor, EQ, de-esser, auto-level, limiter and voice effects, in any order, with presets for broadcast, calls or clean. CLAP, VST3 and LV2 plugins sit beside them, and latency is compensated on every path.</p>
+        <p>Noise reduction, echo cancel, gate, compressor, EQ, de-esser, auto-level, limiter, headphone EQ and voice effects, in any order, with presets for broadcast, calls or clean. CLAP, VST3 and LV2 plugins sit beside them, and latency is compensated on every path.</p>
       </div>
       <img src="images/showcase-fx.png" alt="The Voice strip's sections slid out beside it">
     </article>
@@ -297,7 +297,7 @@
     <article class="feature flip reveal">
       <div class="copy">
         <h2>Out of the way while you play</h2>
-        <p>Global hotkeys that work in a game, hold to talk, a mini mixer from the tray, and an overlay that shows whether your mic is live without taking the keyboard.</p>
+        <p>Global hotkeys that work in a game, hold to talk, a mini mixer from the tray, and an overlay that shows whether your mic is live without taking the keyboard. In SteamVR, the mini mixer is on the dashboard and your mic's state sits on your head or either hand.</p>
       </div>
       <div class="pair">
         <img src="images/mini-mixer.png" alt="The mini mixer">
@@ -312,7 +312,13 @@
       <li>Meters with left and right after the pan, peak hold, a clip light and the highest peak</li>
       <li>Solo, ducking that leaves the fader alone, and switching a strip off</li>
       <li>Scenes that glide, and undo and redo for nearly everything</li>
-      <li>Pads, a gapless tape player, and recording any strip</li>
+      <li>Pads with modes, choke groups and fades, and a gapless tape player</li>
+      <li>Recording any strip or all of them, to WAV, FLAC, AIFF, OGG or (with ffmpeg) MP3, AAC, Opus and ALAC</li>
+      <li>Instant replay: a strip's last 30 s to 5 min, saved by hotkey or into a pad</li>
+      <li>Mix-minus feeds for guests, stem outputs, and combinators for parallel processing</li>
+      <li>A first-run Setup, and a Check that finds and fixes what's wrong</li>
+      <li>Device sample rates kept to the clock's</li>
+      <li>A check for new releases</li>
       <li>Control of the devices themselves: volume, default, format, on or off</li>
       <li>ASIO, a built-in clock, and the health of every stream</li>
       <li>Faider's sections as CLAP, VST3 and LV2 plugins for your DAW</li>
@@ -460,6 +466,11 @@
 <td>Plugins</td>
 <td>VST3</td>
 <td>CLAP, VST3 and LV2, each checked in a separate process.</td>
+</tr>
+<tr>
+<td>Echo cancel</td>
+<td>—</td>
+<td>WebRTC's echo canceller on a strip, keyed from your speakers, so a call doesn't hear itself.</td>
 </tr>
 <tr>
 <td>Faider elsewhere</td>

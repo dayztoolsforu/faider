@@ -8,6 +8,8 @@
 #include "faider/Version.h"
 #include "faider/windows/AudioBoost.h"
 
+#include <juce_gui_extra/juce_gui_extra.h>
+
 #include <cmath>
 #include <optional>
 #include <set>
@@ -60,11 +62,36 @@ const std::vector<std::pair<const char*, const char*>>& colours::palette() {
 // A section's own editor in a window of its own. The plugin's view is a child of this window's
 // native handle. It remembers which modifier it shows: if that section has been rebuilt since,
 // it's a different modifier (the old one closed its view as it went), so it's left alone.
+namespace {
+void useSoftwareRenderer(ComponentPeer* peer) {
+    if (!peer) return;
+    if (const int software = peer->getAvailableRenderingEngines().indexOf("Software Renderer"); software >= 0) peer->setCurrentRenderingEngine(software);
+}
+
+// The plugin's view goes into a native window of its own, a child of the editor window (as JUCE's
+// own hosts do): attached straight to a window JUCE draws on the GPU, moving it held up the mouse.
+struct PluginHolder final : HWNDComponent {
+    struct Inner final : Component {
+        Inner() { setOpaque(true); }
+        void paint(Graphics& g) override { g.fillAll(Colours::black); }
+    };
+    Inner inner;
+    PluginHolder() {
+        setOpaque(true);
+        inner.addToDesktop(0);
+        useSoftwareRenderer(inner.getPeer());
+        if (auto* peer = inner.getPeer()) setHWND(peer->getNativeHandle());
+    }
+    void* handle() const { return getHWND(); }
+    void paint(Graphics& g) override { g.fillAll(Colours::black); }
+};
+}  // namespace
+
 struct Editors::Window : DocumentWindow {
     Model& model;
     uint32_t node, slot;
     const void* modifier;
-    Component holder;
+    PluginHolder holder;
     bool open = false;
     std::function<void()> onClose;
     Window(Model& m, uint32_t n, uint32_t s, const String& title)
@@ -74,12 +101,14 @@ struct Editors::Window : DocumentWindow {
         holder.setSize(400, 300);
         setContentNonOwned(&holder, true);
         setVisible(true);
+        useSoftwareRenderer(getPeer());
         uint32_t w = 0, h = 0;
-        if (auto* peer = getPeer()) open = model.openEditor(node, slot, peer->getNativeHandle(), w, h);
+        if (holder.handle()) open = model.openEditor(node, slot, holder.handle(), w, h);
         if (open && w > 0 && h > 0) {
             holder.setSize(static_cast<int>(w), static_cast<int>(h));
             setContentNonOwned(&holder, true);
         }
+        holder.updateHWNDBounds();
     }
     bool current() const { return model.controller().modifier(node, slot) == modifier; }
     ~Window() override {

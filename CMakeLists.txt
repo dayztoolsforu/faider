@@ -346,7 +346,7 @@ add_test(NAME MediaTest COMMAND MediaTest)
 juce_add_console_app(ConsoleTest)
 target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
 target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
-target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows openvr FaiderTranslations juce::juce_gui_basics juce::juce_audio_formats juce::juce_recommended_config_flags)
+target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows openvr FaiderTranslations juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats juce::juce_recommended_config_flags)
 # (a plugin file dropped on a strip: Faider's own VST3, scanned with faider-scan)
 target_compile_definitions(ConsoleTest PRIVATE FAIDER_SCAN_TOOL="$<TARGET_FILE:faider-scan>"
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3")

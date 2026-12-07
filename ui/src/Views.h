@@ -31,6 +31,11 @@ juce::Colour forNode(const Json& node);
 const std::vector<std::pair<const char*, const char*>>& palette();
 }  // namespace colours
 
+// A yes-or-no question before something that can't be undone: then runs if the answer is the
+// button named yes (Cancel or Esc: not). Checks set answer, so nothing opens.
+void ask(juce::Component* owner, const juce::String& question, const juce::String& yes, std::function<void()> then);
+inline std::function<bool(const juce::String& question)> answer;
+
 // Plugin editor windows, each on its own: they stay open whatever popout or page they were opened
 // from, and close when their section goes (removed, or its stack rebuilt) or Faider closes.
 class Editors : private juce::ChangeListener {
@@ -184,7 +189,9 @@ public:
     juce::ComboBox& glideBox() { return glide_; }
     juce::Button& recallButton() { return recall_; }
     void saveScene(const std::string& name);
+    void deleteScene(const std::string& name);  // asked first (right-click Recall, or Find)
     void refreshScenes();
+    void mouseDown(const juce::MouseEvent&) override;
     // Simple: each strip only On/Off, its volume (%) and what it's doing; wires lit while they carry
     // sound; no sections, pan, recording or routing. Pro: the whole desk. Kept in settings ("mode").
     void setSimple(bool simple);
@@ -752,6 +759,10 @@ public:
     size_t versions() const { return history_.size(); }
     juce::String versionText(size_t i) const;
     juce::Button* restoreButton(size_t i);
+    // The mix as a file anywhere (Export...), and a mix from one (Import...: this one kept as a
+    // version first). Empty: done; else why not.
+    juce::String exportTo(const juce::File& file);
+    juce::String importFrom(const juce::File& file);
 
 private:
     struct Row;
@@ -761,12 +772,13 @@ private:
     void visibilityChanged() override {
         if (isShowing()) refresh();
     }
-    void open(const Json& session);
+    std::string open(const Json& session);  // empty: opened; else why not
     Model& model_;
     SessionStore* store_ = nullptr;
     juce::Label savedTitle_, historyTitle_, empty_;
     juce::TextEditor name_;
-    juce::TextButton saveAs_;
+    juce::TextButton saveAs_, export_, import_;
+    std::unique_ptr<juce::FileChooser> chooser_;
     std::vector<std::unique_ptr<Row>> saved_, history_;
     juce::Component historyList_;
     juce::Viewport historyView_;

@@ -507,3 +507,8 @@ countries: it ch
 "Save report..." = "Salva rapporto..."
 "Pin to one core" = "Blocca su un core"
 "core %1" = "core %1"
+"Remove %1?" = "Rimuovere %1?"
+"Delete scene" = "Elimina scena"
+"Delete scene %1?" = "Eliminare la scena %1?"
+"Export..." = "Esporta..."
+"Import..." = "Importa..."

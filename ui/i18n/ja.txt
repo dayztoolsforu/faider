@@ -507,3 +507,8 @@ countries: ja
 "Save report..." = "レポートを保存..."
 "Pin to one core" = "1 コアに固定"
 "core %1" = "コア %1"
+"Remove %1?" = "%1 を削除しますか?"
+"Delete scene" = "シーンを削除"
+"Delete scene %1?" = "シーン %1 を削除しますか?"
+"Export..." = "書き出し..."
+"Import..." = "読み込み..."

@@ -507,3 +507,8 @@ countries: fr be ca ch
 "Save report..." = "Enregistrer le rapport..."
 "Pin to one core" = "Épingler sur un cœur"
 "core %1" = "cœur %1"
+"Remove %1?" = "Supprimer %1 ?"
+"Delete scene" = "Supprimer la scène"
+"Delete scene %1?" = "Supprimer la scène %1 ?"
+"Export..." = "Exporter..."
+"Import..." = "Importer..."

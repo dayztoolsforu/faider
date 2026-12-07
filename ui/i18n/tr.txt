@@ -507,3 +507,8 @@ countries: tr
 "Save report..." = "Raporu kaydet..."
 "Pin to one core" = "Tek çekirdeğe sabitle"
 "core %1" = "çekirdek %1"
+"Remove %1?" = "%1 kaldırılsın mı?"
+"Delete scene" = "Sahneyi sil"
+"Delete scene %1?" = "%1 sahnesi silinsin mi?"
+"Export..." = "Dışa aktar..."
+"Import..." = "İçe aktar..."

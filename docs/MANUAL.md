@@ -201,7 +201,7 @@ Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
 ## Scenes and recording
 
-**Scenes** keep faders, mutes, sections in or out, and parameters. **Save scene** names one; **Recall** brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides.
+**Scenes** keep faders, mutes, sections in or out, and parameters. **Save scene** names one; **Recall** brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides. Right-click **Recall** (or use Find) to delete the chosen scene.
 
 **Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Any number of strips can record at once; **Record all** in Find (Ctrl+K) records every channel, bus and output, and **Stop all recordings** stops them.
 
@@ -298,7 +298,7 @@ Tools > Settings: one window, a page each.
 | Automation | OSC (**On**, port, other devices, targets, what came in) and OBS (connection, rules) |
 | Macros | Macros and what runs them |
 | Apps | App rules: a program that plays without a channel gets one, routed to the bus or output you chose. **Add rule** lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself |
-| Mix | Save as, saved mixes, history |
+| Mix | Save as, saved mixes (Remove asks first), history; **Export...** writes the mix to a file anywhere and **Import...** opens one (the mix before is kept in history) |
 
 ### Audio
 

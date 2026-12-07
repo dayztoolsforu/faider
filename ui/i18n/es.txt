@@ -507,3 +507,8 @@ countries: es mx ar co cl pe
 "Save report..." = "Guardar informe..."
 "Pin to one core" = "Fijar a un núcleo"
 "core %1" = "núcleo %1"
+"Remove %1?" = "¿Quitar %1?"
+"Delete scene" = "Eliminar escena"
+"Delete scene %1?" = "¿Eliminar la escena %1?"
+"Export..." = "Exportar..."
+"Import..." = "Importar..."

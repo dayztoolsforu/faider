@@ -48,6 +48,20 @@ const std::vector<std::pair<const char*, const char*>>& colours::palette() {
     return list;
 }
 
+void ask(Component* owner, const String& question, const String& yes, std::function<void()> then) {
+    if (answer) {
+        if (answer(question) && then) then();
+        return;
+    }
+    auto* w = new AlertWindow(yes, question, MessageBoxIconType::NoIcon, owner);
+    w->addButton(yes, 1, KeyPress(KeyPress::returnKey));
+    w->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey));
+    w->enterModalState(true, ModalCallbackFunction::create([then = std::move(then)](int result) {
+                           if (result == 1 && then) then();
+                       }),
+                       true);
+}
+
 // Words that reach the screen from data (node kinds, device flows, MIDI actions, what undo would
 // do): translated where they're shown, listed here so the translations check knows them.
 [[maybe_unused]] static const char* const kShownWords[] = {
@@ -998,6 +1012,8 @@ MixerView::MixerView(Model& model, Editors* editors)
     scene_.setTextWhenNothingSelected(TRANS("Scene..."));
     glide_.addItemList({TRANS("At once"), TRANS("Glide 1 s"), TRANS("Glide 3 s"), TRANS("Glide 5 s")}, 1);
     glide_.setSelectedId(1, dontSendNotification);
+    recall_.addMouseListener(this, false);
+    scene_.addMouseListener(this, false);
     recall_.onClick = [this] {
         if (scene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene").toStdString());
         static const double seconds[] = {0.0, 1.0, 3.0, 5.0};
@@ -1421,6 +1437,25 @@ void MixerView::saveScene(const std::string& name) {
         for (int i = 0; i < scene_.getNumItems(); ++i)
             if (scene_.getItemText(i) == String::fromUTF8(name.c_str())) scene_.setSelectedItemIndex(i, dontSendNotification);
     }
+}
+
+void MixerView::deleteScene(const std::string& name) {
+    ask(this, TRANS("Delete scene %1?").replace("%1", String::fromUTF8(name.c_str())), TRANS("Delete scene"), [self = SafePointer<MixerView>(this), name] {
+        if (!self) return;
+        self->model_.run(Json{{"cmd", "sceneDelete"}, {"name", name}});
+        self->refreshScenes();
+    });
+}
+
+void MixerView::mouseDown(const MouseEvent& e) {
+    // Right-click Recall (or the scene list): delete the scene chosen.
+    if (!e.mods.isPopupMenu() || (e.eventComponent != &recall_ && e.eventComponent != &scene_) || scene_.getSelectedId() <= 0) return;
+    PopupMenu m;
+    m.addItem(1, TRANS("Delete scene"));
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(e.eventComponent),
+                    [self = SafePointer<MixerView>(this), name = scene_.getText().toStdString()](int r) {
+                        if (self && r == 1) self->deleteScene(name);
+                    });
 }
 
 void MixerView::refreshScenes() {
@@ -2782,14 +2817,9 @@ void MidiView::clearAll(bool ask) {
         refresh();
         return;
     }
-    auto* w = new AlertWindow(TRANS("Clear all"), TRANS("Clear all mappings?"), MessageBoxIconType::NoIcon);
-    w->addButton(TRANS("Clear all"), 1, KeyPress(KeyPress::returnKey));
-    w->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey));
-    SafePointer<MidiView> self(this);
-    w->enterModalState(true, ModalCallbackFunction::create([self](int result) {
-                           if (self && result == 1) self->clearAll(false);
-                       }),
-                       true);
+    ui::ask(this, TRANS("Clear all mappings?"), TRANS("Clear all"), [self = SafePointer<MidiView>(this)] {
+        if (self) self->clearAll(false);
+    });
 }
 
 void MidiView::fillTargets() {
@@ -4111,9 +4141,13 @@ MacrosView::MacrosView(Model& model) : model_(model) {
     remove_.setButtonText(TRANS("Remove"));
     remove_.onClick = [this] {
         if (selected_.empty()) return;
-        model_.run(Json{{"cmd", "macroRemove"}, {"name", selected_}});
-        selected_.clear();
-        refresh();
+        const std::string name = selected_;
+        ask(this, TRANS("Remove %1?").replace("%1", String::fromUTF8(name.c_str())), TRANS("Remove"), [self = SafePointer<MacrosView>(this), name] {
+            if (!self) return;
+            self->model_.run(Json{{"cmd", "macroRemove"}, {"name", name}});
+            if (self->selected_ == name) self->selected_.clear();
+            self->refresh();
+        });
     };
     title_.setFont(Font(FontOptions(16.0f, Font::bold)));
     for (auto [label, text] : {std::pair{&stepsTitle_, TRANS("Steps")}, {&triggersTitle_, TRANS("Runs when")}}) {
@@ -4438,13 +4472,41 @@ MixView::MixView(Model& model) : model_(model) {
         else model_.report(TRANS("Not saved").toStdString());
         refresh();
     };
+    export_.setButtonText(TRANS("Export..."));
+    export_.onClick = [this] {
+        const File where = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Faider mix.json");
+        chooser_ = std::make_unique<FileChooser>(TRANS("Export..."), where, "*.json");
+        chooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                              [this](const FileChooser& fc) {
+                                  if (fc.getResult() == File()) return;
+                                  if (const String why = exportTo(fc.getResult().withFileExtension("json")); why.isNotEmpty()) model_.report(why.toStdString());
+                              });
+    };
+    import_.setButtonText(TRANS("Import..."));
+    import_.onClick = [this] {
+        chooser_ = std::make_unique<FileChooser>(TRANS("Import..."), File::getSpecialLocation(File::userDocumentsDirectory), "*.json");
+        chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser& fc) {
+            if (fc.getResult() == File()) return;
+            if (const String why = importFrom(fc.getResult()); why.isNotEmpty()) model_.report(why.toStdString());
+        });
+    };
     empty_.setText(TRANS("No saved mixes"), dontSendNotification);
     empty_.setColour(Label::textColourId, colours::dim);
     historyView_.setViewedComponent(&historyList_, false);
     historyView_.setScrollBarsShown(true, false);
-    for (Component* c : std::initializer_list<Component*>{&savedTitle_, &historyTitle_, &empty_, &name_, &saveAs_, &historyView_})
+    for (Component* c : std::initializer_list<Component*>{&savedTitle_, &historyTitle_, &empty_, &name_, &saveAs_, &export_, &import_, &historyView_})
         addAndMakeVisible(c);
     startTimer(1000);
+}
+
+String MixView::exportTo(const File& file) {
+    return file.replaceWithText(String::fromUTF8(model_.controller().session().dump(2).c_str())) ? String() : TRANS("Not saved");
+}
+
+String MixView::importFrom(const File& file) {
+    const auto json = store_ ? store_->read(file) : std::nullopt;
+    if (!json) return TRANS("Not a mix");
+    return String::fromUTF8(open(*json).c_str());  // (a refusal is in the event log too)
 }
 
 void MixView::setStore(SessionStore* store) {
@@ -4460,15 +4522,17 @@ String MixView::versionText(size_t i) const { return i < history_.size() ? histo
 Button* MixView::restoreButton(size_t i) { return i < history_.size() ? &history_[i]->first : nullptr; }
 
 // Another mix in place of this one: this one kept as a version first.
-void MixView::open(const Json& session) {
-    if (!store_) return;
+std::string MixView::open(const Json& session) {
+    if (!store_) return "no store";
     store_->keepVersion(model_.controller().session());
-    if (model_.run(Json{{"cmd", "loadSession"}, {"session", session}}).empty()) {
+    const std::string why = model_.run(Json{{"cmd", "loadSession"}, {"session", session}});
+    if (why.empty()) {
         store_->keepVersion(model_.controller().session());
         store_->save(model_.controller().session());
     }
     shape_.clear();
     refresh();
+    return why;
 }
 
 void MixView::refresh() {
@@ -4491,8 +4555,10 @@ void MixView::refresh() {
         };
         row->second.setButtonText(TRANS("Remove"));
         row->second.onClick = [this, f] {
-            f.deleteFile();
-            refresh();
+            ask(this, TRANS("Remove %1?").replace("%1", f.getFileNameWithoutExtension()), TRANS("Remove"), [self = SafePointer<MixView>(this), f] {
+                f.deleteFile();
+                if (self) self->refresh();
+            });
         };
         for (Component* c : std::initializer_list<Component*>{&row->text, &row->first, &row->second}) row->addAndMakeVisible(c);
         addAndMakeVisible(*row);
@@ -4528,6 +4594,11 @@ void MixView::resized() {
     saveAs_.setBounds(r.removeFromRight(90));
     r.removeFromRight(6);
     name_.setBounds(r);
+    r = left.removeFromTop(30);
+    left.removeFromTop(12);
+    export_.setBounds(r.removeFromLeft(110));
+    r.removeFromLeft(6);
+    import_.setBounds(r.removeFromLeft(110));
     savedTitle_.setBounds(left.removeFromTop(18));
     left.removeFromTop(6);
     empty_.setBounds(left.withHeight(30));
@@ -5831,6 +5902,7 @@ void MainComponent::openPalette() {
     for (const Json& s : scenes) {
         const std::string name = s.get<std::string>();
         add(TRANS("Scene") + ": " + String::fromUTF8(name.c_str()), "recall", [this, name] { model_.run(Json{{"cmd", "sceneRecall"}, {"name", name}}); });
+        add(TRANS("Delete scene") + ": " + String::fromUTF8(name.c_str()), "remove scene", [this, name] { mixer_.deleteScene(name); });
     }
     const Json macros = model_.controller().handle(Json{{"cmd", "macros"}}).value("macros", Json::array());
     for (const Json& m : macros) {

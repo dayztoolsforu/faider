@@ -507,3 +507,8 @@ countries: br pt
 "Save report..." = "Salvar relatório..."
 "Pin to one core" = "Fixar em um núcleo"
 "core %1" = "núcleo %1"
+"Remove %1?" = "Remover %1?"
+"Delete scene" = "Excluir cena"
+"Delete scene %1?" = "Excluir a cena %1?"
+"Export..." = "Exportar..."
+"Import..." = "Importar..."

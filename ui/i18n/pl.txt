@@ -507,3 +507,8 @@ countries: pl
 "Save report..." = "Zapisz raport..."
 "Pin to one core" = "Przypnij do jednego rdzenia"
 "core %1" = "rdzeń %1"
+"Remove %1?" = "Usunąć %1?"
+"Delete scene" = "Usuń scenę"
+"Delete scene %1?" = "Usunąć scenę %1?"
+"Export..." = "Eksportuj..."
+"Import..." = "Importuj..."

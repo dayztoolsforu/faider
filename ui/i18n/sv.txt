@@ -507,3 +507,8 @@ countries: se fi
 "Save report..." = "Spara rapport..."
 "Pin to one core" = "Lås till en kärna"
 "core %1" = "kärna %1"
+"Remove %1?" = "Ta bort %1?"
+"Delete scene" = "Ta bort scen"
+"Delete scene %1?" = "Ta bort scenen %1?"
+"Export..." = "Exportera..."
+"Import..." = "Importera..."

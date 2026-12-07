@@ -507,3 +507,8 @@ countries: cn sg
 "Save report..." = "保存报告..."
 "Pin to one core" = "固定到一个核心"
 "core %1" = "核心 %1"
+"Remove %1?" = "移除 %1?"
+"Delete scene" = "删除场景"
+"Delete scene %1?" = "删除场景 %1?"
+"Export..." = "导出..."
+"Import..." = "导入..."

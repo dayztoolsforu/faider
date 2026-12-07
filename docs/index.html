@@ -827,7 +827,7 @@
 </ul>
 </section>
 <section class="chapter" id="scenes-and-recording"><header class="chapter-head"><span class="chapter-num">8</span><h2>Scenes and recording</h2></header>
-<p><strong>Scenes</strong> keep faders, mutes, sections in or out, and parameters. <strong>Save scene</strong> names one; <strong>Recall</strong> brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides.</p>
+<p><strong>Scenes</strong> keep faders, mutes, sections in or out, and parameters. <strong>Save scene</strong> names one; <strong>Recall</strong> brings it back at once or as a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides. Right-click <strong>Recall</strong> (or use Find) to delete the chosen scene.</p>
 <p><strong>Recording.</strong> A strip's <span class="key">R</span> writes its sound, after the fader, to a 32-bit float WAV in <code>Music\Faider</code>, named after the strip and the time. Any number of strips can record at once; <strong>Record all</strong> in Find (Ctrl+K) records every channel, bus and output, and <strong>Stop all recordings</strong> stops them.</p>
 <p><strong>Recording format</strong> in Settings &gt; General: WAV, FLAC, AIFF or OGG Vorbis, or with ffmpeg MP3, AAC (M4A), Opus or ALAC (M4A). Faider records WAV, then converts the file when the recording stops and removes the WAV. If that fails, the WAV is kept and a notice says why. ffmpeg isn't included: install it (for example <code>winget install ffmpeg</code>), then Faider finds it on the PATH, or use <strong>Pick...</strong> to choose <code>ffmpeg.exe</code>.</p>
 <p><strong>Instant replay.</strong> On a strip's menu, <strong>Instant replay</strong> keeps the last 30 s, 1, 2 or 5 minutes of that strip (one strip at a time), without writing anything until you ask. <strong>Save instant replay</strong> (on the same menu, in Find, or a hotkey) writes it to <code>Music\Faider</code> in the recording format. A recording can run on the same strip at the same time.</p>
@@ -1022,7 +1022,7 @@
 </tr>
 <tr>
 <td>Mix</td>
-<td>Save as, saved mixes, history</td>
+<td>Save as, saved mixes (Remove asks first), history; <strong>Export...</strong> writes the mix to a file anywhere and <strong>Import...</strong> opens one (the mix before is kept in history)</td>
 </tr>
 </tbody>
 </table></div>

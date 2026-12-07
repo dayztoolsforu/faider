@@ -507,3 +507,8 @@ countries: nl be
 "Save report..." = "Rapport opslaan..."
 "Pin to one core" = "Aan één kern vastzetten"
 "core %1" = "kern %1"
+"Remove %1?" = "%1 verwijderen?"
+"Delete scene" = "Scène verwijderen"
+"Delete scene %1?" = "Scène %1 verwijderen?"
+"Export..." = "Exporteren..."
+"Import..." = "Importeren..."

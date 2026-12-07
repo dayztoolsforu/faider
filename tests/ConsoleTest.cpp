@@ -238,6 +238,7 @@ void console() {
     // popout is asked for); the strips to its right move over to make room.
     std::unique_ptr<Component> popout;
     main.mixer().showPopout = [&](std::unique_ptr<Component> c, juce::Rectangle<int>) { popout = std::move(c); };
+    ui::answer = [](const String&) { return true; };  // (questions answered yes: nothing opens)
     CHECK(main.mixer().fxButton(voice) != nullptr && main.mixer().fxButton(voice)->getButtonText() == "FX");
     const int speakersWas = main.mixer().nodeBounds(speakers).getX();
     main.mixer().fxButton(voice)->onClick();
@@ -733,7 +734,7 @@ void console() {
             overlay.paint(g);
         }
         CHECK(shot.getPixelAt(overlay.getWidth() / 2, 3).getAlpha() > 0);
-        model.run(control::Json{{"cmd", "sceneDelete"}, {"name", "Live"}});
+        main.mixer().deleteScene("Live");  // (asked: yes)
         model.dispatchPendingMessages();
         CHECK(overlay.sceneKeys() == before);
     }
@@ -974,6 +975,17 @@ void console() {
         CHECK(model.node(voice)->value("name", "") == "Changed");
         model.rename(voice, "Voice");
         page.refresh();
+        // Export to a file, change the mix, import it back.
+        const File exported = folder.getChildFile("exported.json");
+        CHECK(page.exportTo(exported).isEmpty() && exported.existsAsFile());
+        model.rename(voice, "Elsewhere");
+        CHECK(page.importFrom(exported).isEmpty() && model.node(voice)->value("name", "") == "Voice");
+        CHECK(page.importFrom(folder.getChildFile("none.json")).isNotEmpty());
+        // Removing asks first: No keeps it, Yes removes it.
+        ui::answer = [](const String&) { return false; };
+        page.removeButton(0)->onClick();
+        CHECK(page.savedMixes() == 1);
+        ui::answer = [](const String&) { return true; };
         page.removeButton(0)->onClick();
         CHECK(page.savedMixes() == 0);
         page.setStore(nullptr);

@@ -512,3 +512,6 @@ countries: nl be
 "Delete scene %1?" = "Scène %1 verwijderen?"
 "Export..." = "Exporteren..."
 "Import..." = "Importeren..."
+"Edit" = "Bewerken"
+"Momentary" = "Alleen ingedrukt"
+"Not editable" = "Niet bewerkbaar"

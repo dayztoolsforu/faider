@@ -512,3 +512,6 @@ countries: tr
 "Delete scene %1?" = "%1 sahnesi silinsin mi?"
 "Export..." = "Dışa aktar..."
 "Import..." = "İçe aktar..."
+"Edit" = "Düzenle"
+"Momentary" = "Basılıyken"
+"Not editable" = "Düzenlenemez"

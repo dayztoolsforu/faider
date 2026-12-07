@@ -86,6 +86,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings > Mix: Export... and Import... (a mix as a file anywhere; the one before kept in
   history). Removing a saved mix or a macro asks first. Scenes can be deleted (right-click Recall,
   or Find), asked first.
+- Macros: rename (double-click the name; hotkeys, triggers and macros that run it follow), steps
+  reordered and edited in place, Momentary (mutes and volumes go back when the hotkey is let go),
+  and the macro's hotkey set on its own page. Protocol: `macroRename`, `macroRelease`,
+  `momentary` on `macroSet`.
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

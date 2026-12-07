@@ -4110,18 +4110,120 @@ const char* const kTriggerKinds[] = {"appStart", "appStop", "deviceOn", "deviceO
 
 struct MacrosView::Row : Component {
     Label text;
-    TextButton remove;
-    Row() {
+    TextButton remove, up, down, edit;
+    const bool moves;  // a step: Up, Down, Edit too
+    explicit Row(bool steps = false) : moves(steps) {
         remove.setButtonText(TRANS("Remove"));
+        up.setButtonText(String::fromUTF8("\xe2\x96\xb2"));
+        down.setButtonText(String::fromUTF8("\xe2\x96\xbc"));
+        edit.setButtonText(TRANS("Edit"));
         addAndMakeVisible(text);
         addAndMakeVisible(remove);
+        if (moves)
+            for (Component* c : std::initializer_list<Component*>{&up, &down, &edit}) addAndMakeVisible(c);
     }
     void resized() override {
         auto b = getLocalBounds();
         remove.setBounds(b.removeFromRight(80).reduced(0, 3));
+        if (moves) {
+            b.removeFromRight(6);
+            edit.setBounds(b.removeFromRight(60).reduced(0, 3));
+            b.removeFromRight(6);
+            down.setBounds(b.removeFromRight(30).reduced(0, 3));
+            b.removeFromRight(4);
+            up.setBounds(b.removeFromRight(30).reduced(0, 3));
+        }
         text.setBounds(b);
     }
 };
+
+// A step back in the boxes, to change it (Add becomes Save).
+void MacrosView::editStep(size_t i) {
+    const Json steps = stepsOf(selected_);
+    if (i >= steps.size()) return;
+    const Json& s = steps[i];
+    const std::string cmd = s.value("cmd", "");
+    std::string kind = s.contains("wait") ? "wait"
+                     : cmd == "sceneRecall" ? "scene"
+                     : cmd == "setMute"     ? (s.value("muted", false) ? "mute" : "unmute")
+                     : cmd == "setFader"    ? "volume"
+                     : cmd == "padTrigger"  ? "pad"
+                     : cmd == "record"      ? "record"
+                     : cmd == "recordStop"  ? "stop"
+                     : cmd == "macroRun"    ? "macro"
+                                            : "";
+    const auto at = std::find_if(std::begin(kStepKinds), std::end(kStepKinds), [&](const char* k) { return kind == k; });
+    if (at == std::end(kStepKinds)) return model_.report(TRANS("Not editable").toStdString());
+    stepKind_.setSelectedItemIndex(static_cast<int>(at - std::begin(kStepKinds)), dontSendNotification);
+    fillStepTargets();
+    const Json target = s.contains("node") ? s["node"] : s.contains("name") ? s["name"] : Json();
+    for (size_t t = 0; t < stepTargets_.size(); ++t)
+        if (stepTargets_[t] == target) stepTarget_.setSelectedItemIndex(static_cast<int>(t), dontSendNotification);
+    if (kind == "wait") stepValue_.setText(String(s["wait"].get<double>()), dontSendNotification);
+    else if (kind == "volume")
+        stepValue_.setText(String(roundToInt(control::Controller::dbToVolume(s.value("db", 0.0f)) * 100.0)), dontSendNotification);
+    else if (kind == "pad") stepValue_.setText(String(s.value("pad", 0) + 1), dontSendNotification);
+    else stepValue_.clear();
+    editing_ = static_cast<int>(i);
+    addStep_.setButtonText(TRANS("Save"));
+}
+
+void MacrosView::moveStep(size_t i, int by) {
+    Json steps = stepsOf(selected_);
+    const auto j = static_cast<std::ptrdiff_t>(i) + by;
+    if (i >= steps.size() || j < 0 || j >= static_cast<std::ptrdiff_t>(steps.size())) return;
+    std::swap(steps[i], steps[static_cast<size_t>(j)]);
+    editing_ = -1;
+    model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", steps}});
+    refresh();
+}
+
+int MacrosView::hotkeyIndex() const {
+    const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].value("action", "") == "macro" && list[i].value("macro", "") == selected_) return static_cast<int>(i);
+    return -1;
+}
+
+bool MacrosView::keyPressed(const KeyPress& key) {
+    if (!capturing_) return false;
+    capturing_ = false;
+    const int index = hotkeyIndex();
+    if (key == KeyPress::escapeKey) {
+    } else if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) {
+        if (index >= 0) model_.run(Json{{"cmd", "hotkeyRemove"}, {"index", index}});
+    } else if (!GlobalHotkeys::usable(key)) {
+        capturing_ = true;
+        model_.report(TRANS("Needs Ctrl, Alt or an F key").toStdString());
+        return true;
+    } else {
+        const String text = key.getTextDescription();
+        const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+        for (size_t i = 0; i < list.size(); ++i)
+            if (static_cast<int>(i) != index && String(list[i].value("key", "")).equalsIgnoreCase(text)) {
+                const std::string what = list[i].value("action", "") == "macro" ? list[i].value("macro", "") : list[i].value("action", "");
+                model_.report(TRANS("Same key as %1").replace("%1", String::fromUTF8(what.c_str())).toStdString());
+                refresh();
+                return true;
+            }
+        const Json h = {{"key", text.toStdString()}, {"action", "macro"}, {"macro", selected_}};
+        if (index >= 0) model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
+        else model_.run(Json{{"cmd", "hotkeyAdd"}, {"hotkey", h}});
+    }
+    shape_.clear();
+    refresh();
+    return true;
+}
+
+void MacrosView::focusLost(FocusChangeType) {
+    MessageManager::callAsync([self = SafePointer<MacrosView>(this)] {
+        if (self && self->capturing_ && !self->hasKeyboardFocus(true)) {
+            self->capturing_ = false;
+            self->shape_.clear();
+            self->refresh();
+        }
+    });
+}
 
 MacrosView::MacrosView(Model& model) : model_(model) {
     newName_.setTextToShowWhenEmpty(TRANS("Name"), colours::dim);
@@ -4150,6 +4252,27 @@ MacrosView::MacrosView(Model& model) : model_(model) {
         });
     };
     title_.setFont(Font(FontOptions(16.0f, Font::bold)));
+    title_.setEditable(false, true, false);  // double-click: rename
+    title_.onTextChange = [this] {
+        const std::string to = title_.getText().trim().toStdString();
+        if (selected_.empty() || to == selected_) return;
+        if (model_.run(Json{{"cmd", "macroRename"}, {"name", selected_}, {"to", to}}).empty()) selected_ = to;
+        shape_.clear();
+        refresh();
+    };
+    momentary_.setButtonText(TRANS("Momentary"));
+    momentary_.onClick = [this] {
+        if (selected_.empty()) return;
+        model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", stepsOf(selected_)}, {"momentary", momentary_.getToggleState()}});
+        refresh();
+    };
+    hotkey_.onClick = [this] {
+        capturing_ = !capturing_;
+        if (capturing_) grabKeyboardFocus();
+        shape_.clear();
+        refresh();
+    };
+    setWantsKeyboardFocus(true);
     for (auto [label, text] : {std::pair{&stepsTitle_, TRANS("Steps")}, {&triggersTitle_, TRANS("Runs when")}}) {
         label->setText(text.toUpperCase(), dontSendNotification);
         label->setFont(Font(FontOptions(11.0f, Font::bold)));
@@ -4180,7 +4303,10 @@ MacrosView::MacrosView(Model& model) : model_(model) {
         else if (kind == "stop") step = {{"cmd", "recordStop"}, {"node", target}};
         else step = {{"cmd", "macroRun"}, {"name", target}};
         Json steps = stepsOf(selected_);
-        steps.push_back(step);
+        if (editing_ >= 0 && static_cast<size_t>(editing_) < steps.size()) steps[static_cast<size_t>(editing_)] = step;
+        else steps.push_back(step);
+        editing_ = -1;
+        addStep_.setButtonText(TRANS("Add"));
         model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", steps}});
         refresh();
     };
@@ -4216,7 +4342,7 @@ MacrosView::MacrosView(Model& model) : model_(model) {
     }
     for (Component* c : std::initializer_list<Component*>{&newName_, &add_, &run_, &remove_, &title_, &stepsTitle_, &triggersTitle_, &empty_,
                                                           &stepKind_, &stepTarget_, &stepValue_, &addStep_, &trigKind_, &trigTarget_,
-                                                          &trigValue_, &addTrigger_})
+                                                          &trigValue_, &addTrigger_, &momentary_, &hotkey_})
         addAndMakeVisible(c);
     refresh();
     startTimer(400);
@@ -4313,6 +4439,9 @@ void MacrosView::fillTriggerTargets() {
 
 void MacrosView::select(const std::string& name) {
     selected_ = name;
+    editing_ = -1;
+    capturing_ = false;
+    addStep_.setButtonText(TRANS("Add"));
     shape_.clear();
     refresh();
 }
@@ -4325,7 +4454,8 @@ void MacrosView::refresh() {
         selected_.clear();
     if (selected_.empty() && !macros.empty()) selected_ = macros[0].value("name", "");
     const std::string shape = macros.dump() + triggers.dump() + selected_ + model_.graph()["nodes"].dump() +
-                              c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()).dump();
+                              c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()).dump() +
+                              c.handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array()).dump() + (capturing_ ? "k" : "");
     if (shape == shape_) return;
     shape_ = shape;
     list_.clear();
@@ -4342,13 +4472,27 @@ void MacrosView::refresh() {
     triggerIndex_.clear();
     title_.setText(String::fromUTF8(selected_.c_str()), dontSendNotification);
     if (!selected_.empty()) {
+        for (const Json& m : macros)
+            if (m.value("name", "") == selected_) momentary_.setToggleState(m.value("momentary", false), dontSendNotification);
+        const int hk = hotkeyIndex();
+        const Json keys = c.handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+        const std::string key = hk >= 0 ? keys[static_cast<size_t>(hk)].value("key", "") : "";
+        hotkey_.setButtonText(capturing_ ? TRANS("Press keys") : key.empty() ? TRANS("Set key") : String(key).toUpperCase());
+        hotkey_.setColour(TextButton::buttonColourId, capturing_ ? colours::accent.darker(0.3f) : colours::raised);
         const Json steps = stepsOf(selected_);
         for (size_t i = 0; i < steps.size(); ++i) {
-            auto row = std::make_unique<Row>();
+            auto row = std::make_unique<Row>(true);
             row->text.setText(String(static_cast<int>(i) + 1) + ".  " + describeStep(steps[i]), dontSendNotification);
+            row->up.setEnabled(i > 0);
+            row->down.setEnabled(i + 1 < steps.size());
+            row->up.onClick = [this, i] { moveStep(i, -1); };
+            row->down.onClick = [this, i] { moveStep(i, 1); };
+            row->edit.onClick = [this, i] { editStep(i); };
             row->remove.onClick = [this, i] {
                 Json now = stepsOf(selected_);
                 if (i < now.size()) now.erase(now.begin() + static_cast<std::ptrdiff_t>(i));
+                editing_ = -1;
+                addStep_.setButtonText(TRANS("Add"));
                 model_.run(Json{{"cmd", "macroSet"}, {"name", selected_}, {"steps", now}});
                 refresh();
             };
@@ -4370,7 +4514,7 @@ void MacrosView::refresh() {
     }
     const bool any = !selected_.empty();
     for (Component* comp : std::initializer_list<Component*>{&run_, &remove_, &title_, &stepsTitle_, &triggersTitle_, &stepKind_, &addStep_,
-                                                             &trigKind_, &addTrigger_})
+                                                             &trigKind_, &addTrigger_, &momentary_, &hotkey_})
         comp->setVisible(any);
     empty_.setVisible(!any);
     fillStepTargets();
@@ -4407,6 +4551,10 @@ void MacrosView::resized() {
     r.removeFromRight(6);
     run_.setBounds(r.removeFromRight(80));
     title_.setBounds(r);
+    r = line(b);
+    momentary_.setBounds(r.removeFromLeft(140));
+    r.removeFromLeft(6);
+    hotkey_.setBounds(r.removeFromLeft(180));
     b.removeFromTop(6);
     stepsTitle_.setBounds(line(b, 18));
     for (auto& s : steps_) s->setBounds(line(b));

@@ -512,3 +512,6 @@ countries: ko
 "Delete scene %1?" = "장면 %1을(를) 삭제할까요?"
 "Export..." = "내보내기..."
 "Import..." = "가져오기..."
+"Edit" = "편집"
+"Momentary" = "누르는 동안만"
+"Not editable" = "편집할 수 없음"

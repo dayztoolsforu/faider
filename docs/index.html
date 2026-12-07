@@ -881,7 +881,7 @@
 <p><strong>Talking while muted:</strong> if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>. Scripts get it as the <code>talkingMuted</code> event.</p>
 </section>
 <section class="chapter" id="macros-and-triggers"><header class="chapter-head"><span class="chapter-num">10</span><h2>Macros and triggers</h2></header>
-<p>A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings &gt; Macros: <strong>New</strong> names one; add its steps and what runs it.</p>
+<p>A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings &gt; Macros: <strong>New</strong> names one; add its steps and what runs it. Double-click the name to rename it (its hotkey, triggers and the macros that run it follow). Each step has up and down arrows to reorder it and <strong>Edit</strong> to change it (the boxes fill in and <strong>Add</strong> becomes <strong>Save</strong>). <strong>Momentary</strong>: while its hotkey is held the macro's mutes and volumes apply; let go, they go back (push to talk). The key button beside it sets the macro's hotkey (Delete clears it).</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings &gt; Macros: a macro&#x27;s steps, and what runs it"><img data-shot="images/macros.png" alt="Settings &gt; Macros: a macro&#x27;s steps, and what runs it" loading="lazy"></button><figcaption>Settings &gt; Macros: a macro&#x27;s steps, and what runs it</figcaption></figure></div>
 <div class="table-wrap"><table>
 <thead>
@@ -897,7 +897,7 @@
 </tr>
 <tr>
 <td>A hotkey</td>
-<td>Settings &gt; Hotkeys, action Macro</td>
+<td>Its key button on the Macros page, or Settings &gt; Hotkeys, action Macro</td>
 </tr>
 <tr>
 <td>OSC</td>
@@ -929,12 +929,12 @@
 </tr>
 </tbody>
 </table></div>
-<p>Removing a macro removes what runs it. Macros are kept with the mix.</p>
+<p>Removing a macro asks first, and removes what runs it. Macros are kept with the mix.</p>
 <h3 id="example-go-live-in-one-key">Example: Go live in one key</h3>
 <ol>
 <li>Settings &gt; Macros: type <em>Go live</em>, <strong>New</strong>.</li>
 <li>Steps: <strong>Scene</strong> Live, <strong>Unmute</strong> Voice, <strong>Wait</strong> 1, <strong>Record</strong> Stream.</li>
-<li>Settings &gt; Hotkeys: <strong>Add hotkey</strong>, press <span class="combo"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd></span>, action <strong>Macro</strong>, <em>Go live</em>.</li>
+<li>Click <strong>Set key</strong> and press <span class="combo"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd></span>.</li>
 </ol>
 </section>
 <section class="chapter" id="mix-and-history"><header class="chapter-head"><span class="chapter-num">11</span><h2>Mix and history</h2></header>
@@ -1297,7 +1297,7 @@ asyncio.run(main())
 </tr>
 <tr>
 <td>Macros</td>
-<td><code>macros</code>, <code>macroSet</code>, <code>macroRemove</code>, <code>macroRun</code>, <code>triggers</code>, <code>triggerAdd</code>, <code>triggerRemove</code></td>
+<td><code>macros</code>, <code>macroSet</code>, <code>macroRename</code>, <code>macroRemove</code>, <code>macroRun</code>, <code>macroRelease</code>, <code>triggers</code>, <code>triggerAdd</code>, <code>triggerRemove</code></td>
 </tr>
 <tr>
 <td>Ducking</td>

@@ -512,3 +512,6 @@ countries: ja
 "Delete scene %1?" = "シーン %1 を削除しますか?"
 "Export..." = "書き出し..."
 "Import..." = "読み込み..."
+"Edit" = "編集"
+"Momentary" = "押している間だけ"
+"Not editable" = "編集できません"

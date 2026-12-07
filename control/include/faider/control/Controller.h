@@ -19,7 +19,10 @@
 //       held), "cut" (off while held), "scene", "pad", "macro" (macro: its name), "overlay", "mini" (the last
 //       two: the console's)
 //   {"cmd":"macros"} / {"cmd":"macroSet","name":N,"steps":[S,...]} / {"cmd":"macroRemove","name":N}
-//       / {"cmd":"macroRun","name":N}: S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
+//       / {"cmd":"macroRun","name":N} / {"cmd":"macroRelease","name":N} / {"cmd":"macroRename","name":N,"to":M}
+//       (its triggers, hotkeys and the macros that run it follow); macroSet takes "momentary":B (kept
+//       if left out): a momentary macro's mutes and faders go back as they were on release (a
+//       hotkey let go). S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
 //       the steps run in turn (a wait holds the rest), each checked as it runs; a macro may run
 //       another, 8 deep at most. Also: OSC /faider/macro/<name>, the hotkey action "macro".
 //   {"cmd":"triggers"} / {"cmd":"triggerAdd","trigger":T} / {"cmd":"triggerRemove","index":I}
@@ -301,6 +304,8 @@ private:
     static Json duckJson(const Duck& d);
     void runDucks();
     std::map<std::string, Json> macros_;  // name -> steps
+    std::set<std::string> momentary_;     // macros undone on release (hotkey let go, macroRelease)
+    std::map<std::string, Json> undoOnRelease_;  // a momentary macro pressed: the commands that undo it
     std::vector<Json> triggers_;
     std::vector<TriggerState> triggerStates_;  // (one per trigger)
     std::vector<MacroRun> runs_;

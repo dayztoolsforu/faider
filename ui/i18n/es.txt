@@ -512,3 +512,6 @@ countries: es mx ar co cl pe
 "Delete scene %1?" = "¿Eliminar la escena %1?"
 "Export..." = "Exportar..."
 "Import..." = "Importar..."
+"Edit" = "Editar"
+"Momentary" = "Momentáneo"
+"Not editable" = "No editable"

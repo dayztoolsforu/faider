@@ -512,3 +512,6 @@ countries: se fi
 "Delete scene %1?" = "Ta bort scenen %1?"
 "Export..." = "Exportera..."
 "Import..." = "Importera..."
+"Edit" = "Redigera"
+"Momentary" = "Bara medan nedtryckt"
+"Not editable" = "Kan inte redigeras"

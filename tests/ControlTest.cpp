@@ -610,6 +610,45 @@ void macros() {
     ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
     ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
     CHECK(!e.muted(voice));
+    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 0}});
+    CHECK(!e.muted(voice));  // (not momentary: stays)
+    // Momentary: held, its mute and fader; let go, both back.
+    ok(c, {{"cmd", "macroSet"}, {"name", "Talk"}, {"momentary", true},
+           {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}, {{"cmd", "setFader"}, {"node", 10}, {"db", -3.0}}}}});
+    CHECK(c.handle(Json{{"cmd", "macros"}})["macros"][2]["momentary"] == true);
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -10.0}});
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "macro"}, {"macro", "Talk"}}}});
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 1}});
+    CHECK(!e.muted(voice) && std::fabs(e.fader(voice) + 3.0f) < 1e-4f);
+    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 1}});
+    CHECK(e.muted(voice) && std::fabs(e.fader(voice) + 10.0f) < 1e-4f);
+    // Kept in a session; leaving momentary out keeps it.
+    ok(c, {{"cmd", "macroSet"}, {"name", "Talk"}, {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}}}});
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller again(e2);
+        ok(again, kGraph);
+        ok(again, {{"cmd", "loadSession"}, {"session", c.session()}});
+        CHECK(again.handle(Json{{"cmd", "macros"}})["macros"][2]["momentary"] == true);
+    }
+    // Renamed: its hotkey, triggers and the macros that run it follow.
+    ok(c, {{"cmd", "macroSet"}, {"name", "Both"}, {"steps", {{{"cmd", "macroRun"}, {"name", "Talk"}}}}});
+    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "steamvrStart"}, {"macro", "Talk"}}}});
+    CHECK(c.handle(Json{{"cmd", "macroRename"}, {"name", "Talk"}, {"to", "Go live"}})["ok"] == false);  // (taken)
+    ok(c, {{"cmd", "macroRename"}, {"name", "Talk"}, {"to", "Push to talk"}});
+    CHECK(c.handle(Json{{"cmd", "hotkeys"}})["hotkeys"][1]["macro"] == "Push to talk");
+    CHECK(c.handle(Json{{"cmd", "triggers"}})["triggers"][0]["macro"] == "Push to talk");
+    bool runsIt = false, momentary = false;
+    const Json renamed = c.handle(Json{{"cmd", "macros"}});
+    for (const Json& m : renamed["macros"]) {
+        if (m["name"] == "Both") runsIt = m["steps"][0]["name"] == "Push to talk";
+        if (m["name"] == "Push to talk") momentary = m["momentary"] == true;
+    }
+    CHECK(runsIt && momentary);
+    ok(c, {{"cmd", "macroRemove"}, {"name", "Both"}});
+    ok(c, {{"cmd", "macroRemove"}, {"name", "Push to talk"}});
+    ok(c, {{"cmd", "hotkeyRemove"}, {"index", 1}});
     // Triggers, checked.
     CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "time"}, {"macro", "Go live"}, {"at", "25:00"}}}})["ok"] == false);
     CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "explode"}, {"macro", "Go live"}}}})["ok"] == false);

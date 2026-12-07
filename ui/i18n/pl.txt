@@ -512,3 +512,6 @@ countries: pl
 "Delete scene %1?" = "Usunąć scenę %1?"
 "Export..." = "Eksportuj..."
 "Import..." = "Importuj..."
+"Edit" = "Edytuj"
+"Momentary" = "Chwilowy"
+"Not editable" = "Nie do edycji"

@@ -512,3 +512,6 @@ countries: br pt
 "Delete scene %1?" = "Excluir a cena %1?"
 "Export..." = "Exportar..."
 "Import..." = "Importar..."
+"Edit" = "Editar"
+"Momentary" = "Momentâneo"
+"Not editable" = "Não editável"

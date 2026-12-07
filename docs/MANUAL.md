@@ -246,14 +246,14 @@ While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mute
 
 ## Macros and triggers
 
-A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names one; add its steps and what runs it.
+A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names one; add its steps and what runs it. Double-click the name to rename it (its hotkey, triggers and the macros that run it follow). Each step has up and down arrows to reorder it and **Edit** to change it (the boxes fill in and **Add** becomes **Save**). **Momentary**: while its hotkey is held the macro's mutes and volumes apply; let go, they go back (push to talk). The key button beside it sets the macro's hotkey (Delete clears it).
 
 ![Settings > Macros: a macro's steps, and what runs it](images/macros.png)
 
 | Runs it | When |
 |---|---|
 | Run | The button on the page |
-| A hotkey | Settings > Hotkeys, action Macro |
+| A hotkey | Its key button on the Macros page, or Settings > Hotkeys, action Macro |
 | OSC | `/faider/macro/<name>` |
 | App starts / closes | A program, such as `Discord.exe`, starting or closing |
 | Device connects / disconnects | A device whose name contains the text |
@@ -262,13 +262,13 @@ A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, 
 | Scene recalled | A scene being recalled |
 | SteamVR starts / stops | SteamVR starting or closing |
 
-Removing a macro removes what runs it. Macros are kept with the mix.
+Removing a macro asks first, and removes what runs it. Macros are kept with the mix.
 
 ### Example: Go live in one key
 
 1. Settings > Macros: type *Go live*, **New**.
 2. Steps: **Scene** Live, **Unmute** Voice, **Wait** 1, **Record** Stream.
-3. Settings > Hotkeys: **Add hotkey**, press **Ctrl+Alt+L**, action **Macro**, *Go live*.
+3. Click **Set key** and press **Ctrl+Alt+L**.
 
 ## Mix and history
 
@@ -466,7 +466,7 @@ That `apply` succeeds whole or changes nothing.
 | Recording | `record`, `recordStop`, `recordings`, `recordAll`, `recordAllStop`, `replayArm`, `replayDisarm`, `replay`, `replaySave`, `replayToPad` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padRelease`, `padOptions`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
 | Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
-| Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
+| Macros | `macros`, `macroSet`, `macroRename`, `macroRemove`, `macroRun`, `macroRelease`, `triggers`, `triggerAdd`, `triggerRemove` |
 | Ducking | `ducks`, `duckAdd`, `duckRemove` |
 | App rules | `appRules`, `appRuleAdd`, `appRuleRemove` |
 | MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiClear`, `midiDevices` |

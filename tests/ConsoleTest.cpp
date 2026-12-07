@@ -917,6 +917,33 @@ void console() {
         model.setMute(voice, true);
         page.runButton().onClick();
         CHECK(!engine.muted(graph::NodeId{voice}));
+        // Reorder: the volume first, then back.
+        page.moveStep(2, -1);
+        CHECK(page.stepText(1) == "2.  Volume Voice 50%" && page.stepText(2) == "3.  Wait 2.0 s");
+        page.moveStep(1, 1);
+        CHECK(page.stepText(2) == "3.  Volume Voice 50%");
+        page.moveStep(0, -1);  // (the first can't go up)
+        CHECK(page.stepText(0) == "1.  Unmute Voice");
+        // Edit: back in the boxes, saved in place.
+        page.editStep(2);
+        CHECK(page.stepValueBox().getText() == "50" && page.addStepButton().getButtonText() == "Save");
+        page.stepValueBox().setText("25", dontSendNotification);
+        page.addStepButton().onClick();
+        CHECK(page.steps() == 3 && page.stepText(2) == "3.  Volume Voice 25%" && page.addStepButton().getButtonText() == "Add");
+        // Momentary, a hotkey, a new name.
+        page.momentaryButton().setToggleState(true, dontSendNotification);
+        page.momentaryButton().onClick();
+        CHECK(controller.handle(control::Json{{"cmd", "macros"}})["macros"][0]["momentary"] == true);
+        page.hotkeyButton().onClick();
+        CHECK(page.hotkeyButton().getButtonText() == "Press keys");
+        page.keyPressed(KeyPress('m', ModifierKeys::ctrlModifier | ModifierKeys::altModifier, 0));
+        auto keys = controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
+        CHECK(!keys.empty() && keys.back()["macro"] == "Go live" && page.hotkeyButton().getButtonText() != "Press keys");
+        page.titleLabel().setText("On air", sendNotificationSync);
+        CHECK(page.selected() == "On air" && controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"].back()["macro"] == "On air");
+        page.hotkeyButton().onClick();
+        page.keyPressed(KeyPress(KeyPress::deleteKey));
+        CHECK(controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"].size() == keys.size() - 1);
         page.removeStepButton(1)->onClick();
         page.removeTriggerButton(0)->onClick();
         CHECK(page.steps() == 2 && page.triggers() == 1 && page.triggerText(0).startsWith("Goes silent"));

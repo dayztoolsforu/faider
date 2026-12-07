@@ -675,7 +675,7 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "cut") return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", press}});
             if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
             if (h.action == "pad") return handle(Json{{"cmd", press ? "padTrigger" : "padRelease"}, {"node", h.node}, {"pad", h.pad}});
-            if (h.action == "macro" && press) return handle(Json{{"cmd", "macroRun"}, {"name", h.macro}});
+            if (h.action == "macro") return handle(Json{{"cmd", press ? "macroRun" : "macroRelease"}, {"name", h.macro}});
             if (h.action == "replay" && press) return handle(Json{{"cmd", "replaySave"}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
         } else if (cmd == "setSolo" || cmd == "setActive" || cmd == "setSpacer") {
@@ -847,16 +847,52 @@ Json Controller::handleOne(const Json& request) {
             emit({{"event", "combinators"}});
         } else if (cmd == "macros") {
             Json list = Json::array();
-            for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}});
+            for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}, {"momentary", momentary_.count(name) > 0}});
             reply["macros"] = list;
         } else if (cmd == "macroSet") {
             const auto name = field<std::string>(request, "name");
             if (name.empty() || name.size() > 64) return fail("a macro's name is 1..64 characters");
             macros_[name] = macroStepsOf(request.at("steps"));
+            if (request.contains("momentary")) {
+                if (field<bool>(request, "momentary")) momentary_.insert(name);
+                else momentary_.erase(name);
+            }
             emit({{"event", "macros"}});
+        } else if (cmd == "macroRename") {
+            const auto name = field<std::string>(request, "name");
+            const auto to = field<std::string>(request, "to");
+            if (!macros_.count(name)) return fail("no macro called " + name);
+            if (to.empty() || to.size() > 64) return fail("a macro's name is 1..64 characters");
+            if (to == name) return Json{{"ok", true}};
+            if (macros_.count(to)) return fail("there is a macro called " + to);
+            macros_[to] = std::move(macros_[name]);
+            macros_.erase(name);
+            if (momentary_.erase(name)) momentary_.insert(to);
+            undoOnRelease_.erase(name);
+            for (Json& t : triggers_)
+                if (t.value("macro", "") == name) t["macro"] = to;
+            for (Hotkey& h : hotkeys_)
+                if (h.action == "macro" && h.macro == name) h.macro = to;
+            for (auto& [other, steps] : macros_)
+                for (Json& s : steps)
+                    if (s.value("cmd", "") == "macroRun" && s.value("name", "") == name) s["name"] = to;
+            for (MacroRun& run : runs_)
+                if (run.name == name) run.name = to;
+            emit({{"event", "macros"}});
+            emit({{"event", "hotkeys"}});
+        } else if (cmd == "macroRelease") {
+            const auto name = field<std::string>(request, "name");
+            auto it = undoOnRelease_.find(name);
+            if (it == undoOnRelease_.end()) return Json{{"ok", true}};  // (not momentary, or not pressed)
+            const Json undo = std::move(it->second);
+            undoOnRelease_.erase(it);
+            std::erase_if(runs_, [&](const MacroRun& run) { return run.name == name; });  // (its waits end too)
+            for (const Json& c : undo) handle(c);
         } else if (cmd == "macroRemove") {
             const auto name = field<std::string>(request, "name");
             if (!macros_.erase(name)) return fail("no macro called " + name);
+            momentary_.erase(name);
+            undoOnRelease_.erase(name);
             for (size_t i = triggers_.size(); i-- > 0;)  // (its triggers go with it)
                 if (triggers_[i].value("macro", "") == name) {
                     triggers_.erase(triggers_.begin() + static_cast<std::ptrdiff_t>(i));
@@ -1763,6 +1799,20 @@ Json Controller::triggerOf(const Json& j) const {
 std::string Controller::startMacro(const std::string& name) {
     if (!macros_.count(name)) return "no macro called " + name;
     if (macroDepth_ >= 8) return "macros run within each other too deep";
+    if (momentary_.count(name) && !undoOnRelease_.count(name)) {
+        // How its mutes and faders are now, to put back on release (first press only).
+        Json undo = Json::array();
+        std::set<std::pair<std::string, uint32_t>> seen;
+        for (const Json& s : macros_[name]) {
+            const std::string c = s.value("cmd", "");
+            if ((c != "setMute" && c != "setFader") || !s.contains("node") || !s["node"].is_number_integer() || s["node"].get<int64_t>() < 0) continue;
+            const auto node = static_cast<uint32_t>(s["node"].get<int64_t>());
+            if (!engine_.graph().find(NodeId{node}) ||!seen.insert({c, node}).second) continue;
+            if (c == "setMute") undo.push_back({{"cmd", "setMute"}, {"node", node}, {"muted", engine_.muted(NodeId{node})}});
+            else undo.push_back({{"cmd", "setFader"}, {"node", node}, {"db", engine_.fader(NodeId{node})}});
+        }
+        undoOnRelease_[name] = undo;
+    }
     runs_.push_back({name, 0, {}, macroDepth_});
     emit({{"event", "macro"}, {"name", name}});
     return {};
@@ -2416,6 +2466,7 @@ Json Controller::session() const {
     Json macros = Json::object();
     for (const auto& [name, steps] : macros_) macros[name] = steps;
     s["macros"] = macros;
+    s["macroMomentary"] = Json(std::vector<std::string>(momentary_.begin(), momentary_.end()));
     s["triggers"] = Json(triggers_);
     Json ducks = Json::array();
     for (const auto& d : ducks_) ducks.push_back(duckJson(d));
@@ -2504,6 +2555,10 @@ std::string Controller::loadSession(const Json& s) {
             } catch (const std::exception&) {
             }
         }
+        momentary_.clear();
+        undoOnRelease_.clear();
+        for (const Json& n : s.value("macroMomentary", Json::array()))
+            if (n.is_string() && macros_.count(n.get<std::string>())) momentary_.insert(n.get<std::string>());
         ducks_.clear();
         for (const Json& j : s.value("ducks", Json::array())) {
             try {

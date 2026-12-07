@@ -711,6 +711,12 @@ public:
     size_t triggers() const { return triggerRows_.size(); }
     juce::String triggerText(size_t i) const;
     juce::Button* removeTriggerButton(size_t i);
+    juce::Label& titleLabel() { return title_; }  // double-click: rename
+    juce::ToggleButton& momentaryButton() { return momentary_; }
+    juce::Button& hotkeyButton() { return hotkey_; }
+    void editStep(size_t i);           // back in the boxes; Add becomes Save
+    void moveStep(size_t i, int by);   // up (-1) or down (1)
+    bool keyPressed(const juce::KeyPress& key) override;  // the hotkey, while capturing
 
 private:
     struct Row;
@@ -720,6 +726,12 @@ private:
     void visibilityChanged() override {
         if (isShowing()) refresh();
     }
+    void focusLost(FocusChangeType) override;
+    int hotkeyIndex() const;  // the selected macro's hotkey in the controller's list, or -1
+    int editing_ = -1;        // the step being changed
+    bool capturing_ = false;
+    juce::ToggleButton momentary_;
+    juce::TextButton hotkey_;
     void fillStepTargets();
     void fillTriggerTargets();
     Json stepsOf(const std::string& name);

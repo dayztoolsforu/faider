@@ -512,3 +512,6 @@ countries: cn sg
 "Delete scene %1?" = "删除场景 %1?"
 "Export..." = "导出..."
 "Import..." = "导入..."
+"Edit" = "编辑"
+"Momentary" = "按住生效"
+"Not editable" = "无法编辑"

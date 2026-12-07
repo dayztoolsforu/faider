@@ -512,3 +512,6 @@ countries: fr be ca ch
 "Delete scene %1?" = "Supprimer la scène %1 ?"
 "Export..." = "Exporter..."
 "Import..." = "Importer..."
+"Edit" = "Modifier"
+"Momentary" = "Momentané"
+"Not editable" = "Non modifiable"

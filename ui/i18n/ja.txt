@@ -503,3 +503,7 @@ countries: ja
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDIマップ: コントロールをクリック。右クリック: 消去。Esc: 完了"
 "Same key as %1" = "%1 と同じキー"
 "In Faider" = "Faider 内"
+"Problem report" = "問題レポート"
+"Save report..." = "レポートを保存..."
+"Pin to one core" = "1 コアに固定"
+"core %1" = "コア %1"

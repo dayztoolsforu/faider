@@ -503,3 +503,7 @@ countries: pl
 "MIDI map: click a control. Right-click: clear. Esc: done" = "Mapa MIDI: kliknij kontrolkę. Prawy przycisk: wyczyść. Esc: gotowe"
 "Same key as %1" = "Ten sam klawisz co %1"
 "In Faider" = "W Faider"
+"Problem report" = "Raport problemu"
+"Save report..." = "Zapisz raport..."
+"Pin to one core" = "Przypnij do jednego rdzenia"
+"core %1" = "rdzeń %1"

@@ -275,7 +275,8 @@ public:
         if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
         oscPort_ = ui::settings::getInt("oscPort", 7291);
         oscNetwork_ = ui::settings::getInt("oscNetwork", 0) != 0;
-        if (osc_.start(static_cast<uint16_t>(oscPort_), error, oscNetwork_)) info += "  |  OSC " + std::to_string(oscPort_);
+        oscOn_ = ui::settings::getInt("oscOn", 1) != 0;
+        if (oscOn_ && osc_.start(static_cast<uint16_t>(oscPort_), error, oscNetwork_)) info += "  |  OSC " + std::to_string(oscPort_);
 
         openMidi();
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
@@ -326,8 +327,26 @@ public:
         content->setAudioSystem(&audio_);
         content->mix().setStore(&store_);
         content->automation().oscNetwork = [this] { return oscNetwork_; };
+        content->automation().oscOn = [this] { return oscOn_; };
+        content->automation().setOscOn = [this](bool on) -> std::string {
+            osc_.stop();
+            if (on) {
+                std::string why;
+                if (!osc_.start(static_cast<uint16_t>(oscPort_), why, oscNetwork_)) return why;
+            }
+            oscOn_ = on;
+            ui::settings::set("oscOn", on ? 1 : 0);
+            log_.add(on ? "OSC: on" : "OSC: off");
+            return {};
+        };
+        content->settings().restartNow = audio_.restartNow;
         content->automation().setOscNetwork = [this](bool on) -> std::string {
             // The same port, for this PC only or for other devices too (Windows may ask to allow it).
+            if (!oscOn_) {  // (off: kept for when it's on again)
+                oscNetwork_ = on;
+                ui::settings::set("oscNetwork", on ? 1 : 0);
+                return {};
+            }
             osc_.stop();
             std::string why;
             if (!osc_.start(static_cast<uint16_t>(oscPort_), why, on)) {
@@ -343,6 +362,11 @@ public:
         content->automation().oscPort = [this] { return oscPort_; };
         content->automation().setOscPort = [this](int port) -> std::string {
             // Listening on the new port, or (if it can't) on the old one again.
+            if (!oscOn_) {
+                oscPort_ = port;
+                ui::settings::set("oscPort", port);
+                return {};
+            }
             osc_.stop();
             std::string why;
             if (!osc_.start(static_cast<uint16_t>(port), why, oscNetwork_)) {
@@ -700,6 +724,7 @@ private:
     std::atomic<bool> appsStop_{false};
     control::Json appsNow_ = control::Json::array();
     bool oscNetwork_ = false;
+    bool oscOn_ = true;  // OSC listening at all (Settings > Automation)
 };
 
 }  // namespace

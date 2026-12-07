@@ -503,3 +503,7 @@ countries: se fi
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-mappning: klicka på en kontroll. Högerklick: rensa. Esc: klar"
 "Same key as %1" = "Samma tangent som %1"
 "In Faider" = "I Faider"
+"Problem report" = "Problemrapport"
+"Save report..." = "Spara rapport..."
+"Pin to one core" = "Lås till en kärna"
+"core %1" = "kärna %1"

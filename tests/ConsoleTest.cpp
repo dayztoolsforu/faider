@@ -473,6 +473,21 @@ void console() {
         CHECK(!windows::startup::enabled(L"Faider ConsoleTest"));
         s.showBoost();
         CHECK(s.boostLabel().getText().isNotEmpty());
+        // Pin to one core: kept for the next Boost.
+        s.pinButton().setToggleState(true, dontSendNotification);
+        s.pinButton().onClick();
+        CHECK(ui::settings::getInt("boostPin", 0) == 1);
+        s.pinButton().setToggleState(false, dontSendNotification);
+        s.pinButton().onClick();
+        CHECK(ui::settings::getInt("boostPin", 1) == 0);
+        // A problem report: versions and the settings, zipped.
+        {
+            const File zip = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-report-test.zip");
+            CHECK(ui::SettingsView::saveReport(zip).isEmpty());
+            ZipFile z(zip);
+            CHECK(z.getEntry("versions.txt") != nullptr);
+            zip.deleteFile();
+        }
     }
 
     // Mix-minus: opened from an output's menu with it as the main mix; a strip's Minus and a stem
@@ -793,6 +808,19 @@ void console() {
         page.networkToggle().setToggleState(false, dontSendNotification);
         page.networkToggle().onClick();
         CHECK(!network);
+        // OSC off and on again.
+        bool oscOn = true;
+        page.oscOn = [&] { return oscOn; };
+        page.setOscOn = [&](bool on) -> std::string {
+            oscOn = on;
+            return {};
+        };
+        page.oscOnToggle().setToggleState(false, dontSendNotification);
+        page.oscOnToggle().onClick();
+        CHECK(!oscOn && !page.oscOnToggle().getToggleState());
+        page.oscOnToggle().setToggleState(true, dontSendNotification);
+        page.oscOnToggle().onClick();
+        CHECK(oscOn);
         page.portBox().setText("9000", dontSendNotification);
         page.applyPortButton().onClick();
         CHECK(port == 9000);

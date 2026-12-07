@@ -3817,6 +3817,14 @@ AutomationView::AutomationView(Model& model) : model_(model) {
         if (const std::string why = setOscPort(p); !why.empty()) model_.report(why);
         refresh();
     };
+    oscOn_.setButtonText(TRANS("On"));
+    oscOn_.setToggleState(true, dontSendNotification);
+    oscOn_.onClick = [this] {
+        if (!setOscOn) return;
+        if (const std::string why = setOscOn(oscOn_.getToggleState()); !why.empty()) model_.report(why);
+        refresh();
+    };
+    addAndMakeVisible(oscOn_);
     network_.setButtonText(TRANS("From other devices"));
     network_.onClick = [this] {
         if (!setOscNetwork) return;
@@ -3906,7 +3914,8 @@ void AutomationView::refresh() {
     auto& c = model_.controller();
     if (oscPort && !port_.hasKeyboardFocus(false)) port_.setText(String(oscPort()), dontSendNotification);
     if (oscNetwork) network_.setToggleState(oscNetwork(), dontSendNotification);
-    address_.setVisible(network_.getToggleState());
+    if (oscOn) oscOn_.setToggleState(oscOn(), dontSendNotification);
+    address_.setVisible(network_.getToggleState() && oscOn_.getToggleState());
     const Json targets = c.handle(Json{{"cmd", "oscTargets"}}).value("targets", Json::array());
     const Json rules = c.handle(Json{{"cmd", "obsRules"}});
     const Json scenes = c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
@@ -4009,6 +4018,7 @@ void AutomationView::resized() {
     // OSC
     oscTitle_.setBounds(line(left, 24));
     auto r = line(left);
+    oscOn_.setBounds(r.removeFromLeft(70));
     portLabel_.setBounds(r.removeFromLeft(50));
     port_.setBounds(r.removeFromLeft(90));
     r.removeFromLeft(8);
@@ -5230,7 +5240,29 @@ SettingsView::SettingsView() {
         if (i < 0) return;
         language::choose(language::all()[static_cast<size_t>(i)].code);
         note_.setText(TRANS("Applies after restart"), dontSendNotification);
+        restart_.setVisible(restartNow != nullptr);
     };
+    restart_.setButtonText(TRANS("Restart now"));
+    restart_.onClick = [this] {
+        if (restartNow) restartNow();
+    };
+    addChildComponent(restart_);
+    reportLabel_.setText(TRANS("Problem report"), dontSendNotification);
+    reportState_.setColour(Label::textColourId, colours::dim);
+    report_.setButtonText(TRANS("Save report..."));
+    report_.onClick = [this] {
+        const File where = File::getSpecialLocation(File::userDesktopDirectory).getChildFile("Faider report.zip");
+        chooser_ = std::make_unique<FileChooser>(TRANS("Save report..."), where, "*.zip");
+        chooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                              [this](const FileChooser& fc) {
+                                  if (fc.getResult() == File()) return;
+                                  const File zip = fc.getResult().withFileExtension("zip");
+                                  const String error = saveReport(zip);
+                                  reportState_.setText(error.isEmpty() ? zip.getFullPathName() : error, dontSendNotification);
+                                  if (error.isEmpty()) zip.revealToUser();
+                              });
+    };
+    for (Component* c : std::initializer_list<Component*>{&reportLabel_, &report_, &reportState_}) addAndMakeVisible(c);
     warnMuted_.setButtonText(TRANS("Warn when talking while muted"));
     warnMuted_.setToggleState(settings::getInt("warnMutedTalk", 1) != 0, dontSendNotification);
     warnMuted_.onClick = [this] { settings::set("warnMutedTalk", warnMuted_.getToggleState() ? 1 : 0); };
@@ -5275,7 +5307,7 @@ SettingsView::SettingsView() {
             settings::set("boostWanted", back ? 0 : 1);
             boostState_.setText(TRANS("Waiting for Windows..."), dontSendNotification);
             void* owner = getPeer() ? getPeer()->getNativeHandle() : nullptr;
-            windows::boost::start(back, false, owner, [safe = SafePointer<SettingsView>(this), back](int code) {
+            windows::boost::start(back, settings::getInt("boostPin", 0) != 0, owner, [safe = SafePointer<SettingsView>(this), back](int code) {
                 MessageManager::callAsync([safe, back, code] {
                     if (!safe) return;
                     safe->showBoost();
@@ -5285,14 +5317,43 @@ SettingsView::SettingsView() {
             });
         };
     }
-    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &steamVr_, &boostLabel_, &boostState_, &boost_, &unboost_})
+    pin_.setButtonText(TRANS("Pin to one core"));
+    pin_.setToggleState(settings::getInt("boostPin", 0) != 0, dontSendNotification);
+    pin_.onClick = [this] { settings::set("boostPin", pin_.getToggleState() ? 1 : 0); };  // (from the next Boost)
+    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &steamVr_, &boostLabel_, &boostState_, &boost_, &unboost_, &pin_})
         addAndMakeVisible(c);
     showBoost();
 }
 
+String SettingsView::saveReport(const File& zip) {
+    const File folder = settings::where().getParentDirectory();
+    ZipFile::Builder builder;
+    auto newest = [](const File& dir, const String& pattern, int count) {
+        Array<File> files = dir.findChildFiles(File::findFiles, false, pattern);
+        std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+        files.removeRange(count, files.size());
+        return files;
+    };
+    for (const File& f : newest(folder.getChildFile("logs"), "*", 3)) builder.addFile(f, 9, "logs/" + f.getFileName());
+    for (const File& f : newest(folder.getChildFile("crashes"), "*", 1)) builder.addFile(f, 9, "crashes/" + f.getFileName());
+    if (settings::where().existsAsFile()) builder.addFile(settings::where(), 9, settings::where().getFileName());
+    const String versions = "Faider " + String(FAIDER_VERSION) + "\n" + SystemStats::getOperatingSystemName() + "\n" +
+                            SystemStats::getCpuModel() + ", " + String(SystemStats::getNumCpus()) + " threads, " +
+                            String(SystemStats::getMemorySizeInMegabytes()) + " MB\n";
+    MemoryBlock text(versions.toRawUTF8(), versions.getNumBytesAsUTF8());
+    builder.addEntry(new MemoryInputStream(text, true), 9, "versions.txt", Time::getCurrentTime());
+    zip.deleteFile();
+    FileOutputStream out(zip);
+    if (out.failedToOpen()) return TRANS("Not saved") + ": " + out.getStatus().getErrorMessage();
+    if (!builder.writeToStream(out, nullptr)) return TRANS("Not saved");
+    out.flush();
+    return out.getStatus().wasOk() ? String() : TRANS("Not saved") + ": " + out.getStatus().getErrorMessage();
+}
+
 void SettingsView::showBoost() {
     const auto s = windows::boost::read();
-    const String state = s.pid == 0 ? TRANS("Not running") : TRANS("Priority: %1").replace("%1", TRANS(windows::boost::priorityName(s.priority)));
+    String state = s.pid == 0 ? TRANS("Not running") : TRANS("Priority: %1").replace("%1", TRANS(windows::boost::priorityName(s.priority)));
+    if (s.pinnedCore >= 0) state += ", " + TRANS("core %1").replace("%1", String(s.pinnedCore));
     boostState_.setText(state, dontSendNotification);
     boost_.setEnabled(!windows::boost::isBoosted(s.priority));
     unboost_.setEnabled(s.priority != windows::boost::Priority::normal || s.pinnedCore >= 0);
@@ -5307,6 +5368,8 @@ void SettingsView::resized() {
     auto row = b.removeFromTop(30);
     languageLabel_.setBounds(row.removeFromLeft(160));
     language_.setBounds(row.removeFromLeft(240));
+    row.removeFromLeft(12);
+    restart_.setBounds(row.removeFromLeft(130));
     note_.setBounds(b.removeFromTop(30));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
@@ -5335,6 +5398,7 @@ void SettingsView::resized() {
     row.removeFromLeft(8);
     unboost_.setBounds(row.removeFromLeft(140));
     row.removeFromLeft(12);
+    pin_.setBounds(row.removeFromLeft(170));
     boostState_.setBounds(row);
     b.removeFromTop(12);
     row = b.removeFromTop(30);
@@ -5355,6 +5419,12 @@ void SettingsView::resized() {
     row.removeFromLeft(12);
     download_.setBounds(row.removeFromRight(110));
     updateState_.setBounds(row.withTrimmedRight(8));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    reportLabel_.setBounds(row.removeFromLeft(160));
+    report_.setBounds(row.removeFromLeft(140));
+    row.removeFromLeft(12);
+    reportState_.setBounds(row);
 }
 
 void SettingsView::checkUpdates(bool quiet) {

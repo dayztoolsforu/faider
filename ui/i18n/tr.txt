@@ -503,3 +503,7 @@ countries: tr
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI eşleme: bir kontrole tıklayın. Sağ tık: temizle. Esc: bitti"
 "Same key as %1" = "%1 ile aynı tuş"
 "In Faider" = "Faider içinde"
+"Problem report" = "Sorun raporu"
+"Save report..." = "Raporu kaydet..."
+"Pin to one core" = "Tek çekirdeğe sabitle"
+"core %1" = "çekirdek %1"

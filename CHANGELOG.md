@@ -79,6 +79,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings > Hotkeys: Delete or Backspace while choosing a key leaves the row with none; leaving
   the page cancels choosing; two hotkeys with one key say so (Same key as); the console's own
   keys listed under them (In Faider).
+- Settings > General: Restart now after choosing a language; Pin to one core for Boost (and the
+  core shown with the priority); Save report... (the last three event logs, the last crash, the
+  settings and versions, zipped; never the mix). Settings > Automation: OSC On (off: nothing
+  listens; the port and network choice are kept).
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

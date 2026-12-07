@@ -626,6 +626,10 @@ public:
     // And whether other devices (a tablet) may send it OSC, and changing that.
     std::function<bool()> oscNetwork;
     std::function<std::string(bool on)> setOscNetwork;
+    // And whether OSC is listening at all, and switching it.
+    std::function<bool()> oscOn;
+    std::function<std::string(bool on)> setOscOn;
+    juce::ToggleButton& oscOnToggle() { return oscOn_; }
     juce::ToggleButton& networkToggle() { return network_; }
     juce::String addressText() const { return address_.getText(); }
     // For checks.
@@ -661,7 +665,7 @@ private:
     }
     Model& model_;
     juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_, address_;
-    juce::ToggleButton network_;
+    juce::ToggleButton network_, oscOn_;
     juce::TextEditor port_, host_, targetPort_, obsHost_, obsPort_, obsPassword_, obsScene_, obsInput_;
     juce::TextButton applyPort_, addTarget_, connect_, addSceneRule_, addMuteRule_;
     juce::ComboBox meters_, faiderScene_, strip_;
@@ -973,6 +977,13 @@ public:
     juce::Button& downloadButton() { return download_; }
     // Zoom (percent, from the settings), applied to every window.
     static void applyZoom();
+    // Restarting the console (the program's; unset: no Restart now after a language change).
+    std::function<void()> restartNow;
+    juce::Button& restartButton() { return restart_; }
+    juce::ToggleButton& pinButton() { return pin_; }
+    // A problem report: the last logs, the last crash, the settings and versions, zipped (empty:
+    // saved; else why not). The session isn't in it.
+    static juce::String saveReport(const juce::File& zip);
     // The Run value's name (a test uses its own).
     static inline std::wstring startupName = L"Faider Console";
 
@@ -980,7 +991,9 @@ private:
     juce::Label zoomLabel_, startLabel_, boostLabel_, boostState_;
     juce::ComboBox zoom_;
     juce::ToggleButton startWithWindows_, steamVr_;
-    juce::TextButton boost_, unboost_;
+    juce::TextButton boost_, unboost_, restart_, report_;
+    juce::ToggleButton pin_;  // the boost holds audiodg to the last core too
+    juce::Label reportLabel_, reportState_;
     juce::ToggleButton warnMuted_;  // talking into a muted mic: a notice
     juce::Label noticesLabel_;
     juce::OwnedArray<juce::ToggleButton> notices_;  // a switch per kind of corner notice

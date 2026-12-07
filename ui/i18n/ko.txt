@@ -503,3 +503,7 @@ countries: ko
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI 매핑: 컨트롤을 클릭하세요. 오른쪽 클릭: 지우기. Esc: 완료"
 "Same key as %1" = "%1와(과) 같은 키"
 "In Faider" = "Faider 안에서"
+"Problem report" = "문제 보고서"
+"Save report..." = "보고서 저장..."
+"Pin to one core" = "한 코어에 고정"
+"core %1" = "코어 %1"

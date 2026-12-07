@@ -503,3 +503,7 @@ countries: nl be
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-toewijzing: klik op een regelaar. Rechtsklik: wissen. Esc: klaar"
 "Same key as %1" = "Zelfde toets als %1"
 "In Faider" = "In Faider"
+"Problem report" = "Probleemrapport"
+"Save report..." = "Rapport opslaan..."
+"Pin to one core" = "Aan één kern vastzetten"
+"core %1" = "kern %1"

@@ -878,6 +878,36 @@
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="The overlay: the mic channel live, and a scene key"><img data-shot="images/overlay.png" alt="The overlay: the mic channel live, and a scene key" loading="lazy"></button><figcaption>The overlay: the mic channel live, and a scene key</figcaption></figure></div>
 <h3 id="steamvr">SteamVR</h3>
 <p>While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's <span class="key">LIVE</span> or <span class="key">MUTED</span> stays in view, small, below and left of where you look. To move it, use the <strong>Mic badge</strong> row at the bottom of Faider's dashboard panel: the first button puts it on your <strong>Head</strong>, <strong>Left hand</strong> or <strong>Right hand</strong>, or switches it <strong>Off</strong>; the arrows nudge it, <strong>Nearer</strong>/<strong>Farther</strong> and <strong>Smaller</strong>/<strong>Larger</strong> set its distance and size, and <strong>Reset</strong> puts it back. Faider remembers where you put it. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings &gt; General &gt; <strong>SteamVR overlay</strong> switches it off.</p>
+<h3 id="activation-light">Activation light</h3>
+<p>One light for whether you can be heard. It is <strong>grey</strong> when no mic is live, <strong>dim green</strong> when a mic is live (unmuted and switched on all the way to an output), and <strong>bright green</strong> while you talk. A <strong>red ring</strong> shows while anything records, and a <strong>blue centre</strong> while push to talk is held (a Talk hotkey, or a Momentary macro's key).</p>
+<p>Settings &gt; <strong>Light</strong> sets where it shows:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>On screen</td>
+<td>A small dot on top of everything, games included (borderless windowed; exclusive full screen covers it). It never takes the keyboard. Drag it where you want it; it reopens there</td>
+</tr>
+<tr>
+<td>Tray icon</td>
+<td>The light in the corner of Faider's tray icon, and in its tooltip</td>
+</tr>
+<tr>
+<td>In SteamVR</td>
+<td>A row at the top of the mic badge</td>
+</tr>
+<tr>
+<td>MIDI LEDs</td>
+<td>A MIDI output, and a note for each signal (<strong>Live</strong>, <strong>Talking</strong>, <strong>Recording</strong>, <strong>Push to talk</strong>): the note is sent at full velocity when it lights and at 0 when it goes out, which lights most controllers' button LEDs. Leave a note empty to skip that signal</td>
+</tr>
+</tbody>
+</table></div>
+<p>Scripts get it as the <code>light</code> event, and from the <code>light</code> command.</p>
 <p><strong>Talking while muted:</strong> if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>. Scripts get it as the <code>talkingMuted</code> event.</p>
 </section>
 <section class="chapter" id="macros-and-triggers"><header class="chapter-head"><span class="chapter-num">10</span><h2>Macros and triggers</h2></header>
@@ -1007,6 +1037,10 @@
 <tr>
 <td>Hotkeys</td>
 <td>System-wide keys</td>
+</tr>
+<tr>
+<td>Light</td>
+<td>Where the activation light shows (see Activation light)</td>
 </tr>
 <tr>
 <td>Automation</td>
@@ -1293,7 +1327,7 @@ asyncio.run(main())
 </tr>
 <tr>
 <td>Hotkeys</td>
-<td><code>hotkeys</code>, <code>hotkeyAdd</code>, <code>hotkeySet</code>, <code>hotkeyRemove</code>, <code>hotkeyPress</code>, <code>hotkeyRelease</code></td>
+<td><code>hotkeys</code>, <code>hotkeyAdd</code>, <code>hotkeySet</code>, <code>hotkeyRemove</code>, <code>hotkeyPress</code>, <code>hotkeyRelease</code>, <code>light</code></td>
 </tr>
 <tr>
 <td>Macros</td>

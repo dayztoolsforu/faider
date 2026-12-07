@@ -92,6 +92,7 @@ const std::pair<const char*, const char*> kTips[] = {
     {"midi", NEEDS_TRANS("Learn, then move a control. Esc or Cancel stops learning.")},
     {"hotkeys", NEEDS_TRANS("Hotkeys work while a game has focus. Delete clears a key.")},
     {"automation", NEEDS_TRANS("OSC addresses are listed in the manual. OBS rules work both ways.")},
+    {"light", NEEDS_TRANS("Choose a MIDI output and a note per signal to light a controller's buttons.")},
     {"macros", NEEDS_TRANS("Momentary undoes a macro's mutes and volumes when its key is let go.")},
     {"apps", NEEDS_TRANS("A program with a rule gets its own channel when it plays.")},
     {"mix", NEEDS_TRANS("History keeps earlier versions of the mix: Restore goes back to one.")},
@@ -5126,7 +5127,7 @@ void Overlay::refresh() {
         scenes_.push_back(std::move(k));
     }
     const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
-    setSize(kOverlayWidth, 2 * kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
+    setSize(kOverlayWidth, top() + kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
     resized();
     repaint();
 }
@@ -5148,8 +5149,22 @@ void Overlay::readLevels() {
             changed = true;
         }
     }
+    if (showLight_) {
+        const Light l = Light::now(model_);
+        changed = changed || !(l == light_);
+        light_ = l;
+    }
     // (a layered window on top: each repaint is copied to the screen whole, so only when it shows something new)
     if (changed) repaint();
+}
+
+int Overlay::top() const { return kOverlayPad + (showLight_ ? kOverlayRow + 4 : 0); }
+
+void Overlay::setShowLight(bool on) {
+    if (on == showLight_) return;
+    showLight_ = on;
+    shape_.clear();
+    refresh();
 }
 
 void Overlay::paint(Graphics& g) {
@@ -5158,14 +5173,25 @@ void Overlay::paint(Graphics& g) {
     g.fillRoundedRectangle(r, 6.0f);
     g.setColour(colours::line);
     g.drawRoundedRectangle(r.reduced(0.5f), 6.0f, 1.0f);
+    if (showLight_) {
+        auto row = Rectangle<int>(kOverlayPad, kOverlayPad, getWidth() - 2 * kOverlayPad, kOverlayRow);
+        paintLight(g, row.removeFromLeft(kOverlayRow).toFloat().reduced(2.0f), light_);
+        row.removeFromLeft(8);
+        String words = light_.talking ? TRANS("Talking") : light_.live ? TRANS("Live") : TRANS("Off");
+        if (light_.held) words << "  " << TRANS("Push to talk");
+        if (light_.recording) words << "  " << TRANS("Recording");
+        g.setColour(colours::text);
+        g.setFont(Font(FontOptions(13.0f, Font::bold)));
+        g.drawFittedText(words, row, Justification::centredLeft, 1, 0.8f);
+    }
     if (mics_.empty()) {
         g.setColour(colours::dim);
         g.setFont(Font(FontOptions(12.0f)));
-        g.drawText(TRANS("No mic channels"), Rectangle<int>(kOverlayPad, kOverlayPad, getWidth() - 2 * kOverlayPad, kOverlayRow),
+        g.drawText(TRANS("No mic channels"), Rectangle<int>(kOverlayPad, top(), getWidth() - 2 * kOverlayPad, kOverlayRow),
                    Justification::centredLeft);
         return;
     }
-    int y = kOverlayPad;
+    int y = top();
     for (size_t i = 0; i < mics_.size(); ++i) {
         auto row = Rectangle<int>(kOverlayPad, y, getWidth() - 2 * kOverlayPad, kOverlayRow);
         y += kOverlayRow + 4;
@@ -5198,7 +5224,7 @@ void Overlay::paint(Graphics& g) {
 
 void Overlay::resized() {
     const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
-    auto b = Rectangle<int>(kOverlayPad, kOverlayPad + rows * (kOverlayRow + 4), getWidth() - 2 * kOverlayPad, kOverlayKey);
+    auto b = Rectangle<int>(kOverlayPad, top() + rows * (kOverlayRow + 4), getWidth() - 2 * kOverlayPad, kOverlayKey);
     const int n = static_cast<int>(scenes_.size());
     if (n == 0) return;
     const int w = (b.getWidth() - (n - 1) * 4) / n;
@@ -5212,6 +5238,185 @@ void Overlay::mouseDown(const MouseEvent& e) { dragger_.startDraggingComponent(t
 void Overlay::mouseDrag(const MouseEvent& e) { dragger_.dragComponent(this, e, nullptr); }
 void Overlay::mouseUp(const MouseEvent&) {
     if (onMoved) onMoved(getScreenPosition());
+}
+
+// ---------------------------------------------------------------- Light
+
+Light Light::of(const Json& j) {
+    return {j.value("live", false), j.value("talking", false), j.value("recording", false), j.value("held", false)};
+}
+
+Light Light::now(Model& model) { return of(model.controller().handle(Json{{"cmd", "light"}})); }
+
+void paintLight(Graphics& g, Rectangle<float> area, const Light& l) {
+    const float d = std::min(area.getWidth(), area.getHeight());
+    auto dot = area.withSizeKeepingCentre(d, d);
+    if (l.recording) {
+        g.setColour(colours::hot);
+        g.drawEllipse(dot.reduced(1.0f), 2.5f);
+    }
+    dot = dot.reduced(d * 0.18f);
+    g.setColour(l.talking ? colours::good : l.live ? colours::good.withAlpha(0.4f) : colours::dim.withAlpha(0.35f));
+    g.fillEllipse(dot);
+    if (l.held) {
+        g.setColour(Colour(0xff4a90d9));
+        g.fillEllipse(dot.withSizeKeepingCentre(dot.getWidth() * 0.4f, dot.getHeight() * 0.4f));
+    }
+}
+
+bool lightSettings::screen() { return settings::getInt("light.screen", 0) != 0; }
+bool lightSettings::tray() { return settings::getInt("light.tray", 1) != 0; }
+bool lightSettings::vr() { return settings::getInt("light.vr", 1) != 0; }
+String lightSettings::midiDevice() { return settings::get("light.midi"); }
+int lightSettings::note(const char* signal) { return jlimit(-1, 127, settings::getInt("light.note." + String(signal), -1)); }
+
+LightDot::LightDot(Model& model) : model_(model) {
+    setOpaque(false);
+    setAlwaysOnTop(true);
+    setWantsKeyboardFocus(false);
+    setSize(kSize, kSize);
+    tick();
+    startTimerHz(20);
+}
+
+void LightDot::tick() {
+    const Light l = Light::now(model_);
+    if (l == light_) return;
+    light_ = l;
+    repaint();  // (only when it changes: a layered window is copied whole)
+}
+
+void LightDot::paint(Graphics& g) {
+    const auto r = getLocalBounds().toFloat();
+    g.setColour(colours::panel.withAlpha(0.85f));
+    g.fillEllipse(r);
+    paintLight(g, r.reduced(2.0f), light_);
+}
+
+void LightDot::mouseDown(const MouseEvent& e) { dragger_.startDraggingComponent(this, e); }
+void LightDot::mouseDrag(const MouseEvent& e) { dragger_.dragComponent(this, e, nullptr); }
+void LightDot::mouseUp(const MouseEvent&) {
+    if (onMoved) onMoved(getScreenPosition());
+}
+
+namespace {
+const char* const kSignals[] = {"live", "talking", "recording", "held"};
+}
+
+LightView::LightView(Model& model) : model_(model) {
+    title_.setFont(Font(FontOptions(15.0f, Font::bold)));
+    showLabel_.setText(TRANS("Show"), dontSendNotification);
+    midiLabel_.setText(TRANS("MIDI LEDs"), dontSendNotification);
+    screen_.setButtonText(TRANS("On screen"));
+    tray_.setButtonText(TRANS("Tray icon"));
+    vr_.setButtonText(TRANS("In SteamVR"));
+    screen_.setToggleState(lightSettings::screen(), dontSendNotification);
+    tray_.setToggleState(lightSettings::tray(), dontSendNotification);
+    vr_.setToggleState(lightSettings::vr(), dontSendNotification);
+    screen_.onClick = [this] {
+        settings::set("light.screen", screen_.getToggleState() ? 1 : 0);
+        if (onScreen) onScreen(screen_.getToggleState());
+    };
+    tray_.onClick = [this] {
+        settings::set("light.tray", tray_.getToggleState() ? 1 : 0);
+        if (onTray) onTray();
+    };
+    vr_.onClick = [this] {
+        settings::set("light.vr", vr_.getToggleState() ? 1 : 0);
+        if (onVr) onVr();
+    };
+    midi_.onChange = [this] {
+        settings::set("light.midi", midi_.getSelectedId() > 1 ? midi_.getText() : String());
+        if (onMidi) onMidi();
+    };
+    const String names[] = {TRANS("Live"), TRANS("Talking"), TRANS("Recording"), TRANS("Push to talk")};
+    for (size_t i = 0; i < 4; ++i) {
+        noteLabels_[i] = std::make_unique<Label>(String(), names[i]);
+        noteLabels_[i]->setJustificationType(Justification::centredRight);
+        notes_[i] = std::make_unique<TextEditor>();
+        auto& box = *notes_[i];
+        box.setInputRestrictions(3, "0123456789");
+        box.setJustification(Justification::centred);
+        box.setTextToShowWhenEmpty(TRANS("Note"), colours::dim);
+        const int n = lightSettings::note(kSignals[i]);
+        if (n >= 0) box.setText(String(n), dontSendNotification);
+        box.onTextChange = [this, i] {
+            const String s = notes_[i]->getText().trim();
+            settings::set("light.note." + String(kSignals[i]), s.isEmpty() ? -1 : jlimit(0, 127, s.getIntValue()));
+            if (onMidi) onMidi();
+        };
+        addAndMakeVisible(*noteLabels_[i]);
+        addAndMakeVisible(box);
+    }
+    for (Component* c : std::initializer_list<Component*>{&title_, &showLabel_, &midiLabel_, &screen_, &tray_, &vr_, &midi_}) addAndMakeVisible(c);
+    refresh();
+    startTimerHz(10);
+}
+
+void LightView::refresh() {
+    midi_.clear(dontSendNotification);
+    midi_.addItem(TRANS("None"), 1);
+    const String chosen = lightSettings::midiDevice();
+    int id = 2;
+    bool found = chosen.isEmpty();
+    for (const auto& name : midiOutputs ? midiOutputs() : std::vector<std::string>{}) {
+        midi_.addItem(String::fromUTF8(name.c_str()), id);
+        if (chosen == String::fromUTF8(name.c_str())) {
+            midi_.setSelectedId(id, dontSendNotification);
+            found = true;
+        }
+        ++id;
+    }
+    if (!found) {  // (saved, but not here now: kept)
+        midi_.addItem(chosen, id);
+        midi_.setSelectedId(id, dontSendNotification);
+    }
+    if (midi_.getSelectedId() == 0) midi_.setSelectedId(1, dontSendNotification);
+    timerCallback();
+}
+
+void LightView::timerCallback() {
+    if (!isShowing() && title_.getText().isNotEmpty()) return;
+    const Light l = Light::now(model_);
+    if (l == shown_ && title_.getText().isNotEmpty()) return;
+    shown_ = l;
+    String words = l.talking ? TRANS("Talking") : l.live ? TRANS("Live") : TRANS("Off");
+    if (l.held) words << ", " << TRANS("Push to talk");
+    if (l.recording) words << ", " << TRANS("Recording");
+    title_.setText(words, dontSendNotification);
+    repaint(preview_);
+}
+
+void LightView::resized() {
+    auto b = getLocalBounds().reduced(12);
+    auto row = b.removeFromTop(40);
+    preview_ = row.removeFromLeft(40);
+    row.removeFromLeft(12);
+    title_.setBounds(row);
+    b.removeFromTop(16);
+    row = b.removeFromTop(30);
+    showLabel_.setBounds(row.removeFromLeft(160));
+    screen_.setBounds(row.removeFromLeft(150));
+    tray_.setBounds(row.removeFromLeft(150));
+    vr_.setBounds(row.removeFromLeft(150));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    midiLabel_.setBounds(row.removeFromLeft(160));
+    midi_.setBounds(row.removeFromLeft(300));
+    b.removeFromTop(12);
+    row = b.removeFromTop(30);
+    row.removeFromLeft(160);
+    for (size_t i = 0; i < 4; ++i) {
+        noteLabels_[i]->setBounds(row.removeFromLeft(i == 3 ? 110 : 90));
+        row.removeFromLeft(6);
+        notes_[i]->setBounds(row.removeFromLeft(56));
+        row.removeFromLeft(10);
+    }
+}
+
+void LightView::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    paintLight(g, preview_.toFloat(), shown_);
 }
 
 // ---------------------------------------------------------------- SettingsView (General)
@@ -5970,7 +6175,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), setup_(model), mixMinus_(model), preflight_(model), mix_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), setup_(model), mixMinus_(model), preflight_(model), mix_(model), lightPage_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
     settingsPanel_.addPage("setup", TRANS("Setup"), &setup_);
@@ -5986,6 +6191,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
         if (auto* top = getTopLevelComponent()) top->toFront(true);
     };
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
+    settingsPanel_.addPage("light", TRANS("Light"), &lightPage_);
     settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
     settingsPanel_.addPage("macros", TRANS("Macros"), &macros_);
     settingsPanel_.addPage("apps", TRANS("Apps"), &apps_);
@@ -6041,6 +6247,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "automation") automation_.refresh();
     if (page == "macros") macros_.refresh();
     if (page == "mix") mix_.refresh();
+    if (page == "light") lightPage_.refresh();
     if (page == "apps") apps_.refresh();
     if (page == "setup") setup_.refresh();
     if (page == "mixminus") mixMinus_.refresh();

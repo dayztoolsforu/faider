@@ -25,6 +25,9 @@
 //       hotkey let go). S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
 //       the steps run in turn (a wait holds the rest), each checked as it runs; a macro may run
 //       another, 8 deep at most. Also: OSC /faider/macro/<name>, the hotkey action "macro".
+//   {"cmd":"light"} -> {live, talking, recording, held}: the activation light (an event "light"
+//       with the same when any changes). live: a mic unmuted and on all the way to an output;
+//       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey or momentary macro.
 //   {"cmd":"triggers"} / {"cmd":"triggerAdd","trigger":T} / {"cmd":"triggerRemove","index":I}
 //       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
 //       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
@@ -318,6 +321,12 @@ private:
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
     void watchMutedTalk();  // (and clipping)
+    // The activation light: a mic live (unmuted all the way to an output), talking (a live mic
+    // heard), recording, push to talk held (a talk hotkey or a momentary macro). "light" events.
+    void watchLight();
+    Json light_ = Json{{"live", false}, {"talking", false}, {"recording", false}, {"held", false}};
+    std::set<size_t> talkHeld_;  // talk hotkeys held down
+    std::chrono::steady_clock::time_point nextLight_, talkingUntil_;
     std::map<uint32_t, std::chrono::steady_clock::time_point> lastClip_;
     // App rules: a program that plays without a channel gets one, routed to `to` (a channel, bus or
     // output). Removing that program's source removes its rule.

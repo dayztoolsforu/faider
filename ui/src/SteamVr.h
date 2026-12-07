@@ -73,6 +73,8 @@ public:
     bool running() const { return connected_; }
     static bool enabled();  // Settings > General: SteamVR overlay
     static void enable(bool on);
+    // The activation light in a row on the mic badge (Settings > Light: In SteamVR).
+    void setShowLight(bool on) { micView_.setShowLight(on); }
 
 private:
     void timerCallback() override;

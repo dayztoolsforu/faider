@@ -874,6 +874,71 @@ private:
     std::string shape_;
 };
 
+// The activation light (the controller's "light"): grey off, dim green with a mic live, bright
+// green while talking; a red ring while recording, a blue centre while push to talk is held.
+struct Light {
+    bool live = false, talking = false, recording = false, held = false;
+    static Light of(const Json& j);
+    static Light now(Model& model);  // (asked of the controller)
+    bool operator==(const Light&) const = default;
+};
+void paintLight(juce::Graphics& g, juce::Rectangle<float> area, const Light& light);
+namespace lightSettings {  // where it shows (Settings > Light)
+bool screen();
+bool tray();
+bool vr();
+juce::String midiDevice();
+int note(const char* signal);  // "live", "talking", "recording", "held": 0..127, or -1 (none)
+}  // namespace lightSettings
+
+// The light on screen: a small dot on top of everything, never taking the keyboard. Drag to move.
+class LightDot : public juce::Component, private juce::Timer {
+public:
+    explicit LightDot(Model& model);
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    std::function<void(juce::Point<int>)> onMoved;
+    const Light& light() const { return light_; }
+    void tick();  // read it now (the timer does, 20 times a second)
+    static constexpr int kSize = 30;
+
+private:
+    void timerCallback() override { tick(); }
+    Model& model_;
+    Light light_;
+    juce::ComponentDragger dragger_;
+};
+
+// Settings > Light: where the light shows, and a controller's LEDs for each signal.
+class LightView : public juce::Component, private juce::Timer {
+public:
+    explicit LightView(Model& model);
+    void refresh();  // (the MIDI outputs listed again)
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    std::function<void(bool on)> onScreen;  // the dot shown or hidden
+    std::function<void()> onTray, onVr, onMidi;  // changed: applied
+    std::function<std::vector<std::string>()> midiOutputs;
+    juce::ToggleButton& screenButton() { return screen_; }
+    juce::ToggleButton& trayButton() { return tray_; }
+    juce::ToggleButton& vrButton() { return vr_; }
+    juce::ComboBox& midiBox() { return midi_; }
+    juce::TextEditor& noteBox(size_t i) { return *notes_[i]; }
+
+private:
+    void timerCallback() override;
+    Model& model_;
+    Light shown_;
+    juce::Label title_, showLabel_, midiLabel_;
+    juce::ToggleButton screen_, tray_, vr_;
+    juce::ComboBox midi_;
+    std::array<std::unique_ptr<juce::Label>, 4> noteLabels_;
+    std::array<std::unique_ptr<juce::TextEditor>, 4> notes_;
+    juce::Rectangle<int> preview_;
+};
+
 // The in-game overlay: on top of everything, never taking the keyboard from the game. Each mic
 // channel (fed by an input device) with LIVE or MUTED, a light while you talk and its level; the
 // first four scenes as keys. Drag to move. Put on screen by the console (it makes it no-activate).
@@ -894,8 +959,14 @@ public:
     juce::Button* sceneKey(size_t i);
     float talking(size_t i) const { return i < levels_.size() ? levels_[i] : 0.0f; }
     void tick() { readLevels(); }
+    // The activation light in a row at the top (the SteamVR badge's, with Settings > Light: In SteamVR).
+    void setShowLight(bool on);
+    bool showsLight() const { return showLight_; }
 
 private:
+    bool showLight_ = false;
+    Light light_;
+    int top() const;
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override;
     void readLevels();
@@ -1202,6 +1273,7 @@ public:
     MixMinusView& mixMinus() { return mixMinus_; }
     PreflightView& preflight() { return preflight_; }
     MixView& mix() { return mix_; }
+    LightView& lightPage() { return lightPage_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
@@ -1236,6 +1308,7 @@ private:
     MixMinusView mixMinus_;
     PreflightView preflight_;
     MixView mix_;
+    LightView lightPage_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

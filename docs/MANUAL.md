@@ -242,6 +242,21 @@ The overlay stays on top of games without taking the keyboard. Faider runs with 
 
 While SteamVR runs, Faider is on its dashboard: the mini mixer's faders and mutes, your mic channels and the first four scenes; point and click with a controller. Your mic's **LIVE** or **MUTED** stays in view, small, below and left of where you look. To move it, use the **Mic badge** row at the bottom of Faider's dashboard panel: the first button puts it on your **Head**, **Left hand** or **Right hand**, or switches it **Off**; the arrows nudge it, **Nearer**/**Farther** and **Smaller**/**Larger** set its distance and size, and **Reset** puts it back. Faider remembers where you put it. Faider never starts SteamVR; it finds it within a few seconds of it starting. Settings > General > **SteamVR overlay** switches it off.
 
+### Activation light
+
+One light for whether you can be heard. It is **grey** when no mic is live, **dim green** when a mic is live (unmuted and switched on all the way to an output), and **bright green** while you talk. A **red ring** shows while anything records, and a **blue centre** while push to talk is held (a Talk hotkey, or a Momentary macro's key).
+
+Settings > **Light** sets where it shows:
+
+| Setting | |
+|---|---|
+| On screen | A small dot on top of everything, games included (borderless windowed; exclusive full screen covers it). It never takes the keyboard. Drag it where you want it; it reopens there |
+| Tray icon | The light in the corner of Faider's tray icon, and in its tooltip |
+| In SteamVR | A row at the top of the mic badge |
+| MIDI LEDs | A MIDI output, and a note for each signal (**Live**, **Talking**, **Recording**, **Push to talk**): the note is sent at full velocity when it lights and at 0 when it goes out, which lights most controllers' button LEDs. Leave a note empty to skip that signal |
+
+Scripts get it as the `light` event, and from the `light` command.
+
 **Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
 
 ## Macros and triggers
@@ -295,6 +310,7 @@ Tools > Settings: one window, a page each.
 | Plugins | Scan folders, the plugin list, failed plugins |
 | MIDI | Mappings and learn |
 | Hotkeys | System-wide keys |
+| Light | Where the activation light shows (see Activation light) |
 | Automation | OSC (**On**, port, other devices, targets, what came in) and OBS (connection, rules) |
 | Macros | Macros and what runs them |
 | Apps | App rules: a program that plays without a channel gets one, routed to the bus or output you chose. **Add rule** lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself |
@@ -465,7 +481,7 @@ That `apply` succeeds whole or changes nothing.
 | Scenes | `scenes`, `sceneSave`, `sceneRecall`, `sceneDelete` |
 | Recording | `record`, `recordStop`, `recordings`, `recordAll`, `recordAllStop`, `replayArm`, `replayDisarm`, `replay`, `replaySave`, `replayToPad` |
 | Pads, Tape | `padLoad`, `padTrigger`, `padRelease`, `padOptions`, `padStop`, `pads`, `tapeAdd`, `tapeClear`, `tapePlay`, `tapePause`, `tapeNext`, `tape` |
-| Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease` |
+| Hotkeys | `hotkeys`, `hotkeyAdd`, `hotkeySet`, `hotkeyRemove`, `hotkeyPress`, `hotkeyRelease`, `light` |
 | Macros | `macros`, `macroSet`, `macroRename`, `macroRemove`, `macroRun`, `macroRelease`, `triggers`, `triggerAdd`, `triggerRemove` |
 | Ducking | `ducks`, `duckAdd`, `duckRemove` |
 | App rules | `appRules`, `appRuleAdd`, `appRuleRemove` |

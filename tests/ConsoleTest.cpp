@@ -902,6 +902,53 @@ void console() {
         CHECK(ui::settings::get("theme") == "dark");
     }
 
+    // Settings > Light: where it shows, a MIDI output and notes; the overlay's light row; the dot.
+    {
+        auto& page = main.lightPage();
+        bool screen = false;
+        int midiChanges = 0;
+        page.onScreen = [&](bool on) { screen = on; };
+        page.onMidi = [&] { ++midiChanges; };
+        page.midiOutputs = [] { return std::vector<std::string>{"Test LEDs"}; };
+        main.openTool("light");
+        CHECK(page.midiBox().getNumItems() == 2 && page.midiBox().getSelectedId() == 1);
+        page.screenButton().setToggleState(true, dontSendNotification);
+        page.screenButton().onClick();
+        CHECK(screen && ui::lightSettings::screen());
+        page.trayButton().setToggleState(false, dontSendNotification);
+        page.trayButton().onClick();
+        CHECK(!ui::lightSettings::tray());
+        page.midiBox().setSelectedId(2, sendNotificationSync);
+        CHECK(ui::lightSettings::midiDevice() == "Test LEDs" && midiChanges == 1);
+        page.noteBox(2).setText("36", false);
+        page.noteBox(2).onTextChange();
+        CHECK(ui::lightSettings::note("recording") == 36 && ui::lightSettings::note("live") == -1);
+        page.noteBox(2).setText("", false);
+        page.noteBox(2).onTextChange();
+        CHECK(ui::lightSettings::note("recording") == -1);
+        page.midiBox().setSelectedId(1, sendNotificationSync);
+        CHECK(ui::lightSettings::midiDevice().isEmpty());
+        page.screenButton().setToggleState(false, dontSendNotification);
+        page.screenButton().onClick();
+        page.trayButton().setToggleState(true, dontSendNotification);
+        page.trayButton().onClick();
+        ui::Overlay badge(model);
+        const int plain = badge.getHeight();
+        badge.setShowLight(true);
+        CHECK(badge.getHeight() > plain && badge.showsLight());
+        ui::LightDot dot(model);
+        dot.tick();
+        CHECK(!dot.light().recording);
+        Image shot(Image::ARGB, 40, 40, true);
+        {
+            Graphics g(shot);
+            ui::paintLight(g, {0.0f, 0.0f, 40.0f, 40.0f}, ui::Light{true, true, true, true});
+        }
+        CHECK(shot.getPixelAt(20, 20).getAlpha() > 0 && shot.getPixelAt(20, 2).getRed() > 150);  // (blue centre, red ring)
+        page.onScreen = nullptr;
+        page.onMidi = nullptr;
+    }
+
     // Settings > Macros: a macro made, its steps and triggers added from the forms, run, trimmed,
     // removed (its triggers with it).
     {

@@ -1742,7 +1742,51 @@ void rateSync() {
 
 }  // namespace
 
+// The activation light: a mic live to an output, then muted on the way; push to talk held;
+// recording. A "light" event at each change.
+void light() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "Mic"}, {"channels", 1}, {"device", "mic:test"}},
+             {{"op", "addNode"}, {"id", 10}, {"kind", "channel"}, {"name", "Voice"}},
+             {{"op", "addNode"}, {"id", 30}, {"kind", "output"}, {"name", "Speakers"}, {"device", "master"}},
+             {{"op", "connect"}, {"from", 1}, {"to", 10}},
+             {{"op", "connect"}, {"from", 10}, {"to", 30}}}}});
+    int events = 0;
+    c.onEvent = [&](const Json& j) {
+        if (j.value("event", "") == "light") ++events;
+    };
+    auto settle = [&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        c.tick();
+    };
+    auto light = [&](const char* what) { return c.handle(Json{{"cmd", "light"}}).value(what, false); };
+    settle();
+    CHECK(light("live") && !light("held") && !light("recording") && events == 1);
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    settle();
+    CHECK(!light("live") && events == 2);
+    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", false}});
+    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F7"}, {"action", "talk"}, {"node", 10}}}});
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
+    settle();
+    CHECK(light("held") && light("live"));
+    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 0}});
+    settle();
+    CHECK(!light("held") && !light("live"));
+    const auto file = std::filesystem::temp_directory_path() / "faider-light-test.wav";
+    ok(c, {{"cmd", "record"}, {"node", 10}, {"path", file.string()}});
+    settle();
+    CHECK(light("recording"));
+    ok(c, {{"cmd", "recordStop"}, {"node", 10}});
+    settle();
+    CHECK(!light("recording"));
+    std::filesystem::remove(file);
+}
 int main() {
+    light();
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     rateSync();
     mutedTalk();

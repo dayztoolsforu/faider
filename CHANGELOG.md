@@ -94,6 +94,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   with the source) instead of a popout.
 - Tips: a short tip on each page the first time it opens (Settings > General: Tips, Show again).
 - Settings > General: Theme (Dark, Midnight, Graphite, High contrast), from the next start.
+- Activation light: mic live, talking, recording and push to talk held, shown as a dot on top of
+  games, on the tray icon, on the SteamVR mic badge, and on a MIDI controller's LEDs (a note per
+  signal). Settings > Light. Protocol: `light` command and event.
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

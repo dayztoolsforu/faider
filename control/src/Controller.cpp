@@ -662,12 +662,17 @@ Json Controller::handleOne(const Json& request) {
             const auto index = field<size_t>(request, "index");
             if (index >= hotkeys_.size()) return fail("no such hotkey");
             hotkeys_.erase(hotkeys_.begin() + static_cast<std::ptrdiff_t>(index));
+            talkHeld_.clear();  // (the indices moved)
             emit({{"event", "hotkeys"}});
         } else if (cmd == "hotkeyPress" || cmd == "hotkeyRelease") {
             const auto index = field<size_t>(request, "index");
             if (index >= hotkeys_.size()) return fail("no such hotkey");
             const Hotkey h = hotkeys_[index];
             const bool press = cmd == "hotkeyPress";
+            if (h.action == "talk") {
+                if (press) talkHeld_.insert(index);
+                else talkHeld_.erase(index);
+            }
             const NodeId node{h.node};
             // Each through its own command, so it's checked, announced and undoable as any other.
             if (h.action == "mute" && press) return handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", !engine_.muted(node)}});
@@ -845,6 +850,8 @@ Json Controller::handleOne(const Json& request) {
             reply["node"] = sum;
             reply["paths"] = paths;
             emit({{"event", "combinators"}});
+        } else if (cmd == "light") {
+            reply = light_;
         } else if (cmd == "macros") {
             Json list = Json::array();
             for (const auto& [name, steps] : macros_) list.push_back({{"name", name}, {"steps", steps}, {"momentary", momentary_.count(name) > 0}});
@@ -2286,9 +2293,52 @@ void Controller::watchMutedTalk() {
     }
 }
 
+void Controller::watchLight() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < nextLight_) return;
+    nextLight_ = now + std::chrono::milliseconds(50);
+    const auto& g = engine_.graph();
+    auto on = [&](NodeId id) { return !engine_.muted(id) && engine_.active(id); };
+    bool live = false;
+    float level = 0.0f;
+    for (const auto& mic : g.nodes()) {
+        if (!isMicNode(mic) || engine_.muted(mic.id)) continue;
+        // Through strips unmuted and on, to an output unmuted and on.
+        std::set<uint32_t> seen;
+        std::vector<uint32_t> stack{mic.id.value};
+        bool reaches = false;
+        while (!stack.empty() && !reaches) {
+            const uint32_t at = stack.back();
+            stack.pop_back();
+            if (!seen.insert(at).second) continue;
+            for (const auto& e : g.edges()) {
+                if (e.key || e.from.value != at) continue;
+                const auto* to = g.find(e.to);
+                if (!to || !on(to->id)) continue;
+                if (to->kind == NodeKind::Output) reaches = true;
+                else stack.push_back(to->id.value);
+            }
+        }
+        if (!reaches) continue;
+        live = true;
+        level = std::max(level, engine_.level(mic.id));
+    }
+    if (live && level > 0.0316f) talkingUntil_ = now + std::chrono::milliseconds(250);  // (-30 dBFS)
+    bool recording = false;
+    for (const auto& [node, r] : recordings_) recording = recording || r->recording();
+    const Json light = {{"live", live}, {"talking", live && now < talkingUntil_}, {"recording", recording},
+                        {"held", !talkHeld_.empty() || !undoOnRelease_.empty()}};
+    if (light == light_) return;
+    light_ = light;
+    Json e = light;
+    e["event"] = "light";
+    emit(e);
+}
+
 void Controller::tick() {
     if (rateDirty_) syncRates();
     watchMutedTalk();
+    watchLight();
     glideStep();
     sendMeters();
     checkTriggers();

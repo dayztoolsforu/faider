@@ -21,8 +21,13 @@ namespace faider::ui {
 inline constexpr const char* kManualUrl = "https://dayztoolsforu.github.io/faider/";
 
 namespace colours {
-inline const juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff2a2e36}, line{0xff3a3f49};
-inline const juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a}, good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};
+// (set by the theme before any window is made: useTheme)
+inline juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff2a2e36}, line{0xff3a3f49};
+inline juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a};
+inline const juce::Colour good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};
+// The themes (id, name), and putting one in force (an unknown id: the first, Dark).
+const std::vector<std::pair<const char*, const char*>>& themes();
+void useTheme(const juce::String& id);
 inline const juce::Colour source{0xff4a90d9}, channel{0xffe8b04a}, bus{0xffa274e0}, output{0xff4cc38a};
 juce::Colour forKind(const std::string& kind);
 // A node's colour: the one chosen for it, else its kind's.
@@ -30,6 +35,36 @@ juce::Colour forNode(const Json& node);
 // The colours a strip can be given (name, "#rrggbb").
 const std::vector<std::pair<const char*, const char*>>& palette();
 }  // namespace colours
+
+// A short tip about each page ("mixer" and the settings pages), the first time it's shown;
+// Settings > General: Tips (on or off), Show again.
+namespace tips {
+juce::String text(const juce::String& page);  // translated; empty: none
+const std::vector<juce::String>& pages();
+bool on();
+void setOn(bool on);
+bool seen(const juce::String& page);
+void markSeen(const juce::String& page);
+void showAgain();  // each page's tip once more
+}  // namespace tips
+
+// A tip in a strip along the bottom, with a close button.
+class TipBar : public juce::Component {
+public:
+    TipBar();
+    bool offer(const juce::String& page);  // the page's tip if due (then marked seen); else hidden
+    void dismiss();
+    juce::String text() const { return text_.getText(); }
+    juce::Button& closeButton() { return close_; }
+    std::function<void()> onChange;  // shown or hidden: the owner lays out again
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    static constexpr int kHeight = 34;
+
+private:
+    juce::Label text_;
+    juce::TextButton close_;
+};
 
 // A yes-or-no question before something that can't be undone: then runs if the answer is the
 // button named yes (Cancel or Esc: not). Checks set answer, so nothing opens.
@@ -59,6 +94,7 @@ private:
 class Look : public juce::LookAndFeel_V4 {
 public:
     Look();
+    void applyColours();  // (again after a theme is chosen)
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                           juce::Slider::SliderStyle, juce::Slider&) override;
     // A knob: a ring, lit from its middle (a pan's centre) to where it points.
@@ -168,9 +204,12 @@ public:
     StackView* drawer() { return drawer_.get(); }  // the sections slid out, or null
     uint32_t drawerNode() const { return drawerNode_; }
     void settle();  // the slide finished at once (checks; the timer otherwise does it over ~150 ms)
-    // A Pads or Tape source's controls in a popout beside it.
+    // A Pads or Tape source's controls in a window of their own (one per source: again, to the
+    // front; closed when the source goes; where it was is kept for next time).
     void openPlayer(uint32_t node);
-    // How a popout is shown (a CallOutBox by default; checks catch it instead, so nothing opens).
+    size_t playerWindows() const { return players_.size(); }
+    void closePlayer(uint32_t node);
+    // How a player is shown (its own window by default; checks catch it instead, so nothing opens).
     std::function<void(std::unique_ptr<juce::Component>, juce::Rectangle<int> screenArea)> showPopout;
     // What the Tools menu opens ("devices", "plugins", "midi", "settings").
     std::function<void(const juce::String& tool)> onTool;
@@ -219,6 +258,8 @@ private:
     struct Scan;
     struct MapOverlay;
     std::unique_ptr<MapOverlay> map_;
+    struct PlayerWindow;
+    std::map<uint32_t, std::unique_ptr<PlayerWindow>> players_;
     std::unique_ptr<Palette> palette_;
     std::unique_ptr<StackView> drawer_;
     uint32_t drawerNode_ = 0;
@@ -1013,7 +1054,17 @@ public:
 
 private:
     juce::Label zoomLabel_, startLabel_, boostLabel_, boostState_;
-    juce::ComboBox zoom_;
+    juce::ComboBox zoom_, theme_;
+    juce::Label themeLabel_;
+    juce::ToggleButton tips_;
+    juce::TextButton tipsAgain_;
+
+public:
+    juce::ComboBox& themeBox() { return theme_; }
+    juce::ToggleButton& tipsButton() { return tips_; }
+    juce::Button& tipsAgainButton() { return tipsAgain_; }
+
+private:
     juce::ToggleButton startWithWindows_, steamVr_;
     juce::TextButton boost_, unboost_, restart_, report_;
     juce::ToggleButton pin_;  // the boost holds audiodg to the last core too
@@ -1046,10 +1097,12 @@ public:
     void show(const juce::String& id);
     juce::String page() const { return current_; }
     juce::Button* pageButton(const juce::String& id);
+    TipBar& tip() { return tip_; }
     void resized() override;
     void paint(juce::Graphics&) override;
 
 private:
+    TipBar tip_;
     struct Page {
         juce::String id, title;
         juce::Component* view = nullptr;
@@ -1133,6 +1186,7 @@ public:
     void openPalette();
     Palette& palette() { return palette_; }
     Notices& notices() { return notices_; }
+    TipBar& tip() { return tip_; }  // the desk's tip ("mixer"), offered once the window shows
     MixerView& mixer() { return mixer_; }
     Editors& editors() { return editors_; }
     DevicesView& devices() { return devices_; }
@@ -1187,6 +1241,7 @@ private:
     std::vector<std::unique_ptr<ToolWindow>> tools_;
     Palette palette_;
     Notices notices_;
+    TipBar tip_;
     juce::Label status_;
     juce::TooltipWindow tooltips_{this, 600};
 };

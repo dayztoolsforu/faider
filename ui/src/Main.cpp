@@ -191,6 +191,8 @@ public:
             }
         }
         ui::language::apply(ui::language::chosen());  // (before any text is made)
+        ui::colours::useTheme(ui::settings::get("theme", "dark"));  // (before any window is made)
+        look_.applyColours();
         LookAndFeel::setDefaultLookAndFeel(&look_);
         ui::SettingsView::applyZoom();
         startInTray_ = commandLine.contains("--tray");  // (started with Windows: the tray only)
@@ -630,6 +632,7 @@ private:
         }
         if (startTicks_ <= 800 && ++startTicks_ == 800 && main_) {
             if (ui::update::due()) main_->settings().checkUpdates(true);  // (once a day at most, quietly)
+            if (window_ && window_->isVisible()) main_->tip().offer("mixer");  // (the desk's tip, once)
             if (firstRun_) {
                 main_->openTool("setup");
             } else if (ui::PreflightView::atStart() && main_->preflight().run() > 0) {

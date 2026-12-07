@@ -90,6 +90,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   reordered and edited in place, Momentary (mutes and volumes go back when the hotkey is let go),
   and the macro's hotkey set on its own page. Protocol: `macroRename`, `macroRelease`,
   `momentary` on `macroSet`.
+- Pads and Tape open in windows of their own (one per source; where they were is kept; closed
+  with the source) instead of a popout.
+- Tips: a short tip on each page the first time it opens (Settings > General: Tips, Show again).
+- Settings > General: Theme (Dark, Midnight, Graphite, High contrast), from the next start.
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

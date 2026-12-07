@@ -33,6 +33,35 @@ Colour colours::forKind(const std::string& kind) {
     return output;
 }
 
+const std::vector<std::pair<const char*, const char*>>& colours::themes() {
+    static const std::vector<std::pair<const char*, const char*>> list{
+        {"dark", NEEDS_TRANS("Dark")}, {"midnight", NEEDS_TRANS("Midnight")}, {"graphite", NEEDS_TRANS("Graphite")}, {"contrast", NEEDS_TRANS("High contrast")}};
+    return list;
+}
+
+void colours::useTheme(const String& id) {
+    struct Set {
+        const char* id;
+        uint32 background, panel, raised, line, text, dim, accent;
+    };
+    static const Set sets[] = {
+        {"dark", 0xff16181c, 0xff1f2228, 0xff2a2e36, 0xff3a3f49, 0xffdfe3ea, 0xff8b93a1, 0xffe8b04a},
+        {"midnight", 0xff0f1420, 0xff161d2c, 0xff1f2839, 0xff2e3a50, 0xffdde6f3, 0xff8593ab, 0xff5aa9e6},
+        {"graphite", 0xff1a1a1a, 0xff232323, 0xff2e2e2e, 0xff404040, 0xffe6e6e6, 0xff9a9a9a, 0xff3bb7b0},
+        {"contrast", 0xff000000, 0xff0d0d0d, 0xff1c1c1c, 0xff5a5a5a, 0xffffffff, 0xffbdbdbd, 0xffffc83d},
+    };
+    const Set* s = &sets[0];
+    for (const Set& x : sets)
+        if (id == x.id) s = &x;
+    background = Colour(s->background);
+    panel = Colour(s->panel);
+    raised = Colour(s->raised);
+    line = Colour(s->line);
+    text = Colour(s->text);
+    dim = Colour(s->dim);
+    accent = Colour(s->accent);
+}
+
 Colour colours::forNode(const Json& node) {
     const std::string c = node.value("colour", std::string());
     if (c.size() == 7 && c[0] == '#') return Colour::fromString("ff" + String(c.substr(1)));
@@ -46,6 +75,96 @@ const std::vector<std::pair<const char*, const char*>>& colours::palette() {
         {NEEDS_TRANS("Purple"), "#a274e0"}, {NEEDS_TRANS("Pink"), "#de6fb0"},
     };
     return list;
+}
+
+// ---------------------------------------------------------------- Tips
+
+namespace {
+const std::pair<const char*, const char*> kTips[] = {
+    {"mixer", NEEDS_TRANS("Ctrl+K finds any setting, scene or macro. Ctrl+Z undoes, Ctrl+L maps MIDI.")},
+    {"general", NEEDS_TRANS("Boost helps Windows devices that crackle. It needs Faider installed for all users.")},
+    {"setup", NEEDS_TRANS("Answer the four questions, then Build adds that mix.")},
+    {"preflight", NEEDS_TRANS("Each problem found has a button that fixes it.")},
+    {"mixminus", NEEDS_TRANS("Tick Minus on a guest's strip: their feed has everything but them.")},
+    {"audio", NEEDS_TRANS("The clock runs the audio. ASIO gives the lowest latency.")},
+    {"devices", NEEDS_TRANS("Volume, mute, default roles and format for every device, in one list.")},
+    {"plugins", NEEDS_TRANS("Scan once after installing plugins. Failed plugins are listed, not loaded.")},
+    {"midi", NEEDS_TRANS("Learn, then move a control. Esc or Cancel stops learning.")},
+    {"hotkeys", NEEDS_TRANS("Hotkeys work while a game has focus. Delete clears a key.")},
+    {"automation", NEEDS_TRANS("OSC addresses are listed in the manual. OBS rules work both ways.")},
+    {"macros", NEEDS_TRANS("Momentary undoes a macro's mutes and volumes when its key is let go.")},
+    {"apps", NEEDS_TRANS("A program with a rule gets its own channel when it plays.")},
+    {"mix", NEEDS_TRANS("History keeps earlier versions of the mix: Restore goes back to one.")},
+};
+}  // namespace
+
+String tips::text(const String& page) {
+    for (const auto& [id, text] : kTips)
+        if (page == id) return TRANS(text);
+    return {};
+}
+
+const std::vector<String>& tips::pages() {
+    static const std::vector<String> list = [] {
+        std::vector<String> l;
+        for (const auto& t : kTips) l.push_back(t.first);
+        return l;
+    }();
+    return list;
+}
+
+bool tips::on() { return settings::getInt("tips", 1) != 0; }
+void tips::setOn(bool on) { settings::set("tips", on ? 1 : 0); }
+bool tips::seen(const String& page) { return settings::getInt("tipSeen." + page, 0) != 0; }
+void tips::markSeen(const String& page) { settings::set("tipSeen." + page, 1); }
+void tips::showAgain() {
+    for (const String& p : pages()) settings::set("tipSeen." + p, 0);
+    setOn(true);
+}
+
+TipBar::TipBar() {
+    text_.setColour(Label::textColourId, colours::text);
+    text_.setMinimumHorizontalScale(0.7f);
+    close_.setButtonText(String::fromUTF8("\xc3\x97"));
+    close_.onClick = [this] { dismiss(); };
+    addAndMakeVisible(text_);
+    addAndMakeVisible(close_);
+    setVisible(false);
+}
+
+bool TipBar::offer(const String& page) {
+    const String t = tips::text(page);
+    const bool show = t.isNotEmpty() && tips::on() && !tips::seen(page);
+    if (show) {
+        tips::markSeen(page);
+        text_.setText(TRANS("Tip") + ": " + t, dontSendNotification);
+    }
+    if (show != isVisible() || show) {
+        setVisible(show);
+        if (onChange) onChange();
+    }
+    return show;
+}
+
+void TipBar::dismiss() {
+    if (!isVisible()) return;
+    setVisible(false);
+    if (onChange) onChange();
+}
+
+void TipBar::resized() {
+    auto b = getLocalBounds().reduced(10, 4);
+    close_.setBounds(b.removeFromRight(28));
+    b.removeFromRight(8);
+    text_.setBounds(b);
+}
+
+void TipBar::paint(Graphics& g) {
+    const auto box = getLocalBounds().reduced(6, 2).toFloat();
+    g.setColour(colours::raised);
+    g.fillRoundedRectangle(box, 5.0f);
+    g.setColour(colours::accent);
+    g.fillRoundedRectangle(box.withWidth(4.0f), 2.0f);
 }
 
 void ask(Component* owner, const String& question, const String& yes, std::function<void()> then) {
@@ -174,7 +293,9 @@ void Editors::changeListenerCallback(ChangeBroadcaster*) {
 
 // ---------------------------------------------------------------- Look
 
-Look::Look() {
+Look::Look() { applyColours(); }
+
+void Look::applyColours() {
     setColour(ResizableWindow::backgroundColourId, colours::background);
     setColour(TextButton::buttonColourId, colours::raised);
     setColour(TextButton::buttonOnColourId, colours::accent);
@@ -1469,6 +1590,7 @@ void MixerView::refreshScenes() {
 }
 
 MixerView::~MixerView() {
+    players_.clear();
     map_.reset();
     model_.removeChangeListener(this);
     strips_.clear();
@@ -1937,9 +2059,37 @@ void MixerView::stepDrawer(float by) {
 }
 
 void MixerView::settle() { stepDrawer(1.0f); }
+struct MixerView::PlayerWindow : DocumentWindow {
+    SafePointer<MixerView> owner;
+    uint32_t node;
+    String key;  // "window.pads" / "window.tape": where it was
+    PlayerWindow(MixerView& o, uint32_t n, const String& kind, const String& title, std::unique_ptr<Component> content)
+        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), owner(&o), node(n), key("window." + kind) {
+        setUsingNativeTitleBar(true);
+        setContentOwned(content.release(), true);
+        setResizable(true, false);
+        setResizeLimits(420, 300, 4000, 3000);
+        const String was = settings::get(key);
+        if (was.isEmpty() || !restoreWindowStateFromString(was)) centreWithSize(getWidth(), getHeight());
+    }
+    ~PlayerWindow() override { settings::set(key, getWindowStateAsString()); }
+    void closeButtonPressed() override {
+        MessageManager::callAsync([o = owner, n = node] {  // (not while in its own handler)
+            if (o) o->closePlayer(n);
+        });
+    }
+};
+
+void MixerView::closePlayer(uint32_t node) { players_.erase(node); }
+
 void MixerView::openPlayer(uint32_t node) {
     const auto n = model_.node(node);
     if (!n) return;
+    if (auto it = players_.find(node); it != players_.end()) {
+        it->second->setVisible(true);
+        it->second->toFront(true);
+        return;
+    }
     std::unique_ptr<Component> content;
     if (n->value("device", "") == "pads") {
         content = std::make_unique<PadsView>(model_, node);
@@ -1953,8 +2103,12 @@ void MixerView::openPlayer(uint32_t node) {
     model_.select(node);
     Rectangle<int> area;
     if (auto* v = view(node)) area = v->getScreenBounds();
-    if (showPopout) showPopout(std::move(content), area);
-    else CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
+    if (showPopout) return showPopout(std::move(content), area);
+    const String kind = String::fromUTF8(n->value("device", "").c_str());
+    const String title = String::fromUTF8(n->value("name", "").c_str());
+    auto w = std::make_unique<PlayerWindow>(*this, node, kind, title.isNotEmpty() ? title : kind, std::move(content));
+    w->setVisible(true);
+    players_[node] = std::move(w);
 }
 
 Button* MixerView::fxButton(uint32_t node) {
@@ -2016,7 +2170,10 @@ size_t MixerView::mapTargets() const { return map_ ? map_->targets().size() : 0;
 
 void MixerView::paint(Graphics& g) { g.fillAll(colours::background); }
 
-void MixerView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
+void MixerView::changeListenerCallback(ChangeBroadcaster*) {
+    std::erase_if(players_, [this](const auto& p) { return !model_.node(p.first); });  // (its source gone: its window too)
+    rebuild();
+}
 
 void MixerView::timerCallback() {
     // A scene gliding moves faders the model hasn't seen: read them again while it does.
@@ -5497,6 +5654,33 @@ SettingsView::SettingsView() {
         addAndMakeVisible(t);
     }
 
+    themeLabel_.setText(TRANS("Theme"), dontSendNotification);
+    {
+        const String chosen = settings::get("theme", "dark");
+        int id = 1;
+        for (const auto& [key, name] : colours::themes()) {
+            theme_.addItem(TRANS(name), id);
+            if (chosen == key) theme_.setSelectedId(id, dontSendNotification);
+            ++id;
+        }
+        if (theme_.getSelectedId() == 0) theme_.setSelectedId(1, dontSendNotification);
+    }
+    theme_.onChange = [this] {
+        const int i = theme_.getSelectedItemIndex();
+        if (i < 0) return;
+        settings::set("theme", String(colours::themes()[static_cast<size_t>(i)].first));
+        note_.setText(TRANS("Applies after restart"), dontSendNotification);
+        restart_.setVisible(restartNow != nullptr);
+    };
+    tips_.setButtonText(TRANS("Tips"));
+    tips_.setToggleState(tips::on(), dontSendNotification);
+    tips_.onClick = [this] { tips::setOn(tips_.getToggleState()); };
+    tipsAgain_.setButtonText(TRANS("Show again"));
+    tipsAgain_.onClick = [this] {
+        tips::showAgain();
+        tips_.setToggleState(true, dontSendNotification);
+    };
+    for (Component* c : std::initializer_list<Component*>{&themeLabel_, &theme_, &tips_, &tipsAgain_}) addAndMakeVisible(c);
     zoomLabel_.setText(TRANS("Zoom"), dontSendNotification);
     for (int z : {75, 90, 100, 110, 125, 150, 175, 200}) zoom_.addItem(String(z) + "%", z);
     zoom_.setSelectedId(settings::getInt("zoom", 100), dontSendNotification);
@@ -5596,7 +5780,10 @@ void SettingsView::resized() {
     openFolder_.setBounds(row.removeFromRight(150));
     kept_.setBounds(row.withTrimmedRight(8));
     b.removeFromTop(12);
-    warnMuted_.setBounds(b.removeFromTop(30).removeFromLeft(400));
+    row = b.removeFromTop(30);
+    warnMuted_.setBounds(row.removeFromLeft(400));
+    tips_.setBounds(row.removeFromLeft(100));
+    tipsAgain_.setBounds(row.removeFromLeft(120));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
     noticesLabel_.setBounds(row.removeFromLeft(160));
@@ -5605,6 +5792,9 @@ void SettingsView::resized() {
     row = b.removeFromTop(30);
     zoomLabel_.setBounds(row.removeFromLeft(160));
     zoom_.setBounds(row.removeFromLeft(120));
+    row.removeFromLeft(40);
+    themeLabel_.setBounds(row.removeFromLeft(70));
+    theme_.setBounds(row.removeFromLeft(180));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
     startLabel_.setBounds(row.removeFromLeft(160));
@@ -5679,6 +5869,8 @@ SettingsPanel::SettingsPanel() {
     missing_.setColour(Label::textColourId, colours::dim);
     missing_.setJustificationType(Justification::centred);
     addChildComponent(missing_);
+    addChildComponent(tip_);
+    tip_.onChange = [this] { resized(); };
 }
 
 void SettingsPanel::addPage(const String& id, const String& title, Component* view) {
@@ -5717,6 +5909,9 @@ void SettingsPanel::show(const String& id) {
     current_ = id;
     missing_.setVisible(chosen->view == nullptr);
     if (chosen->view) addAndMakeVisible(chosen->view);
+    if (isShowing()) tip_.offer(id);  // (a page picked here; openTool offers it otherwise)
+    else tip_.dismiss();
+    tip_.toFront(false);
     resized();
 }
 
@@ -5733,6 +5928,7 @@ void SettingsPanel::resized() {
         p.button->setBounds(side.removeFromTop(32));
         side.removeFromTop(6);
     }
+    if (tip_.isVisible()) tip_.setBounds(b.removeFromBottom(TipBar::kHeight));
     for (auto& p : pages_)
         if (p.id == current_ && p.view) p.view->setBounds(b);
     missing_.setBounds(b);
@@ -5820,6 +6016,8 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     addAndMakeVisible(mixer_);
     addChildComponent(palette_);
     addChildComponent(notices_);
+    addChildComponent(tip_);
+    tip_.onChange = [this] { resized(); };
     setWantsKeyboardFocus(true);
     status_.setColour(Label::textColourId, colours::dim);
     status_.setText(info_, dontSendNotification);
@@ -5848,6 +6046,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "mixminus") mixMinus_.refresh();
     if (page == "preflight") preflight_.run();
     const String title = TRANS("Settings");
+    settingsPanel_.tip().offer(page);
     if (showTool) return showTool(settingsPanel_, title);
     if (!tools_.empty()) {
         tools_.front()->setVisible(true);
@@ -5875,6 +6074,7 @@ void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
 void MainComponent::resized() {
     auto b = getLocalBounds();
     status_.setBounds(b.removeFromBottom(24).reduced(8, 2));
+    if (tip_.isVisible()) tip_.setBounds(b.removeFromBottom(TipBar::kHeight));
     mixer_.setBounds(b);
     const int rows = static_cast<int>(palette_.shown().size());
     palette_.setBounds(Rectangle<int>(0, 0, std::min(560, getWidth() - 32), 48 + rows * 28).withCentre({getWidth() / 2, 0}).withY(60));

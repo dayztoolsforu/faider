@@ -76,6 +76,7 @@ void console() {
     const File settingsFile = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-console-test-settings.json");
     settingsFile.deleteFile();
     ui::settings::setFile(settingsFile);
+    ui::tips::setOn(false);  // (pages as they are; tips are checked on their own)
     // (an extension, one whose section has its own window, outlives the engine running it)
     hosts::Extensions extensions;
     {
@@ -869,6 +870,36 @@ void console() {
         page.removeRuleButton(0)->onClick();
         page.removeRuleButton(0)->onClick();
         CHECK(page.rules() == 0);
+    }
+
+    // Tips: a page's the first time it's shown, then not; closed; off; Show again. Themes.
+    {
+        auto& tip = main.settingsPanel().tip();
+        main.settings().tipsAgainButton().onClick();
+        CHECK(ui::tips::on() && main.settings().tipsButton().getToggleState() && !ui::tips::seen("midi"));
+        main.openTool("midi");
+        CHECK(tip.isVisible() && tip.text().contains("Learn") && ui::tips::seen("midi"));
+        main.openTool("midi");
+        CHECK(!tip.isVisible());
+        main.openTool("macros");
+        CHECK(tip.isVisible());
+        tip.closeButton().onClick();
+        CHECK(!tip.isVisible());
+        CHECK(main.tip().offer("mixer") && main.tip().isVisible() && !main.tip().offer("mixer") && !main.tip().isVisible());
+        main.settings().tipsButton().setToggleState(false, dontSendNotification);
+        main.settings().tipsButton().onClick();
+        main.openTool("hotkeys");
+        CHECK(!ui::tips::on() && !tip.isVisible());
+        for (const String& p : ui::tips::pages()) CHECK(ui::tips::text(p).isNotEmpty());
+        // Themes: chosen (from the next start), and each one's colours.
+        main.settings().themeBox().setSelectedItemIndex(1, sendNotificationSync);
+        CHECK(ui::settings::get("theme") == "midnight");
+        ui::colours::useTheme("graphite");
+        CHECK(ui::colours::accent == Colour(0xff3bb7b0));
+        ui::colours::useTheme("no such theme");
+        CHECK(ui::colours::background == Colour(0xff16181c) && ui::colours::accent == Colour(0xffe8b04a));
+        main.settings().themeBox().setSelectedItemIndex(0, sendNotificationSync);
+        CHECK(ui::settings::get("theme") == "dark");
     }
 
     // Settings > Macros: a macro made, its steps and triggers added from the forms, run, trimmed,

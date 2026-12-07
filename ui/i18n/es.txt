@@ -498,3 +498,6 @@ countries: es mx ar co cl pe
 "choose a pad" = "elige un pad"
 "Pads..." = "Pads..."
 "Pad..." = "Pad..."
+"MIDI map" = "Mapa MIDI"
+"MIDI map: move a control. Esc: cancel" = "Mapa MIDI: mueve un control. Esc: cancelar"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "Mapa MIDI: haz clic en un control. Clic derecho: borrar. Esc: listo"

@@ -498,3 +498,6 @@ countries: cn sg
 "choose a pad" = "选择一个打击垫"
 "Pads..." = "打击垫..."
 "Pad..." = "打击垫..."
+"MIDI map" = "MIDI 映射"
+"MIDI map: move a control. Esc: cancel" = "MIDI 映射: 移动一个控件。Esc: 取消"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI 映射: 点击一个控件。右键: 清除。Esc: 完成"

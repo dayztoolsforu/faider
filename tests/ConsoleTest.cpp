@@ -1179,6 +1179,21 @@ void console() {
     CHECK(switched.size() == 1 && switched[0] == std::make_pair(std::string("Keys"), true));
     main.midi().clearAll(false);
     CHECK(main.midi().rows() == 0);
+    // MIDI map mode on the desk: Ctrl+L; a fader, pan and mute outlined per strip; click, move, mapped.
+    CHECK(main.keyPressed(KeyPress('l', ModifierKeys::commandModifier, 0)));
+    CHECK(main.mixer().mapping());
+    CHECK(main.mixer().mapTargets() >= 4);  // (the voice's and the speakers' fader and mute at least)
+    main.mixer().mapPick(voice, "mute");
+    CHECK(controller.learning());
+    main.mixer().mapPick(voice, "mute");  // the same again: cancelled
+    CHECK(!controller.learning());
+    main.mixer().mapPick(voice, "mute");
+    controller.midi(control::MidiMessage{"Pad", 0x90, 44, 100});
+    CHECK(!controller.learning() && controller.handle(control::Json{{"cmd", "midiMappings"}})["mappings"].size() == 1);
+    main.mixer().mapPick(voice, "fader");
+    main.mixer().setMapping(false);  // (ending it stops learning)
+    CHECK(!main.mixer().mapping() && !controller.learning());
+    main.midi().clearAll(false);
     main.midi().inputs = nullptr;
     main.midi().setInput = nullptr;
 

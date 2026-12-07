@@ -73,6 +73,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   (`midiClear`); the last control moved, and a mapping's row lit while its control moves; a pad as
   a target (note velocity, release lets a Hold pad go). Learning a control, or for a target, that
   has a mapping already replaces it rather than adding a second.
+- MIDI map mode (Ctrl+L, Find, or MIDI map on the MIDI page): over the desk, every fader, pan and
+  mute outlined (amber, with its control, when mapped); click one and move a control; again or Esc
+  cancels; right-click to learn or clear; Esc ends it.
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

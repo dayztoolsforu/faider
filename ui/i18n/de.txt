@@ -498,3 +498,6 @@ countries: de at ch
 "choose a pad" = "ein Pad wählen"
 "Pads..." = "Pads..."
 "Pad..." = "Pad..."
+"MIDI map" = "MIDI-Zuordnung"
+"MIDI map: move a control. Esc: cancel" = "MIDI-Zuordnung: Regler bewegen. Esc: abbrechen"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-Zuordnung: Bedienelement anklicken. Rechtsklick: löschen. Esc: fertig"

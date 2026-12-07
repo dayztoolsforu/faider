@@ -356,6 +356,8 @@ Step by step, for the tools Faider works with. Tick steps as you go; your progre
 
 The last control moved is shown above the list, and a mapping's row lights while its control moves. **Clear all** removes every mapping.
 
+**MIDI map** (on the page, in Find, or **Ctrl+L** on the desk) maps on the desk itself: every fader, pan and mute is outlined, amber with its control's name when it has one. Click one and move a control; click it again or press Esc to cancel. Right-click one for **Learn** or **Clear**. Esc (or Ctrl+L) when nothing is being learnt ends it.
+
 ### OSC apps and tablets
 
 1. For a tablet or phone: Settings > Automation > tick **From other devices**. The page shows this PC's address; if Windows asks, allow Faider on private networks.

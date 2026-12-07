@@ -498,3 +498,6 @@ countries: nl be
 "choose a pad" = "kies een pad"
 "Pads..." = "Pads..."
 "Pad..." = "Pad..."
+"MIDI map" = "MIDI-toewijzing"
+"MIDI map: move a control. Esc: cancel" = "MIDI-toewijzing: beweeg een regelaar. Esc: annuleren"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-toewijzing: klik op een regelaar. Rechtsklik: wissen. Esc: klaar"

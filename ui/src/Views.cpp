@@ -853,6 +853,136 @@ std::vector<std::string> MixerView::listedSections() const {
     return out;
 }
 
+// MIDI map mode: over the desk, every fader, pan and mute outlined (amber with its control's name
+// when it has one); click one, move a control, and it's mapped. Click it again or Esc: cancelled;
+// right-click: Learn or Clear; Esc with nothing being learnt (or Ctrl+L): done.
+struct MixerView::MapOverlay : Component, private Timer {
+    explicit MapOverlay(MixerView& view) : view_(view) {
+        setWantsKeyboardFocus(true);
+        startTimerHz(10);
+        read();
+    }
+    struct Target {
+        Json target;  // {action, node}
+        Rectangle<int> area;
+        String bound;  // its control ("CC 7"), if it has one
+        int mapping = -1;
+    };
+    std::vector<Target> targets() const {
+        std::vector<Target> out;
+        for (uint32_t node : view_.stripOrder())
+            for (const char* action : {"fader", "pan", "mute"}) {
+                Component* c = std::string(action) == "fader" ? static_cast<Component*>(view_.fader(node))
+                               : std::string(action) == "pan" ? static_cast<Component*>(view_.pan(node))
+                                                               : static_cast<Component*>(view_.mute(node));
+                if (c == nullptr || !c->isVisible() || c->getWidth() <= 0) continue;
+                const auto area = getLocalArea(c, c->getLocalBounds()).getIntersection(getLocalBounds().withTrimmedBottom(kBar));
+                if (area.isEmpty()) continue;
+                Target t{Json{{"action", action}, {"node", node}}, area, {}, -1};
+                for (size_t i = 0; i < mappings_.size(); ++i)
+                    if (mappings_[i]["target"] == t.target) {
+                        const Json& s = mappings_[i]["source"];
+                        t.bound = (s.value("kind", "cc") == "note" ? TRANS("Note") : String("CC")) + " " + String(s.value("number", 0));
+                        t.mapping = static_cast<int>(i);
+                    }
+                out.push_back(std::move(t));
+            }
+        return out;
+    }
+    const Target* at(Point<int> p, const std::vector<Target>& list) const {
+        for (const auto& t : list)
+            if (t.area.expanded(2).contains(p)) return &t;
+        return nullptr;
+    }
+    // A target clicked: learnt (again: cancelled); right-click: its menu.
+    void pick(const Json& target, bool menu) {
+        auto& model = view_.model_;
+        if (!menu) {
+            if (learning_ == target) model.run(Json{{"cmd", "midiCancelLearn"}});
+            else model.run(Json{{"cmd", "midiLearn"}, {"target", target}});
+            read();
+            return;
+        }
+        int mapping = -1;
+        for (size_t i = 0; i < mappings_.size(); ++i)
+            if (mappings_[i]["target"] == target) mapping = static_cast<int>(i);
+        PopupMenu m;
+        m.addItem(1, TRANS("Learn"));
+        m.addItem(2, TRANS("Clear"), mapping >= 0);
+        m.showMenuAsync(PopupMenu::Options(), [self = SafePointer<MapOverlay>(this), target, mapping](int r) {
+            if (!self) return;
+            if (r == 1) self->view_.model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
+            if (r == 2) self->view_.model_.run(Json{{"cmd", "midiUnmap"}, {"index", mapping}});
+            self->read();
+        });
+    }
+    void mouseDown(const MouseEvent& e) override {
+        const auto list = targets();
+        if (const Target* t = at(e.getPosition(), list)) pick(t->target, e.mods.isPopupMenu());
+    }
+    void mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) override {
+        // The desk scrolls under it; no control turns.
+        view_.viewport_.mouseWheelMove(e.getEventRelativeTo(&view_.viewport_), w);
+    }
+    bool keyPressed(const KeyPress& key) override {
+        if (key != KeyPress::escapeKey) return false;
+        if (!learning_.is_null()) {
+            view_.model_.run(Json{{"cmd", "midiCancelLearn"}});
+            read();
+        } else {
+            view_.setMapping(false);
+        }
+        return true;
+    }
+    void read() {
+        const Json reply = view_.model_.controller().handle(Json{{"cmd", "midiMappings"}});
+        mappings_ = reply.value("mappings", Json::array());
+        learning_ = reply.value("learning", false) ? reply.value("learningTarget", Json()) : Json();
+        repaint();
+    }
+    void timerCallback() override {
+        pulse_ = (pulse_ + 1) % 10;
+        read();
+        if (isShowing() && !hasKeyboardFocus(true) && Component::getCurrentlyFocusedComponent() == nullptr) grabKeyboardFocus();
+    }
+    void paint(Graphics& g) override {
+        g.fillAll(Colours::black.withAlpha(0.45f));
+        g.setFont(FontOptions(12.0f));
+        for (const auto& t : targets()) {
+            const bool learning = t.target == learning_;
+            const auto r = t.area.toFloat().reduced(0.5f);
+            const Colour c = learning ? colours::good : t.mapping >= 0 ? colours::accent : Colour(0xff4ac6e8);
+            if (learning) {
+                g.setColour(c.withAlpha(0.2f + 0.04f * static_cast<float>(pulse_)));
+                g.fillRoundedRectangle(r, 3.0f);
+            }
+            g.setColour(c);
+            g.drawRoundedRectangle(r, 3.0f, 1.5f);
+            const String tag = learning ? TRANS("Move a control") : t.bound;
+            if (tag.isNotEmpty()) {
+                const auto box = t.area.withHeight(16).withY(t.area.getY() - 16).withSizeKeepingCentre(
+                    std::max(t.area.getWidth(), GlyphArrangement::getStringWidthInt(g.getCurrentFont(), tag) + 8), 16);
+                g.setColour(c);
+                g.fillRoundedRectangle(box.toFloat(), 2.0f);
+                g.setColour(Colours::black);
+                g.drawText(tag, box, Justification::centred, false);
+            }
+        }
+        auto bar = getLocalBounds().removeFromBottom(kBar);
+        g.setColour(colours::panel);
+        g.fillRect(bar);
+        g.setColour(colours::text);
+        g.setFont(FontOptions(14.0f));
+        const String text = !learning_.is_null() ? TRANS("MIDI map: move a control. Esc: cancel")
+                                                 : TRANS("MIDI map: click a control. Right-click: clear. Esc: done");
+        g.drawText(text, bar.reduced(10, 0), Justification::centredLeft, true);
+    }
+    static constexpr int kBar = 30;
+    MixerView& view_;
+    Json mappings_ = Json::array(), learning_;
+    int pulse_ = 0;
+};
+
 MixerView::MixerView(Model& model, Editors* editors)
     : model_(model), editors_(editors), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
     model_.addChangeListener(this);
@@ -1304,6 +1434,7 @@ void MixerView::refreshScenes() {
 }
 
 MixerView::~MixerView() {
+    map_.reset();
     model_.removeChangeListener(this);
     strips_.clear();
     sources_.clear();
@@ -1826,7 +1957,27 @@ void MixerView::resized() {
     }
     viewport_.setBounds(b);
     layOut();
+    if (map_) map_->setBounds(viewport_.getBounds());
 }
+
+void MixerView::setMapping(bool on) {
+    if (on == (map_ != nullptr)) return;
+    if (on) {
+        map_ = std::make_unique<MapOverlay>(*this);
+        addAndMakeVisible(*map_);
+        map_->setBounds(viewport_.getBounds());
+        if (isShowing()) map_->grabKeyboardFocus();
+    } else {
+        model_.run(Json{{"cmd", "midiCancelLearn"}});
+        map_.reset();
+    }
+}
+
+void MixerView::mapPick(uint32_t node, const std::string& action, bool menu) {
+    if (map_) map_->pick(Json{{"action", action}, {"node", node}}, menu);
+}
+
+size_t MixerView::mapTargets() const { return map_ ? map_->targets().size() : 0; }
 
 void MixerView::paint(Graphics& g) { g.fillAll(colours::background); }
 
@@ -2585,6 +2736,10 @@ MidiView::MidiView(Model& model) : model_(model) {
         refresh();
     };
     clear_.onClick = [this] { clearAll(); };
+    map_.setTooltip("Ctrl+L");
+    map_.onClick = [this] {
+        if (onMap) onMap();
+    };
     refreshInputs_.onClick = [this] {
         if (reopenInputs) reopenInputs();
         inputsShape_.clear();
@@ -2594,7 +2749,7 @@ MidiView::MidiView(Model& model) : model_(model) {
     status_.setColour(Label::textColourId, colours::dim);
     last_.setColour(Label::textColourId, colours::dim);
     last_.setJustificationType(Justification::centredRight);
-    for (Component* c : std::initializer_list<Component*>{&node_, &action_, &slot_, &param_, &learn_, &clear_, &refreshInputs_, &status_, &last_})
+    for (Component* c : std::initializer_list<Component*>{&node_, &action_, &slot_, &param_, &learn_, &clear_, &refreshInputs_, &map_, &status_, &last_})
         addAndMakeVisible(c);
     model_.addChangeListener(this);
     fillTargets();
@@ -2790,6 +2945,8 @@ void MidiView::resized() {
     for (auto& t : inputButtons_) t->setBounds(inputsRow.removeFromLeft(std::min(220, inputsRow.getWidth())));
     auto lastRow = b.removeFromTop(28);
     clear_.setBounds(lastRow.removeFromRight(110));
+    lastRow.removeFromRight(6);
+    map_.setBounds(lastRow.removeFromRight(110));
     last_.setBounds(lastRow.withTrimmedRight(8));
     for (auto& r : rows_) r->setBounds(b.removeFromTop(32));
 }
@@ -5292,6 +5449,10 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
     settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
     settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
+    midi_.onMap = [this] {
+        mixer_.setMapping(true);
+        if (auto* top = getTopLevelComponent()) top->toFront(true);
+    };
     settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
     settingsPanel_.addPage("automation", TRANS("Automation"), &automation_);
     settingsPanel_.addPage("macros", TRANS("Macros"), &macros_);
@@ -5541,6 +5702,7 @@ void MainComponent::openPalette() {
     add(TRANS("Mini mixer"), "tray window", [this] { if (onWindow) onWindow("mini"); });
     add(TRANS("Overlay"), "game window", [this] { if (onWindow) onWindow("overlay"); });
     add(TRANS("Manual"), "help guide", [] { URL(kManualUrl).launchInDefaultBrowser(); });
+    add(TRANS("MIDI map"), "midi learn controller ctrl+l", [this] { mixer_.setMapping(!mixer_.mapping()); });
     add(TRANS("Simple"), "mode", [this] { mixer_.setSimple(true); });
     add(TRANS("Pro"), "mode", [this] { mixer_.setSimple(false); });
     add(TRANS("Undo"), "", [this] { model_.undo(); });
@@ -5577,6 +5739,10 @@ bool MainComponent::keyPressed(const KeyPress& key) {
     const int code = key.getKeyCode();
     if (code == 'K' || code == 'k' || ((code == 'P' || code == 'p') && mods.isShiftDown())) {
         openPalette();
+        return true;
+    }
+    if (code == 'L' || code == 'l') {
+        mixer_.setMapping(!mixer_.mapping());
         return true;
     }
     if ((code == 'Z' || code == 'z') && !mods.isShiftDown()) {

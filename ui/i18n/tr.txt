@@ -498,3 +498,6 @@ countries: tr
 "choose a pad" = "bir ped seçin"
 "Pads..." = "Pedler..."
 "Pad..." = "Ped..."
+"MIDI map" = "MIDI eşleme"
+"MIDI map: move a control. Esc: cancel" = "MIDI eşleme: bir kontrolü oynatın. Esc: iptal"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI eşleme: bir kontrole tıklayın. Sağ tık: temizle. Esc: bitti"

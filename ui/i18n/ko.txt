@@ -498,3 +498,6 @@ countries: ko
 "choose a pad" = "패드를 선택하세요"
 "Pads..." = "패드..."
 "Pad..." = "패드..."
+"MIDI map" = "MIDI 매핑"
+"MIDI map: move a control. Esc: cancel" = "MIDI 매핑: 컨트롤을 움직이세요. Esc: 취소"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI 매핑: 컨트롤을 클릭하세요. 오른쪽 클릭: 지우기. Esc: 완료"

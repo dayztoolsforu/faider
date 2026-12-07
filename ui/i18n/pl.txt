@@ -498,3 +498,6 @@ countries: pl
 "choose a pad" = "wybierz pad"
 "Pads..." = "Pady..."
 "Pad..." = "Pad..."
+"MIDI map" = "Mapa MIDI"
+"MIDI map: move a control. Esc: cancel" = "Mapa MIDI: porusz kontrolerem. Esc: anuluj"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "Mapa MIDI: kliknij kontrolkę. Prawy przycisk: wyczyść. Esc: gotowe"

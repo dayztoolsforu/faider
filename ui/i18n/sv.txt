@@ -498,3 +498,6 @@ countries: se fi
 "choose a pad" = "välj en pad"
 "Pads..." = "Pads..."
 "Pad..." = "Pad..."
+"MIDI map" = "MIDI-mappning"
+"MIDI map: move a control. Esc: cancel" = "MIDI-mappning: rör en kontroll. Esc: avbryt"
+"MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-mappning: klicka på en kontroll. Högerklick: rensa. Esc: klar"

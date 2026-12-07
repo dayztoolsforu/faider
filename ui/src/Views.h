@@ -196,6 +196,12 @@ public:
     juce::String activity(uint32_t node) const;
     bool carrying(uint32_t from) const;
     juce::Label* stateLabel(uint32_t node);
+    // MIDI map mode (Ctrl+L): over the desk, click a fader, pan or mute, then move a control; the
+    // same again or Esc cancels learning, right-click clears, Esc (or Ctrl+L) ends it.
+    void setMapping(bool on);
+    bool mapping() const { return map_ != nullptr; }
+    void mapPick(uint32_t node, const std::string& action, bool menu = false);  // (as a click there)
+    size_t mapTargets() const;                                                  // the controls outlined
 
 private:
     struct Strip;
@@ -204,6 +210,8 @@ private:
     struct Wires;
     struct Palette;
     struct Scan;
+    struct MapOverlay;
+    std::unique_ptr<MapOverlay> map_;
     std::unique_ptr<Palette> palette_;
     std::unique_ptr<StackView> drawer_;
     uint32_t drawerNode_ = 0;
@@ -380,6 +388,7 @@ public:
     std::function<std::vector<Input>()> inputs;
     std::function<void(const std::string& name, bool on)> setInput;
     std::function<void()> reopenInputs;
+    std::function<void()> onMap;  // MIDI map: map on the desk itself
 
 private:
     void timerCallback() override {
@@ -400,7 +409,7 @@ private:
     void fillInputs();
     Model& model_;
     juce::ComboBox node_, action_, slot_, param_;
-    juce::TextButton learn_{TRANS("Learn")}, clear_{TRANS("Clear all")}, refreshInputs_{TRANS("Refresh")};
+    juce::TextButton learn_{TRANS("Learn")}, clear_{TRANS("Clear all")}, refreshInputs_{TRANS("Refresh")}, map_{TRANS("MIDI map")};
     juce::Label status_, last_;
     std::vector<std::unique_ptr<juce::ToggleButton>> inputButtons_;
     std::string inputsShape_;

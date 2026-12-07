@@ -501,3 +501,5 @@ countries: ja
 "MIDI map" = "MIDIマップ"
 "MIDI map: move a control. Esc: cancel" = "MIDIマップ: コントロールを動かす。Esc: キャンセル"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDIマップ: コントロールをクリック。右クリック: 消去。Esc: 完了"
+"Same key as %1" = "%1 と同じキー"
+"In Faider" = "Faider 内"

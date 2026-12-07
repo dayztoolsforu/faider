@@ -595,9 +595,12 @@ public:
     juce::ComboBox* padBox(size_t row);
     juce::Label* statusLabel(size_t row);
     int capturing() const { return capturing_; }
+    void focusLost(FocusChangeType) override;
+    static const std::vector<std::pair<const char*, juce::String>>& fixedKeys();
 
 private:
     struct Row;
+    juce::Rectangle<int> fixedArea_;
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void set(size_t index);  // the row's choices, to the controller
     Model& model_;

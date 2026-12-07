@@ -76,6 +76,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - MIDI map mode (Ctrl+L, Find, or MIDI map on the MIDI page): over the desk, every fader, pan and
   mute outlined (amber, with its control, when mapped); click one and move a control; again or Esc
   cancels; right-click to learn or clear; Esc ends it.
+- Settings > Hotkeys: Delete or Backspace while choosing a key leaves the row with none; leaving
+  the page cancels choosing; two hotkeys with one key say so (Same key as); the console's own
+  keys listed under them (In Faider).
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

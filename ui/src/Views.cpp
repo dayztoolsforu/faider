@@ -3633,7 +3633,12 @@ void HotkeysView::refresh() {
         r->pad.setSelectedId(static_cast<int>(h.value("pad", 0u)) + 1, dontSendNotification);
         r->pad.setVisible(action == "pad");
         r->status.setColour(Label::textColourId, colours::hot);
-        if (statusOf) r->status.setText(statusOf(i), dontSendNotification);
+        String status = statusOf ? statusOf(i) : String();
+        // Two with one key: only the first works (Windows gives a key to one).
+        for (size_t j = 0; j < list.size() && status.isEmpty() && !key.empty(); ++j)
+            if (j != i && String(list[j].value("key", "")).equalsIgnoreCase(String(key)))
+                status = TRANS("Same key as %1").replace("%1", hotkeyActionName(list[j].value("action", "")));
+        r->status.setText(status, dontSendNotification);
         r->remove.setButtonText(TRANS("Remove"));
         r->remove.onClick = [this, i] {
             if (capturing_ == static_cast<int>(i)) capturing_ = -1;
@@ -3702,6 +3707,17 @@ bool HotkeysView::keyPressed(const KeyPress& key) {
         refresh();
         return true;
     }
+    if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) {  // no key (the row stays)
+        const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
+        if (index < list.size()) {
+            Json h = list[index];
+            h["key"] = "";
+            model_.run(Json{{"cmd", "hotkeySet"}, {"index", index}, {"hotkey", h}});
+        }
+        capturing_ = -1;
+        refresh();
+        return true;
+    }
     if (!GlobalHotkeys::usable(key)) {
         if (index < rows_.size()) rows_[index]->status.setText(TRANS("Needs Ctrl, Alt or an F key"), dontSendNotification);
         return true;
@@ -3717,15 +3733,46 @@ bool HotkeysView::keyPressed(const KeyPress& key) {
     return true;
 }
 
+void HotkeysView::focusLost(FocusChangeType) {
+    // Capturing stops when the keyboard goes elsewhere (another window, another page). Checked
+    // after this event: a click on one of the page's own buttons moves focus within it.
+    MessageManager::callAsync([self = SafePointer<HotkeysView>(this)] {
+        if (self && self->capturing_ >= 0 && !self->hasKeyboardFocus(true)) {
+            self->capturing_ = -1;
+            self->refresh();
+        }
+    });
+}
+
 void HotkeysView::resized() {
     auto b = getLocalBounds().reduced(12);
     add_.setBounds(b.removeFromTop(30).withWidth(150));
     b.removeFromTop(10);
     empty_.setBounds(b.removeFromTop(30));
     for (auto& r : rows_) r->setBounds(b.removeFromTop(38));
+    fixedArea_ = b.removeFromBottom(26 + 20 * static_cast<int>(fixedKeys().size()));
 }
 
-void HotkeysView::paint(Graphics& g) { g.fillAll(colours::background); }
+const std::vector<std::pair<const char*, String>>& HotkeysView::fixedKeys() {
+    // Faider's own keys, in its window (not global, not changeable).
+    static const std::vector<std::pair<const char*, String>> keys = {
+        {"Ctrl+K", TRANS("Find")}, {"Ctrl+L", TRANS("MIDI map")}, {"Ctrl+Z", TRANS("Undo")}, {"Ctrl+Y", TRANS("Redo")}};
+    return keys;
+}
+
+void HotkeysView::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    auto b = fixedArea_;
+    g.setColour(colours::dim);
+    g.setFont(FontOptions(13.0f, Font::bold));
+    g.drawText(TRANS("In Faider"), b.removeFromTop(26), Justification::centredLeft);
+    g.setFont(FontOptions(13.0f));
+    for (const auto& [key, what] : fixedKeys()) {
+        auto row = b.removeFromTop(20);
+        g.drawText(key, row.removeFromLeft(110), Justification::centredLeft);
+        g.drawText(what, row, Justification::centredLeft);
+    }
+}
 
 Button* HotkeysView::keyButton(size_t row) { return row < rows_.size() ? &rows_[row]->key : nullptr; }
 ComboBox* HotkeysView::actionBox(size_t row) { return row < rows_.size() ? &rows_[row]->action : nullptr; }

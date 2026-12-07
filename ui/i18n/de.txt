@@ -501,3 +501,5 @@ countries: de at ch
 "MIDI map" = "MIDI-Zuordnung"
 "MIDI map: move a control. Esc: cancel" = "MIDI-Zuordnung: Regler bewegen. Esc: abbrechen"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-Zuordnung: Bedienelement anklicken. Rechtsklick: löschen. Esc: fertig"
+"Same key as %1" = "Gleiche Taste wie %1"
+"In Faider" = "In Faider"

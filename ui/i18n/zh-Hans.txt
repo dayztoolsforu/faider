@@ -501,3 +501,5 @@ countries: cn sg
 "MIDI map" = "MIDI 映射"
 "MIDI map: move a control. Esc: cancel" = "MIDI 映射: 移动一个控件。Esc: 取消"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI 映射: 点击一个控件。右键: 清除。Esc: 完成"
+"Same key as %1" = "与 %1 按键相同"
+"In Faider" = "在 Faider 中"

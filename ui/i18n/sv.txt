@@ -501,3 +501,5 @@ countries: se fi
 "MIDI map" = "MIDI-mappning"
 "MIDI map: move a control. Esc: cancel" = "MIDI-mappning: rör en kontroll. Esc: avbryt"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI-mappning: klicka på en kontroll. Högerklick: rensa. Esc: klar"
+"Same key as %1" = "Samma tangent som %1"
+"In Faider" = "I Faider"

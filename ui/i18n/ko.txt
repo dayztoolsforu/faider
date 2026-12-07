@@ -501,3 +501,5 @@ countries: ko
 "MIDI map" = "MIDI 매핑"
 "MIDI map: move a control. Esc: cancel" = "MIDI 매핑: 컨트롤을 움직이세요. Esc: 취소"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "MIDI 매핑: 컨트롤을 클릭하세요. 오른쪽 클릭: 지우기. Esc: 완료"
+"Same key as %1" = "%1와(과) 같은 키"
+"In Faider" = "Faider 안에서"

@@ -501,3 +501,5 @@ countries: es mx ar co cl pe
 "MIDI map" = "Mapa MIDI"
 "MIDI map: move a control. Esc: cancel" = "Mapa MIDI: mueve un control. Esc: cancelar"
 "MIDI map: click a control. Right-click: clear. Esc: done" = "Mapa MIDI: haz clic en un control. Clic derecho: borrar. Esc: listo"
+"Same key as %1" = "Misma tecla que %1"
+"In Faider" = "En Faider"

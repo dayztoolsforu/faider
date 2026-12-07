@@ -591,6 +591,16 @@ void console() {
         CHECK(keys.rows() == 1);
         keys.keyButton(0)->onClick();
         CHECK(keys.keyPressed(KeyPress(KeyPress::escapeKey)) && keys.capturing() == -1);
+        // Two with one key: the second says so. Delete while capturing: no key, the row kept.
+        model.run(control::Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", list[0]["key"]}, {"action", "overlay"}}}});
+        keys.refresh();
+        CHECK(keys.rows() == 2 && keys.statusLabel(1)->getText().startsWith("Same key as"));
+        keys.keyButton(1)->onClick();
+        CHECK(keys.keyPressed(KeyPress(KeyPress::deleteKey)) && keys.capturing() == -1);
+        CHECK(controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"][1]["key"] == "");
+        CHECK(keys.rows() == 2 && keys.statusLabel(1)->getText().isEmpty());
+        model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", 1}});
+        CHECK(ui::HotkeysView::fixedKeys().size() == 4);
         // (the remove button)
         model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", 0}});
         keys.refresh();

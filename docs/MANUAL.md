@@ -213,7 +213,7 @@ Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
 ### Hotkeys
 
-Settings > Hotkeys. They work system-wide, even while a game has focus. **Add hotkey**, press the combination (it needs Ctrl or Alt, or must be F1 to F24; **Esc** cancels), then choose what it does.
+Settings > Hotkeys. They work system-wide, even while a game has focus. **Add hotkey**, press the combination (it needs Ctrl or Alt, or must be F1 to F24), then choose what it does. To change a key, click it and press the new one. **Esc**, clicking it again or leaving the page cancels; **Delete** or **Backspace** leaves the row with no key.
 
 | Action | What |
 |---|---|
@@ -224,7 +224,7 @@ Settings > Hotkeys. They work system-wide, even while a game has focus. **Add ho
 | Overlay, Mini mixer | Shows or hides them |
 | Save instant replay | Saves what instant replay has kept |
 
-A combination another app already owns is marked **In use**.
+A combination another app already owns is marked **In use**. Two hotkeys with one key are marked **Same key as**: only the first works. Under the list, **In Faider** lists the console's own keys: Ctrl+K Find, Ctrl+L MIDI map, Ctrl+Z Undo, Ctrl+Y Redo.
 
 ### Tray icon and mini mixer
 

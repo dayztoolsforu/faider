@@ -61,7 +61,10 @@
 //   {"cmd":"session"} / {"cmd":"loadSession","session":{...}}
 //   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
 //       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
-//       / {"cmd":"midiCancelLearn"} / {"cmd":"midiDevices"}
+//       / {"cmd":"midiCancelLearn"} / {"cmd":"midiClear"} (every mapping) / {"cmd":"midiDevices"}
+//       Learning a control that drives something already, or for something that has a control
+//       already, replaces that mapping. midiMappings also says which moved just now ("moved"), what
+//       is being learnt ("learningTarget") and the last CC or note in ("last").
 //   {"cmd":"scenes"} / {"cmd":"sceneSave","name":N} / {"cmd":"sceneRecall","name":N,"glide":seconds?}
 //       / {"cmd":"sceneDelete","name":N}: faders, mutes, sections in or out and parameters; a recall
 //       switches mutes, sections, switches and choices at once and glides the rest
@@ -238,6 +241,7 @@ private:
     std::vector<MidiMapping> midi_;
     std::optional<MidiTarget> learning_;
     std::vector<std::string> midiDevices_;
+    Json lastMidi_;  // the last CC or note that came in, for the MIDI page
 
     void emit(Json event);
     Json snapshot() const;

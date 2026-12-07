@@ -1161,9 +1161,16 @@ Json Controller::handleOne(const Json& request) {
             emit({{"event", "rateSync"}});
         } else if (cmd == "midiMappings") {
             Json list = Json::array();
-            for (const auto& m : midi_) list.push_back(toJson(m));
+            const double at = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            for (const auto& m : midi_) {
+                Json j = toJson(m);
+                j["moved"] = m.movedAt > 0.0 && at - m.movedAt < 0.4;  // (its control moved just now)
+                list.push_back(std::move(j));
+            }
             reply["mappings"] = list;
             reply["learning"] = learning_.has_value();
+            if (learning_) reply["learningTarget"] = toJson(MidiMapping{{}, *learning_})["target"];
+            if (!lastMidi_.is_null()) reply["last"] = lastMidi_;
         } else if (cmd == "midiMap") {
             MidiMapping m = mappingFromJson(request.at("mapping"));
             if (!engine_.graph().find(NodeId{m.target.node})) return fail("no such node");
@@ -1178,6 +1185,9 @@ Json Controller::handleOne(const Json& request) {
             if (!engine_.graph().find(NodeId{t.node})) return fail("no such node");
             learning_ = t;
         } else if (cmd == "midiCancelLearn") {
+            learning_.reset();
+        } else if (cmd == "midiClear") {
+            midi_.clear();
             learning_.reset();
         } else if (cmd == "midiDevices") {
             reply["devices"] = midiDevices_;
@@ -2239,22 +2249,30 @@ void Controller::tick() {
 }
 
 void Controller::midi(const MidiMessage& m) {
-    const bool isNote = (m.status & 0xF0) == 0x90, isCc = m.isCc();
+    const bool isNote = m.isNote(), isCc = m.isCc();
     if (!isNote && !isCc) return;
+    const double at = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const bool released = isNote && !m.isNoteOn();
+    lastMidi_ = {{"device", m.device}, {"channel", m.channel()}, {"kind", isNote ? "note" : "cc"}, {"number", m.data1},
+                 {"value", released ? 0 : m.data2}};
     if (learning_) {
-        if (isNote && !m.isNoteOn()) return;  // (a note's release teaches nothing)
+        if (released) return;  // (a note's release teaches nothing)
         MidiMapping learnt;
         learnt.source = {m.device, m.channel(), isNote, m.data1};
         learnt.target = *learning_;
+        learnt.movedAt = at;
         learning_.reset();
+        // One control drives one thing, and one thing has one control: what either had goes.
+        std::erase_if(midi_, [&](const MidiMapping& old) { return old.source == learnt.source || old.target == learnt.target; });
         midi_.push_back(learnt);
         return;
     }
-    for (const auto& map : midi_) {
+    for (auto& map : midi_) {
         if (!map.source.matches(m)) continue;
+        map.movedAt = at;
         const MidiTarget& t = map.target;
-        const int v = m.data2;
-        if (isNote && !m.isNoteOn()) continue;  // notes act on press
+        const int v = released ? 0 : m.data2;
+        if (released && t.action != "pad") continue;  // notes act on press (a hold pad lets go on release)
         if (t.action == "fader") {
             if (isCc) handle(Json{{"cmd", "setFader"}, {"node", t.node}, {"db", faderDbFor(v)}});
         } else if (t.action == "pan") {

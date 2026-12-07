@@ -68,6 +68,11 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - One JSON command set over WebSocket (127.0.0.1 only; foreign web pages are refused) and OSC.
   Events go out for every change.
 - OBS (obs-websocket 5) rules in both directions; a Stream Deck plugin; MIDI mapping with learn.
+- Settings > MIDI as the earlier Faider had it: learning is cancelled by Learn again (Cancel), Esc
+  or leaving the page; inputs switched on or off one by one (kept per PC) and Refresh; Clear all
+  (`midiClear`); the last control moved, and a mapping's row lit while its control moves; a pad as
+  a target (note velocity, release lets a Hold pad go). Learning a control, or for a target, that
+  has a mapping already replaces it rather than adding a second.
 - Undo and redo for the graph, stacks, parameters, faders, pans, mutes, names, colours and the
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless

@@ -1158,6 +1158,29 @@ void console() {
     CHECK(engine.fader(graph::NodeId{voice}) == 12.0f);
     main.midi().refresh();
     CHECK(main.midi().rows() == 1);
+    CHECK(main.midi().rowLit(0));  // (its control just moved)
+    CHECK(main.midi().lastText().contains("CC 1"));
+    // Learn again cancels; so does Esc; Clear all takes every mapping.
+    main.midi().learnButton().onClick();
+    CHECK(controller.learning());
+    main.midi().learnButton().onClick();
+    CHECK(!controller.learning());
+    main.midi().learnButton().onClick();
+    CHECK(main.midi().keyPressed(KeyPress(KeyPress::escapeKey)));
+    CHECK(!controller.learning());
+    // The inputs: a switch each, which the program opens or leaves shut.
+    std::vector<std::pair<std::string, bool>> switched;
+    main.midi().inputs = [] { return std::vector<ui::MidiView::Input>{{"Pad", true, true}, {"Keys", false, false}}; };
+    main.midi().setInput = [&](const std::string& name, bool on) { switched.emplace_back(name, on); };
+    main.midi().refresh();
+    CHECK(main.midi().inputButtons() == 2 && main.midi().inputButton(0).getToggleState() && !main.midi().inputButton(1).getToggleState());
+    main.midi().inputButton(1).setToggleState(true, dontSendNotification);
+    main.midi().inputButton(1).onClick();
+    CHECK(switched.size() == 1 && switched[0] == std::make_pair(std::string("Keys"), true));
+    main.midi().clearAll(false);
+    CHECK(main.midi().rows() == 0);
+    main.midi().inputs = nullptr;
+    main.midi().setInput = nullptr;
 
     // Adding an app as a source: the apps using audio are offered by name (not typed).
     controller.setAppLister([] {

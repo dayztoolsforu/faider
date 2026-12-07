@@ -277,7 +277,7 @@ public:
         oscNetwork_ = ui::settings::getInt("oscNetwork", 0) != 0;
         if (osc_.start(static_cast<uint16_t>(oscPort_), error, oscNetwork_)) info += "  |  OSC " + std::to_string(oscPort_);
 
-        controller_->setMidiDevices(midi_.openAll());
+        openMidi();
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
         // The event log: what the start said, every error and note, and what happened.
         log_.add("Faider " + String(FAIDER_VERSION));
@@ -360,6 +360,27 @@ public:
             log_.add("Faider " + version + " is out");
         };
         content->hotkeys().statusOf = [this](size_t i) { return hotkeysRefused_.count(i) ? TRANS("In use") : String(); };
+        content->midi().inputs = [this] {
+            // Every input on this PC: on (asked for), and open (on, and not busy elsewhere).
+            std::vector<ui::MidiView::Input> out;
+            const auto off = midiOff();
+            const auto open = controller_->handle(control::Json{{"cmd", "midiDevices"}}).value("devices", control::Json::array());
+            for (const auto& name : windows::MidiInputs::devices()) {
+                const bool on = std::find(off.begin(), off.end(), name) == off.end();
+                out.push_back({name, on, std::find(open.begin(), open.end(), name) != open.end()});
+            }
+            return out;
+        };
+        content->midi().setInput = [this](const std::string& name, bool on) {
+            auto off = midiOff();
+            std::erase(off, name);
+            if (!on) off.push_back(name);
+            StringArray list;
+            for (const auto& n : off) list.add(String::fromUTF8(n.c_str()));
+            ui::settings::set("midiOff", list.joinIntoString("\n"));
+            openMidi();
+        };
+        content->midi().reopenInputs = [this] { openMidi(); };
         content->onWindow = [this](const String& which) { which == "mini" ? toggleMini() : toggleOverlay(); };
         content->preflight().moreChecks = [] {
             // The boost asked for, gone (Windows restarted its audio).
@@ -629,6 +650,15 @@ private:
             if (changed || reopened) model_->devicesChanged();
         }
     }
+
+    // MIDI inputs switched off on the MIDI page (kept in this PC's settings, by name).
+    static std::vector<std::string> midiOff() {
+        std::vector<std::string> out;
+        for (const auto& n : StringArray::fromLines(ui::settings::get("midiOff")))
+            if (n.isNotEmpty()) out.push_back(n.toStdString());
+        return out;
+    }
+    void openMidi() { controller_->setMidiDevices(midi_.openAll(midiOff())); }
 
     ui::Look look_;
     windows::AudioHost host_;

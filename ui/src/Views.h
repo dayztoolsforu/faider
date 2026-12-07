@@ -347,7 +347,8 @@ private:
     std::atomic<bool> scanDone_{false};
 };
 
-// MIDI: the mappings, and learning a new one (choose what it drives, then move a control).
+// MIDI: the inputs, the mappings, and learning a new one (choose what it drives, then move a
+// control; Learn again, Esc or leaving the page cancels).
 class MidiView : public juce::Component, private juce::Timer, private juce::ChangeListener {
 public:
     explicit MidiView(Model& model);
@@ -361,22 +362,49 @@ public:
     juce::ComboBox& slotBox() { return slot_; }
     juce::ComboBox& paramBox() { return param_; }
     juce::Button& learnButton() { return learn_; }
+    juce::Button& clearButton() { return clear_; }
     size_t rows() const { return rows_.size(); }
+    bool rowLit(size_t i) const;
+    juce::String lastText() const { return last_.getText(); }
+    size_t inputButtons() const { return inputButtons_.size(); }
+    juce::Button& inputButton(size_t i) { return *inputButtons_[i]; }
+    bool keyPressed(const juce::KeyPress& key) override;
+    void cancelLearn();
+    void clearAll(bool ask = true);
+
+    // The MIDI inputs on this PC, and switching one on or off (the program's; unset: none shown).
+    struct Input {
+        std::string name;
+        bool on = true, open = false;  // asked for; and opened (not busy elsewhere)
+    };
+    std::function<std::vector<Input>()> inputs;
+    std::function<void(const std::string& name, bool on)> setInput;
+    std::function<void()> reopenInputs;
 
 private:
     void timerCallback() override {
-        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
+        // Learning stops when the page goes (another page, or the window closed).
+        if (!isShowing()) {
+            if (learning_ && getTopLevelComponent()->getPeer() != nullptr) cancelLearn();
+            return;  // (a page not on screen isn't read again: some reads are slow)
+        }
+        refresh();
     }
     void visibilityChanged() override {
         if (isShowing()) refresh();
+        else if (learning_) cancelLearn();
     }
     void changeListenerCallback(juce::ChangeBroadcaster*) override { fillTargets(); }
     void fillTargets();
     void fillSlots();
+    void fillInputs();
     Model& model_;
     juce::ComboBox node_, action_, slot_, param_;
-    juce::TextButton learn_{TRANS("Learn")};
-    juce::Label status_;
+    juce::TextButton learn_{TRANS("Learn")}, clear_{TRANS("Clear all")}, refreshInputs_{TRANS("Refresh")};
+    juce::Label status_, last_;
+    std::vector<std::unique_ptr<juce::ToggleButton>> inputButtons_;
+    std::string inputsShape_;
+    bool learning_ = false;
     std::vector<uint32_t> nodeIds_;
     std::vector<uint32_t> paramIds_;
     struct Row;

@@ -17,6 +17,7 @@ struct MidiMessage {
     int channel() const { return (status & 0x0F) + 1; }
     bool isCc() const { return (status & 0xF0) == 0xB0; }
     bool isNoteOn() const { return (status & 0xF0) == 0x90 && data2 > 0; }
+    bool isNote() const { return (status & 0xF0) == 0x90 || (status & 0xF0) == 0x80; }  // on or off
 };
 
 struct MidiSource {
@@ -25,16 +26,19 @@ struct MidiSource {
     bool note = false;   // a note (on) rather than a CC
     int number = 0;      // the CC or note number
     bool matches(const MidiMessage& m) const;
+    bool operator==(const MidiSource&) const = default;
 };
 
 struct MidiTarget {
     std::string action;  // "fader", "pan", "param", "mute", "bypass", "pad"
     uint32_t node = 0, slot = 0, param = 0;
+    bool operator==(const MidiTarget&) const = default;
 };
 
 struct MidiMapping {
     MidiSource source;
     MidiTarget target;
+    double movedAt = 0.0;  // when its control last moved (steady seconds; not saved)
 };
 
 nlohmann::json toJson(const MidiMapping& m);

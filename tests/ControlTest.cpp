@@ -810,6 +810,33 @@ void midi() {
     c.midi(note(36));
     CHECK(!e.muted(graph::NodeId{30}));
 
+    // Cancelled: nothing learnt. One thing has one control: learning another moves it there.
+    ok(c, {{"cmd", "midiLearn"}, {"target", {{"action", "mute"}, {"node", 30}}}});
+    ok(c, {{"cmd", "midiCancelLearn"}});
+    CHECK(!c.learning());
+    c.midi(note(40));
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 2);
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["last"]["number"] == 40);
+    ok(c, {{"cmd", "midiLearn"}, {"target", {{"action", "mute"}, {"node", 30}}}});
+    c.midi(note(40));
+    Json learnt = ok(c, {{"cmd", "midiMappings"}});
+    CHECK(learnt["mappings"].size() == 2 && learnt["mappings"][1]["source"]["number"] == 40);
+    CHECK(learnt["mappings"][1]["moved"] == true);  // (its control just moved)
+    c.midi(note(36));
+    CHECK(!e.muted(graph::NodeId{30}));  // the old control does nothing now
+    c.midi(note(40));
+    CHECK(e.muted(graph::NodeId{30}));
+    c.midi(note(40));
+    // And one control drives one thing: learnt for another target, it leaves the first.
+    ok(c, {{"cmd", "midiLearn"}, {"target", {{"action", "pan"}, {"node", 30}}}});
+    c.midi(note(40));
+    learnt = ok(c, {{"cmd", "midiMappings"}});
+    CHECK(learnt["mappings"].size() == 2 && learnt["mappings"][1]["target"]["action"] == "pan");
+    ok(c, {{"cmd", "midiUnmap"}, {"index", 1}});
+    ok(c, {{"cmd", "midiLearn"}, {"target", {{"action", "mute"}, {"node", 30}}}});
+    c.midi(note(36));  // (back as it was, for what follows)
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 2);
+
     // A parameter across its range, and a section in and out.
     ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 20}}},
                                              {"target", {{"action", "param"}, {"node", 10}, {"slot", 1}, {"param", 0}}}}}});
@@ -839,6 +866,8 @@ void midi() {
     CHECK(ok(c2, {{"cmd", "midiMappings"}})["mappings"].size() == 4);
     CHECK(ok(c, {{"cmd", "midiUnmap"}, {"index", 0}})["ok"] == true);
     CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 3);
+    CHECK(ok(c, {{"cmd", "midiClear"}})["ok"] == true);
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].empty());
 }
 
 // The next reply (not an event) from a WebSocket.

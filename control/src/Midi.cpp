@@ -11,7 +11,7 @@ namespace faider::control {
 bool MidiSource::matches(const MidiMessage& m) const {
     if (!device.empty() && device != m.device) return false;
     if (channel != 0 && channel != m.channel()) return false;
-    if (note) return (m.status & 0xF0) == 0x90 && m.data1 == number;
+    if (note) return m.isNote() && m.data1 == number;
     return m.isCc() && m.data1 == number;
 }
 

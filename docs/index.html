@@ -1069,11 +1069,12 @@
 </ol>
 <h3 id="a-midi-controller">A MIDI controller</h3>
 <ol>
-<li>Plug the controller in before starting Faider. Settings &gt; MIDI lists the inputs it found.</li>
-<li>Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter.</li>
-<li><strong>Learn</strong>, then move the knob, fader or pad. The mapping appears in the list.</li>
-<li>Repeat for each control. Mappings are kept with the mix.</li>
+<li>Plug the controller in and open Settings &gt; MIDI. Each input has a switch: Faider listens to those switched on (red: another program has it). <strong>Refresh</strong> looks for inputs plugged in since.</li>
+<li>Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter. For <strong>Pad</strong>, choose a Pads source and a pad: a note plays it at the note's velocity, and its release lets a Hold pad go.</li>
+<li><strong>Learn</strong>, then move the knob, fader or pad. The mapping appears in the list. <strong>Cancel</strong> (the same button), Esc or leaving the page stops learning.</li>
+<li>Repeat for each control. A control drives one thing and a thing has one control, so learning again replaces the old mapping. Mappings are kept with the mix.</li>
 </ol>
+<p>The last control moved is shown above the list, and a mapping's row lights while its control moves. <strong>Clear all</strong> removes every mapping.</p>
 <h3 id="osc-apps-and-tablets">OSC apps and tablets</h3>
 <ol>
 <li>For a tablet or phone: Settings &gt; Automation &gt; tick <strong>From other devices</strong>. The page shows this PC's address; if Windows asks, allow Faider on private networks.</li>
@@ -1307,7 +1308,7 @@ asyncio.run(main())
 </tr>
 <tr>
 <td>MIDI</td>
-<td><code>midiMappings</code>, <code>midiMap</code>, <code>midiUnmap</code>, <code>midiLearn</code>, <code>midiCancelLearn</code>, <code>midiDevices</code></td>
+<td><code>midiMappings</code>, <code>midiMap</code>, <code>midiUnmap</code>, <code>midiLearn</code>, <code>midiCancelLearn</code>, <code>midiClear</code>, <code>midiDevices</code></td>
 </tr>
 <tr>
 <td>OSC</td>

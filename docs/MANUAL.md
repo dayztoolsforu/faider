@@ -349,10 +349,12 @@ Step by step, for the tools Faider works with. Tick steps as you go; your progre
 
 ### A MIDI controller
 
-1. Plug the controller in before starting Faider. Settings > MIDI lists the inputs it found.
-2. Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter.
-3. **Learn**, then move the knob, fader or pad. The mapping appears in the list.
-4. Repeat for each control. Mappings are kept with the mix.
+1. Plug the controller in and open Settings > MIDI. Each input has a switch: Faider listens to those switched on (red: another program has it). **Refresh** looks for inputs plugged in since.
+2. Choose a strip and what to drive: Fader, Pan, Mute, Section in/out or Parameter. For **Pad**, choose a Pads source and a pad: a note plays it at the note's velocity, and its release lets a Hold pad go.
+3. **Learn**, then move the knob, fader or pad. The mapping appears in the list. **Cancel** (the same button), Esc or leaving the page stops learning.
+4. Repeat for each control. A control drives one thing and a thing has one control, so learning again replaces the old mapping. Mappings are kept with the mix.
+
+The last control moved is shown above the list, and a mapping's row lights while its control moves. **Clear all** removes every mapping.
 
 ### OSC apps and tablets
 
@@ -465,7 +467,7 @@ That `apply` succeeds whole or changes nothing.
 | Macros | `macros`, `macroSet`, `macroRemove`, `macroRun`, `triggers`, `triggerAdd`, `triggerRemove` |
 | Ducking | `ducks`, `duckAdd`, `duckRemove` |
 | App rules | `appRules`, `appRuleAdd`, `appRuleRemove` |
-| MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiDevices` |
+| MIDI | `midiMappings`, `midiMap`, `midiUnmap`, `midiLearn`, `midiCancelLearn`, `midiClear`, `midiDevices` |
 | OSC | `oscTargets`, `oscTargetAdd`, `oscTargetRemove`, `oscSync`, `oscLog` |
 | OBS | `obsConnect`, `obsStatus`, `obsRules`, `obsRuleAdd`, `obsRuleRemove` |
 

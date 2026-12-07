@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 
+#include <algorithm>
 namespace faider::windows {
 
 namespace {
@@ -43,13 +44,14 @@ std::vector<std::string> MidiInputs::devices() {
     return out;
 }
 
-std::vector<std::string> MidiInputs::openAll() {
+std::vector<std::string> MidiInputs::openAll(const std::vector<std::string>& skip) {
     close();
     std::vector<std::string> names;
     const UINT n = midiInGetNumDevs();
     for (UINT i = 0; i < n; ++i) {
         MIDIINCAPSW caps{};
         if (midiInGetDevCapsW(i, &caps, sizeof caps) != MMSYSERR_NOERROR) continue;
+        if (std::find(skip.begin(), skip.end(), narrow(caps.szPname)) != skip.end()) continue;
         auto* open = new Open{this, narrow(caps.szPname)};
         if (midiInOpen(&open->handle, i, reinterpret_cast<DWORD_PTR>(&Callback::onMessage), reinterpret_cast<DWORD_PTR>(open),
                        CALLBACK_FUNCTION) != MMSYSERR_NOERROR) {

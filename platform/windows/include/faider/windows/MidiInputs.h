@@ -19,8 +19,9 @@ class MidiInputs {
 public:
     ~MidiInputs() { close(); }
     static std::vector<std::string> devices();
-    // Opens every input it can; returns their names (one that's busy elsewhere is left out).
-    std::vector<std::string> openAll();
+    // Opens every input it can but those named in skip; returns their names (one that's busy
+    // elsewhere is left out).
+    std::vector<std::string> openAll(const std::vector<std::string>& skip = {});
     void close();
     std::vector<MidiIn> take();
 

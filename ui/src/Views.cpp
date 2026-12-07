@@ -2539,66 +2539,140 @@ void PluginsView::paint(Graphics& g) { g.fillAll(colours::background); }
 struct MidiView::Row : Component {
     Label text;
     TextButton remove{TRANS("Remove")};
+    bool lit = false;  // its control moved just now
     void resized() override {
         auto b = getLocalBounds().reduced(4);
         remove.setBounds(b.removeFromRight(90));
         text.setBounds(b);
     }
+    void paint(Graphics& g) override {
+        if (lit) g.fillAll(colours::good.withAlpha(0.25f));
+    }
 };
 
+namespace {
+const char* const kMidiActions[] = {"fader", "pan", "mute", "bypass", "param", "pad"};
+enum { kFader, kPan, kMute, kBypass, kParam, kPad };
+
+String midiSourceText(const Json& s) {
+    return (s.value("kind", "cc") == "note" ? TRANS("Note") : String("CC")) + " " + String(s.value("number", 0)) +
+           (s.value("channel", 0) ? ", " + TRANS("channel %1").replace("%1", String(s.value("channel", 0))) : String()) +
+           (s.contains("device") ? "  (" + str(s, "device") + ")" : String());
+}
+}  // namespace
+
 MidiView::MidiView(Model& model) : model_(model) {
-    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Section in/out"), TRANS("Parameter")}, 1);
+    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Section in/out"), TRANS("Parameter"), TRANS("Pad")}, 1);
     action_.setSelectedId(1, dontSendNotification);
     node_.setTextWhenNothingSelected(TRANS("Strip..."));
     slot_.setTextWhenNothingSelected(TRANS("Section..."));
     param_.setTextWhenNothingSelected(TRANS("Parameter..."));
     node_.onChange = [this] { fillSlots(); };
-    action_.onChange = [this] { fillSlots(); };
+    action_.onChange = [this] { fillTargets(); };  // (a pad's list is the Pads sources)
     slot_.onChange = [this] { fillSlots(); };
     learn_.onClick = [this] {
-        const int n = node_.getSelectedItemIndex();
-        if (n < 0) return model_.report(TRANS("choose a strip").toStdString());
-        static const char* actions[] = {"fader", "pan", "mute", "bypass", "param"};
-        Json target = {{"action", actions[std::max(0, action_.getSelectedItemIndex())]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
-        if (action_.getSelectedItemIndex() >= 3) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
-        if (action_.getSelectedItemIndex() == 4) {
-            if (param_.getSelectedItemIndex() < 0) return model_.report(TRANS("choose a parameter").toStdString());
+        if (learning_) return cancelLearn();  // (Learn again: cancelled)
+        const int n = node_.getSelectedItemIndex(), a = std::max(0, action_.getSelectedItemIndex());
+        if (n < 0) return model_.report((a == kPad ? TRANS("choose a Pads source") : TRANS("choose a strip")).toStdString());
+        Json target = {{"action", kMidiActions[a]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
+        if (a == kBypass || a == kParam) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
+        if (a == kParam || a == kPad) {
+            if (param_.getSelectedItemIndex() < 0) return model_.report((a == kPad ? TRANS("choose a pad") : TRANS("choose a parameter")).toStdString());
             target["param"] = paramIds_[static_cast<size_t>(param_.getSelectedItemIndex())];
         }
         model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
+        grabKeyboardFocus();  // (so Esc cancels)
         refresh();
     };
+    clear_.onClick = [this] { clearAll(); };
+    refreshInputs_.onClick = [this] {
+        if (reopenInputs) reopenInputs();
+        inputsShape_.clear();
+        refresh();
+    };
+    setWantsKeyboardFocus(true);
     status_.setColour(Label::textColourId, colours::dim);
-    for (Component* c : std::initializer_list<Component*>{&node_, &action_, &slot_, &param_, &learn_, &status_}) addAndMakeVisible(c);
+    last_.setColour(Label::textColourId, colours::dim);
+    last_.setJustificationType(Justification::centredRight);
+    for (Component* c : std::initializer_list<Component*>{&node_, &action_, &slot_, &param_, &learn_, &clear_, &refreshInputs_, &status_, &last_})
+        addAndMakeVisible(c);
     model_.addChangeListener(this);
     fillTargets();
     refresh();
-    startTimer(250);
+    startTimer(100);
 }
 
 MidiView::~MidiView() { model_.removeChangeListener(this); }
 
+bool MidiView::rowLit(size_t i) const { return i < rows_.size() && rows_[i]->lit; }
+
+bool MidiView::keyPressed(const KeyPress& key) {
+    if (key == KeyPress::escapeKey && learning_) {
+        cancelLearn();
+        return true;
+    }
+    return false;
+}
+
+void MidiView::cancelLearn() {
+    model_.run(Json{{"cmd", "midiCancelLearn"}});
+    learning_ = false;
+    learn_.setButtonText(TRANS("Learn"));
+}
+
+void MidiView::clearAll(bool ask) {
+    if (!ask) {
+        model_.run(Json{{"cmd", "midiClear"}});
+        learning_ = false;
+        refresh();
+        return;
+    }
+    auto* w = new AlertWindow(TRANS("Clear all"), TRANS("Clear all mappings?"), MessageBoxIconType::NoIcon);
+    w->addButton(TRANS("Clear all"), 1, KeyPress(KeyPress::returnKey));
+    w->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey));
+    SafePointer<MidiView> self(this);
+    w->enterModalState(true, ModalCallbackFunction::create([self](int result) {
+                           if (self && result == 1) self->clearAll(false);
+                       }),
+                       true);
+}
+
 void MidiView::fillTargets() {
     const int was = node_.getSelectedItemIndex();
+    const bool pads = action_.getSelectedItemIndex() == kPad;
+    const auto before = nodeIds_;
     node_.clear(dontSendNotification);
     nodeIds_.clear();
     for (const Json& n : model_.graph()["nodes"])
-        if (n["kind"] != "source") {
+        if (pads ? n["kind"] == "source" && n.value("device", "") == "pads" : n["kind"] != "source") {
             nodeIds_.push_back(n["id"]);
             node_.addItem(str(n, "name"), static_cast<int>(nodeIds_.size()));
         }
-    if (was >= 0 && was < static_cast<int>(nodeIds_.size())) node_.setSelectedItemIndex(was, dontSendNotification);
+    node_.setTextWhenNothingSelected(pads ? TRANS("Pads...") : TRANS("Strip..."));
+    if (was >= 0 && nodeIds_ == before && was < static_cast<int>(nodeIds_.size())) node_.setSelectedItemIndex(was, dontSendNotification);
+    else if (pads && nodeIds_.size() == 1) node_.setSelectedItemIndex(0, dontSendNotification);
     fillSlots();
 }
 
 void MidiView::fillSlots() {
-    const bool needsSlot = action_.getSelectedItemIndex() >= 3, needsParam = action_.getSelectedItemIndex() == 4;
+    const int a = action_.getSelectedItemIndex();
+    const bool needsSlot = a == kBypass || a == kParam, needsParam = a == kParam || a == kPad;
     slot_.setVisible(needsSlot);
     param_.setVisible(needsParam);
-    const int n = node_.getSelectedItemIndex(), wasSlot = slot_.getSelectedItemIndex();
+    const int n = node_.getSelectedItemIndex(), wasSlot = slot_.getSelectedItemIndex(), wasParam = param_.getSelectedItemIndex();
     slot_.clear(dontSendNotification);
     param_.clear(dontSendNotification);
     paramIds_.clear();
+    if (a == kPad) {
+        param_.setTextWhenNothingSelected(TRANS("Pad..."));
+        for (uint32_t p = 0; p < 64; ++p) {
+            paramIds_.push_back(p);
+            param_.addItem(TRANS("Pad %1").replace("%1", String(p + 1)), static_cast<int>(p + 1));
+        }
+        if (wasParam >= 0 && wasParam < 64) param_.setSelectedItemIndex(wasParam, dontSendNotification);
+        return;
+    }
+    param_.setTextWhenNothingSelected(TRANS("Parameter..."));
     if (n < 0) return;
     const Json slots = model_.stack(nodeIds_[static_cast<size_t>(n)]).value("slots", Json::array());
     int item = 1;
@@ -2613,41 +2687,91 @@ void MidiView::fillSlots() {
             }
 }
 
-void MidiView::refresh() {
-    const Json reply = model_.controller().handle(Json{{"cmd", "midiMappings"}});
-    const Json devices = model_.controller().handle(Json{{"cmd", "midiDevices"}}).value("devices", Json::array());
-    const bool learning = reply.value("learning", false);
-    learn_.setButtonText(learning ? TRANS("Listening...") : TRANS("Learn"));
-    status_.setText(devices.empty() ? TRANS("No MIDI inputs")
-                                    : TRANS("Inputs:") + " " + String::fromUTF8(devices.dump().c_str()).removeCharacters("[]\""),
-                    dontSendNotification);
-    const Json list = reply.value("mappings", Json::array());
-    if (list.dump() == shape_) return;
-    shape_ = list.dump();
-    rows_.clear();
-    for (size_t i = 0; i < list.size(); ++i) {
-        const Json& m = list[i];
-        auto row = std::make_unique<Row>();
-        const Json& s = m["source"];
-        const Json& t = m["target"];
-        String target = TRANS(str(t, "action")) + ": ";
-        if (auto n = model_.node(t["node"])) target += str(*n, "name");
-        if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t["slot"].get<int>() + 1));
-        if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
-        const String source = (s["kind"] == "note" ? TRANS("Note") : String("CC")) + " " + String(s["number"].get<int>()) +
-                              (s["channel"].get<int>() ? ", " + TRANS("channel %1").replace("%1", String(s["channel"].get<int>())) : String()) +
-                              (s.contains("device") ? "  (" + str(s, "device") + ")" : String());
-        row->text.setText(source + "  ->  " + target, dontSendNotification);
-        row->remove.onClick = [this, i] {
-            model_.run(Json{{"cmd", "midiUnmap"}, {"index", i}});
-            refresh();
+void MidiView::fillInputs() {
+    // One switch per input on this PC (on: Faider listens to it).
+    std::vector<Input> list;
+    if (inputs) list = inputs();
+    std::string shape;
+    for (const auto& i : list) shape += i.name + (i.on ? "+" : "-") + (i.open ? "o" : "") + "\n";
+    if (shape == inputsShape_) return;
+    inputsShape_ = shape;
+    inputButtons_.clear();
+    for (const auto& i : list) {
+        auto b = std::make_unique<ToggleButton>(String::fromUTF8(i.name.c_str()));
+        b->setToggleState(i.on, dontSendNotification);
+        if (i.on && !i.open) {
+            b->setColour(ToggleButton::textColourId, colours::hot);
+            b->setTooltip(TRANS("In use"));
+        }
+        b->onClick = [this, name = i.name, raw = b.get()] {
+            if (setInput) setInput(name, raw->getToggleState());
+            // (read again after this click: the list is rebuilt, this button with it)
+            MessageManager::callAsync([self = SafePointer<MidiView>(this)] {
+                if (!self) return;
+                self->inputsShape_.clear();
+                self->refresh();
+            });
         };
-        row->addAndMakeVisible(row->text);
-        row->addAndMakeVisible(row->remove);
-        addAndMakeVisible(*row);
-        rows_.push_back(std::move(row));
+        addAndMakeVisible(*b);
+        inputButtons_.push_back(std::move(b));
     }
     resized();
+}
+
+void MidiView::refresh() {
+    const Json reply = model_.controller().handle(Json{{"cmd", "midiMappings"}});
+    learning_ = reply.value("learning", false);
+    learn_.setButtonText(learning_ ? TRANS("Cancel") : TRANS("Learn"));
+    learn_.setColour(TextButton::buttonColourId, learning_ ? colours::accent : getLookAndFeel().findColour(TextButton::buttonColourId));
+    fillInputs();
+    if (inputs) {
+        status_.setText(inputButtons_.empty() ? TRANS("No MIDI inputs") : TRANS("Inputs:"), dontSendNotification);
+    } else {
+        const Json devices = model_.controller().handle(Json{{"cmd", "midiDevices"}}).value("devices", Json::array());
+        status_.setText(devices.empty() ? TRANS("No MIDI inputs")
+                                        : TRANS("Inputs:") + " " + String::fromUTF8(devices.dump().c_str()).removeCharacters("[]\""),
+                        dontSendNotification);
+    }
+    last_.setText(learning_ ? TRANS("Move a control")
+                  : reply.contains("last")
+                      ? TRANS("Last:") + " " + midiSourceText(reply["last"]) + " = " + String(reply["last"].value("value", 0))
+                      : String(),
+                  dontSendNotification);
+    const Json list = reply.value("mappings", Json::array());
+    Json shape = Json::array();
+    for (const Json& m : list) shape.push_back({m["source"], m["target"]});
+    clear_.setEnabled(!list.empty());
+    if (shape.dump() != shape_) {
+        shape_ = shape.dump();
+        rows_.clear();
+        for (size_t i = 0; i < list.size(); ++i) {
+            const Json& m = list[i];
+            auto row = std::make_unique<Row>();
+            const Json& t = m["target"];
+            String target = TRANS(str(t, "action")) + ": ";
+            if (auto n = model_.node(t["node"])) target += str(*n, "name");
+            if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t["slot"].get<int>() + 1));
+            if (t["action"] == "pad") target += ", " + TRANS("Pad %1").replace("%1", String(t.value("param", 0) + 1));
+            else if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
+            row->text.setText(midiSourceText(m["source"]) + "  ->  " + target, dontSendNotification);
+            row->remove.onClick = [this, i] {
+                model_.run(Json{{"cmd", "midiUnmap"}, {"index", i}});
+                refresh();
+            };
+            row->addAndMakeVisible(row->text);
+            row->addAndMakeVisible(row->remove);
+            addAndMakeVisible(*row);
+            rows_.push_back(std::move(row));
+        }
+        resized();
+    }
+    for (size_t i = 0; i < rows_.size() && i < list.size(); ++i) {
+        const bool lit = list[i].value("moved", false);
+        if (lit != rows_[i]->lit) {
+            rows_[i]->lit = lit;
+            rows_[i]->repaint();
+        }
+    }
 }
 
 void MidiView::resized() {
@@ -2659,7 +2783,14 @@ void MidiView::resized() {
     action_.setBounds(top.removeFromLeft(w).reduced(2, 0));
     slot_.setBounds(top.removeFromLeft(w).reduced(2, 0));
     param_.setBounds(top.reduced(2, 0));
-    status_.setBounds(b.removeFromTop(26));
+    b.removeFromTop(6);
+    auto inputsRow = b.removeFromTop(28);
+    refreshInputs_.setBounds(inputsRow.removeFromRight(110));
+    status_.setBounds(inputsRow.removeFromLeft(70));
+    for (auto& t : inputButtons_) t->setBounds(inputsRow.removeFromLeft(std::min(220, inputsRow.getWidth())));
+    auto lastRow = b.removeFromTop(28);
+    clear_.setBounds(lastRow.removeFromRight(110));
+    last_.setBounds(lastRow.withTrimmedRight(8));
     for (auto& r : rows_) r->setBounds(b.removeFromTop(32));
 }
 

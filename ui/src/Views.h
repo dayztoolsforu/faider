@@ -18,7 +18,7 @@
 namespace faider::ui {
 
 // The manual, on the project's page.
-inline constexpr const char* kManualUrl = "https://dayztoolsforu.github.io/faider/";
+inline constexpr const char* kManualUrl = "https://whitedragonman.github.io/faider/";
 
 namespace colours {
 // (set by the theme before any window is made: useTheme)

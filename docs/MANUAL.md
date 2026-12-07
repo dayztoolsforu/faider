@@ -23,7 +23,7 @@ Faider saves the mix within a second of each change and opens it at the next sta
 
 ## What's new since Faider 0.2
 
-Faider was rebuilt from scratch. The earlier version is [faider-legacy](https://github.com/dayztoolsforu/faider-legacy).
+Faider was rebuilt from scratch. The earlier version is [faider-legacy](https://github.com/whitedragonman/faider-legacy).
 
 | | Faider 0.2 | Faider now |
 |---|---|---|
@@ -493,7 +493,7 @@ Every change is sent to all clients as an event: `fader`, `pan`, `mute`, `solo`,
 
 ## Extensions
 
-An extension is a section someone else wrote: a plain C library built against `sdk/include/faider/modifier.h`, which is MIT-licensed, so an extension can use any licence. Put it in `%APPDATA%\Faider-next\Extensions`; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: [SDK.md](https://github.com/dayztoolsforu/faider/blob/main/docs/SDK.md).
+An extension is a section someone else wrote: a plain C library built against `sdk/include/faider/modifier.h`, which is MIT-licensed, so an extension can use any licence. Put it in `%APPDATA%\Faider-next\Extensions`; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: [SDK.md](https://github.com/whitedragonman/faider/blob/main/docs/SDK.md).
 
 ## Files
 

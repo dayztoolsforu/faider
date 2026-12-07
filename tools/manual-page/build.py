@@ -121,7 +121,7 @@ def convert(text):
     else:
         problem("the OSC chapter has no <!-- osc-builder -->")
     # Links into the repository, from the site.
-    out = re.sub(r'href="(?!https?:|#|mailto:)([^"]+)"', lambda m: f'href="https://github.com/dayztoolsforu/faider/blob/main/docs/{m.group(1)}"', out)
+    out = re.sub(r'href="(?!https?:|#|mailto:)([^"]+)"', lambda m: f'href="https://github.com/whitedragonman/faider/blob/main/docs/{m.group(1)}"', out)
     short = re.sub(r"^Faider\s*[:\-–—]?\s*", "", title).strip() or title
     hero = {"title": short, "version": version.group(1) if version else "", "intro": markdown.markdown(paras[0]) if paras else ""}
     return out, hero
@@ -190,7 +190,7 @@ for _, _, a, _ in strip_parts:
 strip = "".join(f'<a class="strip-sec s-{c}" href="#{a}" style="flex:{h}"><span>{n}</span></a>' for n, h, a, c in strip_parts)
 options = "".join(f'<option value="{c}">{html.escape(names[c])}</option>' for c in built)
 # The credits view: CREDITS.md, its links into the repository pointed at GitHub
-REPO = "https://github.com/dayztoolsforu/faider/blob/main/"
+REPO = "https://github.com/whitedragonman/faider/blob/main/"
 credits = markdown.markdown((DOCS / "CREDITS.md").read_text(encoding="utf-8"), extensions=["tables", "sane_lists"])
 credits = re.sub(r'href="\.\./([^"]+)"', lambda m: f'href="{REPO}{m.group(1)}"', credits)
 credits = re.sub(r'href="(?!https?:|#|mailto:)([^"]+)"', lambda m: f'href="{REPO}docs/{m.group(1)}"', credits)

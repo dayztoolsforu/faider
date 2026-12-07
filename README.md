@@ -4,8 +4,8 @@
 streams and recordings out. Everything in between is one routing graph you can see on the desk,
 change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own scripts.
 
-[**Manual**](https://dayztoolsforu.github.io/faider/) · [Download](https://github.com/dayztoolsforu/faider/releases) ·
-[Changelog](CHANGELOG.md) · [Writing an extension](docs/SDK.md) · [Earlier version (faider-legacy)](https://github.com/dayztoolsforu/faider-legacy)
+[**Manual**](https://whitedragonman.github.io/faider/) · [Download](https://github.com/whitedragonman/faider/releases) ·
+[Changelog](CHANGELOG.md) · [Writing an extension](docs/SDK.md) · [Earlier version (faider-legacy)](https://github.com/whitedragonman/faider-legacy)
 
 ![The desk: sources, channels, buses and outputs with the routes drawn between them](docs/images/showcase-pro.png)
 
@@ -45,12 +45,12 @@ change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own 
 
 ## Install
 
-Download the installer from [Releases](https://github.com/dayztoolsforu/faider/releases) and run it.
+Download the installer from [Releases](https://github.com/whitedragonman/faider/releases) and run it.
 It installs Faider Console and `faider.exe`, Faider's sections as CLAP, VST3 and LV2 plugins, and the
 Stream Deck plugin if Stream Deck is installed. Windows 10 and 11, 64-bit.
 
-Then follow [Getting started](https://dayztoolsforu.github.io/faider/#getting-started) in the
-manual, and the setup guides for [OBS, Discord, Stream Deck, MIDI and more](https://dayztoolsforu.github.io/faider/#setup-guides).
+Then follow [Getting started](https://whitedragonman.github.io/faider/#getting-started) in the
+manual, and the setup guides for [OBS, Discord, Stream Deck, MIDI and more](https://whitedragonman.github.io/faider/#setup-guides).
 
 ## Build it
 

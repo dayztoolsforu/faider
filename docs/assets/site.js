@@ -14,7 +14,7 @@
   }
 
   // DOWNLOAD goes straight to the newest installer (pre-releases included).
-  fetch('https://api.github.com/repos/dayztoolsforu/faider/releases?per_page=1')
+  fetch('https://api.github.com/repos/whitedragonman/faider/releases?per_page=1')
     .then(function (r) { return r.ok ? r.json() : []; })
     .then(function (releases) {
       var rel = releases && releases[0];

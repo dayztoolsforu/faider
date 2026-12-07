@@ -6,7 +6,7 @@
 <meta name="description" content="Audio routing and mixing for Windows. Every device, program and microphone on one console.">
 <meta property="og:title" content="Faider">
 <meta property="og:description" content="Audio routing and mixing for Windows. Every device, program and microphone on one console.">
-<meta property="og:image" content="https://dayztoolsforu.github.io/faider/images/showcase-pro.png">
+<meta property="og:image" content="https://whitedragonman.github.io/faider/images/showcase-pro.png">
 <link rel="icon" href="assets/icon.png">
 <link rel="preconnect" href="https://api.fontshare.com">
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@500,600&f[]=satoshi@400,500,700&display=swap">
@@ -224,8 +224,8 @@
   <nav>
     <a href="#features" data-for="home">FEATURES</a>
     <a href="#manual" data-for="manual">MANUAL</a>
-    <a href="https://github.com/dayztoolsforu/faider">GITHUB</a>
-    <a class="key lit" data-download href="https://github.com/dayztoolsforu/faider/releases">DOWNLOAD</a>
+    <a href="https://github.com/whitedragonman/faider">GITHUB</a>
+    <a class="key lit" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD</a>
   </nav>
 </header>
 
@@ -236,7 +236,7 @@
       <h1>Faider</h1>
       <p class="tag">Audio routing and mixing for Windows. Every microphone, app and device on one desk, with the routes drawn and every control within reach of OBS, Stream Deck, MIDI and OSC.</p>
       <div class="cta">
-        <a class="key lit big" data-download href="https://github.com/dayztoolsforu/faider/releases">DOWNLOAD FOR WINDOWS</a>
+        <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD FOR WINDOWS</a>
         <a class="key big" href="#manual">READ THE MANUAL</a>
       </div>
       <p class="small"><span class="led green"></span><span data-version>Free and open source</span> · Windows 10 and 11 · 64-bit</p>
@@ -331,7 +331,7 @@
   <section class="get reveal">
     <h2>Get Faider</h2>
     <p>Windows 10 or 11, 64-bit. An audio interface is optional: with an ASIO driver it can set the clock. To send your mix to OBS or another app, add <a href="https://vb-audio.com/Cable/">VB-CABLE</a>.</p>
-    <a class="key lit big" data-download href="https://github.com/dayztoolsforu/faider/releases">DOWNLOAD</a>
+    <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD</a>
     <p class="small">The installer isn't code-signed yet, so Windows may ask first: More info, then Run anyway.</p>
   </section>
 </div>
@@ -378,7 +378,7 @@
 <h2>Built in</h2>
 <ul>
 <li><strong>JUCE 8.0.12</strong>: Raw Material Software. AGPLv3 or commercial licence. The console's interface.</li>
-<li><strong>RNNoise</strong>: Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon. BSD 3-clause licence: <a href="https://github.com/dayztoolsforu/faider/blob/main/third_party/rnnoise/COPYING">third_party/rnnoise/COPYING</a>. The Noise reduction section's neural model.</li>
+<li><strong>RNNoise</strong>: Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon. BSD 3-clause licence: <a href="https://github.com/whitedragonman/faider/blob/main/third_party/rnnoise/COPYING">third_party/rnnoise/COPYING</a>. The Noise reduction section's neural model.</li>
 <li><strong>nlohmann/json 3.11.3</strong>: Niels Lohmann. MIT licence. The command set, mixes and settings.</li>
 </ul>
 <h2>Standards and SDKs</h2>
@@ -405,7 +405,7 @@
 
 <footer class="foot">
   <span>Faider is free software under the GNU AGPLv3. VST and ASIO are trademarks of Steinberg Media Technologies GmbH.</span>
-  <nav><a href="#credits">Credits</a><a href="https://github.com/dayztoolsforu/faider">Source on GitHub</a></nav>
+  <nav><a href="#credits">Credits</a><a href="https://github.com/whitedragonman/faider">Source on GitHub</a></nav>
 </footer>
 
 <script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png", "images/macros.png": "images/macros.png", "images/automation.png": "images/automation.png"}</script>
@@ -442,7 +442,7 @@
 <p>Faider saves the mix within a second of each change and opens it at the next start. Settings &gt; Mix keeps mixes by name and the last 60 versions.</p>
 </section>
 <section class="chapter" id="whats-new-since-faider-02"><header class="chapter-head"><span class="chapter-num">2</span><h2>What's new since Faider 0.2</h2></header>
-<p>Faider was rebuilt from scratch. The earlier version is <a href="https://github.com/dayztoolsforu/faider-legacy">faider-legacy</a>.</p>
+<p>Faider was rebuilt from scratch. The earlier version is <a href="https://github.com/whitedragonman/faider-legacy">faider-legacy</a>.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1358,7 +1358,7 @@ asyncio.run(main())
 <p>Every change is sent to all clients as an event: <code>fader</code>, <code>pan</code>, <code>mute</code>, <code>solo</code>, <code>param</code>, <code>bypass</code>, <code>deviceMuted</code>, <code>devices</code>, <code>graph</code>, <code>scene</code>, <code>macro</code>, <code>recording</code>, <code>talkingMuted</code>, <code>appRule</code>, <code>rateSynced</code> and more. The full form of each command is in <code>control/include/faider/control/Controller.h</code>.</p>
 </section>
 <section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">16</span><h2>Extensions</h2></header>
-<p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: <a href="https://github.com/dayztoolsforu/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>
+<p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: <a href="https://github.com/whitedragonman/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>
 </section>
 <section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">17</span><h2>Files</h2></header>
 <div class="table-wrap"><table>

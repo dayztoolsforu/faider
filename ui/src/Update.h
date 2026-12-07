@@ -9,7 +9,7 @@
 
 namespace faider::ui::update {
 
-constexpr const char* kLatestUrl = "https://api.github.com/repos/dayztoolsforu/faider/releases/latest";
+constexpr const char* kLatestUrl = "https://api.github.com/repos/whitedragonman/faider/releases/latest";
 
 struct Release {
     juce::String version;  // "0.2.0" (the tag without its "v"); empty: none

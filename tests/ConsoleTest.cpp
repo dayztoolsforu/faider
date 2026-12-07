@@ -518,7 +518,7 @@ void console() {
     // found (a newer one: Download, and the app told). No network here: replies are made up.
     {
         ui::update::Release r;
-        CHECK(ui::update::parse(R"({"tag_name":"v0.2.0","html_url":"https://github.com/dayztoolsforu/faider/releases/tag/v0.2.0"})", r));
+        CHECK(ui::update::parse(R"({"tag_name":"v0.2.0","html_url":"https://github.com/whitedragonman/faider/releases/tag/v0.2.0"})", r));
         CHECK(r.version == "0.2.0" && r.url.endsWith("v0.2.0"));
         CHECK(!ui::update::parse(R"({"message":"Not Found"})", r) && !ui::update::parse("not json", r));
         CHECK(ui::update::newer("0.1.10", "0.1.9") && ui::update::newer("1.0", "0.9.9") && ui::update::newer("0.1.1", "0.1"));

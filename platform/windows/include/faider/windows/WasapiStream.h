@@ -3,6 +3,12 @@
 // One WASAPI shared-mode stream (render, capture, loopback of a render device, or one app's sound
 // by process loopback), float32 interleaved at the stream's rate and channel count. Everything COM
 // happens on the stream's own thread (MMCSS "Pro Audio"), which also runs the callback.
+//
+// Every mode waits on Windows' own event, as the earlier Faider's streams did (not a timer: a
+// sleep can last a whole 15.6 ms scheduler tick, longer than a capture buffer has room for).
+// Render is given one device period at a time and keeps two queued, so a late block still has
+// one period of sound in hand. Loopback is also drained once a period with no event, since
+// Windows signals it only while something plays.
 
 #include <atomic>
 #include <cstdint>
@@ -20,6 +26,7 @@ public:
         double rate = 0.0;
         uint32_t channels = 0;
         uint32_t bufferFrames = 0;  // the most one callback may be given
+        uint32_t periodFrames = 0;  // what one callback usually is (render: always)
     };
     // Render: fill `interleaved` (frames x channels). Capture/loopback/app: read it.
     using Callback = std::function<void(float* interleaved, uint32_t frames, uint32_t channels)>;

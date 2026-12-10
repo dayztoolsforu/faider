@@ -84,16 +84,17 @@ std::string idOf(IMMDevice* device) {
     return s;
 }
 
-std::string nameOf(IMMDevice* device) {
+std::string textOf(IMMDevice* device, const PROPERTYKEY& key) {
     Com<IPropertyStore> props;
     if (FAILED(device->OpenPropertyStore(STGM_READ, &props))) return {};
     PROPVARIANT v;
     PropVariantInit(&v);
-    std::string name;
-    if (SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR) name = narrow(v.pwszVal);
+    std::string text;
+    if (SUCCEEDED(props->GetValue(key, &v)) && v.vt == VT_LPWSTR) text = narrow(v.pwszVal);
     PropVariantClear(&v);
-    return name;
+    return text;
 }
+std::string nameOf(IMMDevice* device) { return textOf(device, PKEY_Device_FriendlyName); }
 
 bool open(const std::string& id, Com<IMMDevice>& device) {
     Com<IMMDeviceEnumerator> e;
@@ -141,7 +142,8 @@ std::vector<devices::DeviceInfo> WindowsDevices::list() const {
         device->GetState(&state);
         out.push_back({idOf(device.p), nameOf(device.p),
                        flowOf(device.p) == eCapture ? devices::Flow::Capture : devices::Flow::Render,
-                       state == DEVICE_STATE_ACTIVE, state != DEVICE_STATE_DISABLED});
+                       state == DEVICE_STATE_ACTIVE, state != DEVICE_STATE_DISABLED,
+                       textOf(device.p, PKEY_DeviceInterface_FriendlyName)});
     }
     return out;
 }

@@ -37,6 +37,15 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   device is gone, another playback device at the same rate stands in (Windows' default first),
   else the built-in clock; the master takes the clock back when it returns, and a playback device
   plugged in later takes over from the built-in clock.
+- Device handling as the earlier Faider had it. The default clock is the ASIO driver of the
+  hardware Windows plays through, if it has one. The clock's own hardware is never opened a
+  second time: under ASIO its Windows endpoints are its ASIO channels, and an output to the clock
+  device plays in its own buffer. Every other device opens once, however many nodes use it
+  (inputs read once a block, outputs mixed and handed over once). Every stream waits on Windows'
+  event instead of a 5 ms timer, which could sleep a whole 15.6 ms tick and drop sound; playback
+  keeps two device periods queued and runs the engine a period at a time (10 ms, was the whole
+  22 ms buffer). The built-in clock runs in the Pro Audio class at high priority. An ASIO driver
+  that resets itself is reopened (the built-in clock covers until it is).
 - A source or output whose device wasn't there when it was set up (a VR headset before SteamVR, an
   app not yet running) opens as soon as it appears. A stream whose device came back at another
   rate is opened again at that rate. One that keeps failing is tried less often (2, 4, 8, 16, then

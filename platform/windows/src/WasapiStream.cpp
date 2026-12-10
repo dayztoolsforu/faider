@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace faider::windows {
@@ -162,82 +163,99 @@ void WasapiStream::run(std::string deviceId, uint32_t processId, Mode mode) {
         }
 
         const bool render = mode == Mode::Render;
-        DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        if (render) flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+        // The device's period (10 ms on most); process loopback has none of its own.
+        REFERENCE_TIME period = 0, minimum = 0;
+        if (FAILED(client->GetDevicePeriod(&period, &minimum)) || period <= 0) period = 100000;
+        DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         if (mode == Mode::Loopback || mode == Mode::App) flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
-        const REFERENCE_TIME duration = render ? 0 : 200000;  // capture: a 20 ms buffer, polled every 5 ms
+        // Render: room for three periods (two kept queued). Capture: 50 ms of room, drained every
+        // period, so a late wake loses nothing (an app capture: 20 ms, as Windows takes for it).
+        REFERENCE_TIME duration = render ? 3 * period : mode == Mode::App ? 200000 : 500000;
         h = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, duration, 0, &want.Format, nullptr);
         if (FAILED(h)) return fail(hr("Starting the device", h));
 
         UINT32 bufferFrames = 0;
         client->GetBufferSize(&bufferFrames);
-        HANDLE event = render ? CreateEventW(nullptr, FALSE, FALSE, nullptr) : nullptr;
-        if (render) client->SetEventHandle(event);
+        const double rate = static_cast<double>(want.Format.nSamplesPerSec);
+        const UINT32 periodFrames = std::clamp<UINT32>(static_cast<UINT32>(period * rate / 1.0e7 + 0.5), 16u, std::max(16u, bufferFrames));
+        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        client->SetEventHandle(event);
         Com<IAudioRenderClient> renderClient;
         Com<IAudioCaptureClient> captureClient;
         h = render ? client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient))
                    : client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&captureClient));
         if (FAILED(h)) {
-            if (event) CloseHandle(event);
+            CloseHandle(event);
             return fail(hr("Reaching the device's buffer", h));
         }
 
-        format_ = {static_cast<double>(want.Format.nSamplesPerSec), want.Format.nChannels, bufferFrames};
+        // Render: one period per callback. Capture: a packet at most the buffer.
+        format_ = {rate, want.Format.nChannels, render ? periodFrames : bufferFrames, periodFrames};
         state_ = 1;
         while (!go_.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
         DWORD taskIndex = 0;
         HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
         std::vector<float> silence(static_cast<size_t>(bufferFrames) * format_.channels, 0.0f);
+
+        // Render: tops the device up to two periods queued, a period at a time.
+        const UINT32 queued = std::min(bufferFrames, 2 * periodFrames);
+        auto topUp = [&]() -> bool {
+            UINT32 padding = 0;
+            if (FAILED(client->GetCurrentPadding(&padding))) return false;  // the device went away
+            while (padding + periodFrames <= queued && !stop_.load()) {
+                BYTE* data = nullptr;
+                if (FAILED(renderClient->GetBuffer(periodFrames, &data))) return false;
+                callback_(reinterpret_cast<float*>(data), periodFrames, format_.channels);
+                renderClient->ReleaseBuffer(periodFrames, 0);
+                ++callbacks_;
+                frames_ += periodFrames;
+                padding += periodFrames;
+            }
+            return true;
+        };
+        // Capture: everything waiting, packet by packet.
+        auto drain = [&]() -> bool {
+            UINT32 packet = 0;
+            while (!stop_.load()) {
+                if (FAILED(captureClient->GetNextPacketSize(&packet))) return false;  // the device (or the app's session) went away
+                if (packet == 0) return true;
+                BYTE* data = nullptr;
+                UINT32 frames = 0;
+                DWORD status = 0;
+                if (FAILED(captureClient->GetBuffer(&data, &frames, &status, nullptr, nullptr))) return false;
+                const bool quiet = (status & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+                for (UINT32 done = 0; done < frames;) {  // (never more than the buffer per callback)
+                    const UINT32 n = std::min(frames - done, bufferFrames);
+                    callback_(quiet ? silence.data() : reinterpret_cast<float*>(data) + static_cast<size_t>(done) * format_.channels, n,
+                              format_.channels);
+                    done += n;
+                }
+                captureClient->ReleaseBuffer(frames);
+                ++callbacks_;
+                frames_ += frames;
+            }
+            return true;
+        };
+
         if (!stop_.load()) {
             state_ = 3;
+            bool ok = render ? topUp() : true;  // (render: queued before it starts, so it opens without a gap)
             client->Start();
-            while (!stop_.load()) {
+            const DWORD wait = std::max<DWORD>(2, static_cast<DWORD>(period / 10000) + 1);
+            while (ok && !stop_.load()) {
+                const DWORD woke = WaitForSingleObject(event, render ? 200 : wait);
                 if (render) {
-                    if (WaitForSingleObject(event, 200) != WAIT_OBJECT_0) continue;
-                    UINT32 padding = 0;
-                    if (FAILED(client->GetCurrentPadding(&padding))) break;  // the device went away
-                    const UINT32 frames = bufferFrames - padding;
-                    if (frames == 0) continue;
-                    BYTE* data = nullptr;
-                    if (FAILED(renderClient->GetBuffer(frames, &data))) break;
-                    callback_(reinterpret_cast<float*>(data), frames, format_.channels);
-                    renderClient->ReleaseBuffer(frames, 0);
-                    ++callbacks_;
-                    frames_ += frames;
+                    if (woke == WAIT_OBJECT_0) ok = topUp();
                 } else {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                    UINT32 packet = 0;
-                    bool gone = false;
-                    while (true) {
-                        if (FAILED(captureClient->GetNextPacketSize(&packet))) {
-                            gone = true;  // the device (or the app's session) went away
-                            break;
-                        }
-                        if (packet == 0) break;
-                        BYTE* data = nullptr;
-                        UINT32 frames = 0;
-                        DWORD status = 0;
-                        if (FAILED(captureClient->GetBuffer(&data, &frames, &status, nullptr, nullptr))) {
-                            gone = true;
-                            break;
-                        }
-                        const bool quiet = (status & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || frames > bufferFrames;
-                        if (frames > 0)
-                            callback_(quiet ? silence.data() : reinterpret_cast<float*>(data), std::min(frames, bufferFrames),
-                                      format_.channels);
-                        captureClient->ReleaseBuffer(frames);
-                        ++callbacks_;
-                        frames_ += frames;
-                    }
-                    if (gone) break;
+                    ok = drain();  // (loopback: Windows signals only while something plays)
                 }
             }
             if (!stop_.load()) lost_ = true;  // left the loop on its own: the device is gone
             client->Stop();
         }
         if (task) AvRevertMmThreadCharacteristics(task);
-        if (event) CloseHandle(event);
+        CloseHandle(event);
     }();
     if (comMine) CoUninitialize();
 }

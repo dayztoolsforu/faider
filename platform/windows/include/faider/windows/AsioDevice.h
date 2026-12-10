@@ -19,6 +19,14 @@ struct AsioDriverInfo {
 // Installed drivers (the registry, HKLM\SOFTWARE\ASIO). Works without the SDK.
 std::vector<AsioDriverInfo> asioDrivers();
 
+// The driver drives this Windows adapter: every distinctive word of the driver's name is in the
+// adapter's, so "Focusrite USB ASIO" matches "Focusrite USB Audio" but not "Focusrite Thunderbolt".
+bool asioMatchesAdapter(const std::string& driverName, const std::string& adapter);
+
+// Where a Windows endpoint of that adapter starts among the driver's channels: from the first
+// number in its name ("Analogue 3 + 4" -> 2), else 0.
+uint32_t asioFirstChannel(const std::string& endpointName);
+
 class AsioDevice {
 public:
     using Callback = std::function<void(const float* const* inputs, uint32_t numInputs, float* const* outputs,

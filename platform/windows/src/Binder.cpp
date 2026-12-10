@@ -91,6 +91,7 @@ std::vector<Binder::Stream> Binder::streams() const {
         s.direct = b.direct;
         if (b.source) s.health = AudioHost::health(*b.source);
         if (b.output) s.health = AudioHost::health(*b.output);
+        s.direct = s.direct || s.health.direct;  // (the clock's own hardware: its channels, no stream of its own)
         out.push_back(std::move(s));
     }
     return out;

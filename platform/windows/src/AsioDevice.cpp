@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -38,6 +40,41 @@ std::vector<AsioDriverInfo> asioDrivers() {
     }
     RegCloseKey(root);
     return out;
+}
+
+namespace {
+std::vector<std::string> words(const std::string& s) {
+    std::vector<std::string> out;
+    std::string w;
+    auto flush = [&] {
+        static const char* generic[] = {"asio", "audio", "driver", "device", "2.0"};
+        if (!w.empty() && std::none_of(std::begin(generic), std::end(generic), [&](const char* g) { return w == g; })) out.push_back(w);
+        w.clear();
+    };
+    for (char ch : s) {
+        if (ch == ' ' || ch == '(' || ch == ')' || ch == '-' || ch == '_') flush();
+        else w += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    flush();
+    return out;
+}
+}  // namespace
+
+bool asioMatchesAdapter(const std::string& driverName, const std::string& adapter) {
+    const auto driver = words(driverName), hardware = words(adapter);
+    if (driver.empty() || hardware.empty()) return false;
+    return std::all_of(driver.begin(), driver.end(),
+                       [&](const std::string& w) { return std::find(hardware.begin(), hardware.end(), w) != hardware.end(); });
+}
+
+uint32_t asioFirstChannel(const std::string& endpointName) {
+    const std::string own = endpointName.substr(0, endpointName.find(" ("));  // (not the adapter's name after it)
+    for (size_t i = 0; i < own.size(); ++i)
+        if (std::isdigit(static_cast<unsigned char>(own[i]))) {
+            const unsigned long n = std::strtoul(own.c_str() + i, nullptr, 10);
+            return n > 0 && n < 1000 ? static_cast<uint32_t>(n - 1) : 0;
+        }
+    return 0;
 }
 
 #if FAIDER_HAS_ASIO

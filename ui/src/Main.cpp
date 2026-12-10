@@ -149,8 +149,21 @@ public:
     // One at a time; but a restart starts the new one while this is closing (it waits for it).
     bool moreThanOneInstanceAllowed() override { return String(GetCommandLineW()).contains("--restarted"); }
 
+    // The ASIO driver for the hardware Windows' default playback device is on, or empty.
+    std::string defaultAsioDriver() {
+        if (!windows::AsioDevice::available()) return {};
+        std::string adapter;
+        for (const auto& d : backend_.list())
+            if (d.present && d.flow == devices::Flow::Render)
+                if (const auto s = backend_.state(d.id); s && s->defaultFor[0]) adapter = d.adapter;
+        if (adapter.empty()) return {};
+        for (const auto& a : windows::asioDrivers())
+            if (windows::asioMatchesAdapter(a.name, adapter)) return a.name;
+        return {};
+    }
+
     // What runs the audio: the clock chosen in the Audio tool (settings), else Windows' default
-    // playback device; if that can't start, the built-in clock.
+    // playback device (its ASIO driver if it has one); if that can't start, the built-in clock.
     bool startAudio(std::string& info) {
         std::string error;
         const String chosen = ui::settings::get("clock", "default");
@@ -162,8 +175,13 @@ public:
             started = host_.start(chosen.fromFirstOccurrenceOf("device:", false, false).toStdString(), error);
         else if (chosen == "builtin")
             started = host_.startBuiltIn(ui::settings::getInt("builtinRate", 48000), static_cast<uint32_t>(ui::settings::getInt("builtinBlock", 480)), error);
-        else
-            started = host_.start("", error);
+        else {
+            // As the earlier Faider: the ASIO driver of the hardware Windows plays through, if it
+            // has one (its own channels then go straight through it), else that device.
+            const std::string asio = defaultAsioDriver();
+            started = !asio.empty() && host_.startAsio(asio, error, static_cast<uint32_t>(ui::settings::getInt("asioBuffer", 0)));
+            if (!started) started = host_.start("", error);
+        }
         if (started) {
             info = audio_.clockNow();
             return true;

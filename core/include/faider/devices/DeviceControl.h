@@ -23,6 +23,7 @@ struct DeviceInfo {
     Flow flow = Flow::Render;
     bool present = true;
     bool enabled = true;  // false: switched off in Windows (Sound settings' "Disable")
+    std::string adapter;  // the hardware it's part of ("Focusrite USB Audio"), if the system says
 };
 
 // The format a device runs at (Windows' "Default Format": what shared mode mixes to, and what

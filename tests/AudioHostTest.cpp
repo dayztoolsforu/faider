@@ -104,7 +104,24 @@ void deviceClock() {
     auto counter = std::make_shared<Counter>();
     CHECK(e.attachOutput(NodeId{31}, counter) == engine::EngineError::None);
 
+    // As in the earlier Faider, a device opens once: a second node on the same loopback (mono)
+    // shares its stream, and both hear it. An output to the clock's own device is its buffer.
+    CHECK(host.openStreams() == 1);
+    CHECK(!e.apply({AddNode{node(3, NodeKind::Source, 1)}, AddNode{node(12, NodeKind::Channel, 1)}, AddNode{node(32, NodeKind::Output, 1)},
+                    Connect{NodeId{3}, NodeId{12}}, Connect{NodeId{12}, NodeId{32}}}));
+    auto loop2 = host.openInput("", true, 1, error);
+    CHECK(loop2 != nullptr && loop2 != loop);
+    CHECK(host.openStreams() == 1);
+    if (loop2) CHECK(e.attachSource(NodeId{3}, loop2) == engine::EngineError::None);
+    auto counter2 = std::make_shared<Counter>();
+    CHECK(e.attachOutput(NodeId{32}, counter2) == engine::EngineError::None);
+    auto own = host.openOutput("", 2, error);
+    CHECK(own != nullptr && own == host.masterOutput());
+    if (own) CHECK(windows::AudioHost::health(*own).direct);
+    CHECK(host.openStreams() == 1);
+
     const double rate = pace(host, *counter, 2000);
+    CHECK(counter2->frames.load() > 0 && counter2->finite.load());
     std::printf("on the device: %.0f frames/s\n", rate);
     CHECK(std::fabs(rate - e.sampleRate()) < e.sampleRate() * 0.05);
     CHECK(counter->finite.load());
@@ -162,6 +179,16 @@ void deviceClock() {
 }
 
 void asio() {
+    // Which Windows endpoints are an ASIO driver's own hardware, and where they start among its channels.
+    CHECK(windows::asioMatchesAdapter("Focusrite USB ASIO", "Focusrite USB Audio"));
+    CHECK(!windows::asioMatchesAdapter("Focusrite Thunderbolt ASIO", "Focusrite USB Audio"));
+    CHECK(!windows::asioMatchesAdapter("ASIO4ALL v2", "Realtek(R) Audio"));
+    CHECK(!windows::asioMatchesAdapter("Focusrite USB ASIO", ""));
+    CHECK(windows::asioFirstChannel("Analogue 3 + 4 (Focusrite USB Audio)") == 2);
+    CHECK(windows::asioFirstChannel("Analogue 1 + 2 (Focusrite USB Audio)") == 0);
+    CHECK(windows::asioFirstChannel("Speakers (Focusrite USB Audio)") == 0);
+    CHECK(windows::asioFirstChannel("Speakers (2- USB Audio)") == 0);
+
     const auto drivers = windows::asioDrivers();
     std::printf("ASIO: %zu drivers, SDK %s\n", drivers.size(), windows::AsioDevice::available() ? "built in" : "not built in");
     for (const auto& d : drivers) CHECK(!d.name.empty() && d.clsid.size() == 38);

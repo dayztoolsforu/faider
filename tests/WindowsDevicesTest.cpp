@@ -38,6 +38,7 @@ int main() {
             CHECK(control.setVolume(d.id, 0.5f) == DeviceError::NotPresent);
             continue;
         }
+        CHECK(!d.adapter.empty());  // (the hardware it's part of: how an ASIO driver's own endpoints are found)
         auto s = backend.state(d.id);
         CHECK(s.has_value());
         if (!s) continue;
@@ -61,8 +62,8 @@ int main() {
         CHECK(format.has_value());
         if (format) {
             const auto offered = backend.formats(d.id);
-            std::printf("  %s: %u Hz %u-bit%s x%u, %zu formats offered\n", d.name.c_str(), format->sampleRate, format->bits,
-                        format->floating ? " float" : "", format->channels, offered.size());
+            std::printf("  %s [%s]: %u Hz %u-bit%s x%u, %zu formats offered\n", d.name.c_str(), d.adapter.c_str(), format->sampleRate,
+                        format->bits, format->floating ? " float" : "", format->channels, offered.size());
             CHECK(format->sampleRate >= 8000 && format->channels >= 1);
             CHECK(std::find(offered.begin(), offered.end(), *format) != offered.end());
             // Setting the format it already has makes Windows restart the device's audio (a

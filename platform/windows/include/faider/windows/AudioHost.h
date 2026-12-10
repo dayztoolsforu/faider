@@ -8,10 +8,17 @@
 // Every other device is reached through a DriftFifo, so devices on their own clocks and rates stay
 // in step.
 //
+// As in the earlier Faider: the clock's own hardware is never opened a second time. Under ASIO,
+// the Windows endpoints of the interface it drives ("Analogue 1 + 2 (Focusrite USB Audio)") are
+// its ASIO channels; on a Windows device clock, an output to that device is the clock's own
+// buffer. Any other device is opened once however many nodes use it: inputs are read once a block
+// for all of them, outputs mixed together and handed over once.
+//
 // Control thread: everything here. Ports go to the engine (attachSource / attachOutput); a port
 // closes its device when the last reference to it goes. Call maintain() regularly: it reopens
 // devices that went away and came back, and if the master device goes, the built-in clock takes
-// over (same engine, same rate) until it's back.
+// over (same engine, same rate) until it's back. An ASIO driver that asks to be reset (its own
+// settings changed) is reopened there too.
 
 #include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
@@ -19,6 +26,7 @@
 #include "faider/windows/WasapiStream.h"
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -87,12 +95,18 @@ public:
         double correctionPpm = 0.0;
         uint64_t deviceFrames = 0;
         bool lost = false;
+        bool direct = false;  // the clock's own channels (no stream, no drift buffer of its own)
     };
     static Health health(const engine::SourcePort& port);
     static Health health(const engine::OutputPort& port);
 
+    // How many device streams are open (each device once, however many nodes use it).
+    size_t openStreams() const;
+
 private:
     class MasterOutput;
+    class SharedInput;
+    class SharedOutput;
     class DeviceOutput;
     class DeviceInput;
     class AsioPorts;
@@ -102,6 +116,10 @@ private:
     bool openMaster(std::string& error);
     void startClockThread();
     void stopClockThread();
+    bool startAsioStream(std::string& error);
+    // A Windows endpoint that is the clock's own hardware: a port straight onto it (null: not).
+    std::shared_ptr<engine::SourcePort> clockInput(const std::string& deviceId, uint32_t channels);
+    std::shared_ptr<engine::OutputPort> clockOutput(const std::string& deviceId, uint32_t channels);
 
     Clock clock_ = Clock::None;
     std::unique_ptr<engine::Engine> engine_;
@@ -127,10 +145,14 @@ private:
     // ASIO
     AsioDevice asio_;
     std::string asioDriver_;
+    uint32_t asioFrames_ = 0;  // the buffer asked for (0: the driver's own)
+    bool asioDown_ = false;    // its reset failed: on the built-in clock, tried again by maintain()
+    double asioRetryAt_ = 0.0; // (steady seconds: every 10 s at most, as opening a driver takes a while)
     std::shared_ptr<AsioFrame> asioFrame_;
 
-    std::vector<std::weak_ptr<DeviceInput>> inputs_;
-    std::vector<std::weak_ptr<DeviceOutput>> outputs_;
+    // Devices by direction and id ("in:<id>", "loop:<id>", "app:<pid>", "out:<id>").
+    std::map<std::string, std::weak_ptr<SharedInput>> inputs_;
+    std::map<std::string, std::weak_ptr<SharedOutput>> outputs_;
 };
 
 }  // namespace faider::windows
